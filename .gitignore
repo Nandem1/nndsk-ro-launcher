@@ -6,6 +6,9 @@ src-tauri/target
 # Claude Code — settings locales (permisos del harness, no compartir)
 .claude/
 
+# Obsidian — configuración y estado locales del editor
+.obsidian/
+
 # Tauri — schemas auto-generados por `cargo build`
 src-tauri/binaries/
 

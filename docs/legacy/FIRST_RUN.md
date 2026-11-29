@@ -6,7 +6,7 @@ the separate per-server fallback. Runtime/client patches and graphics configurat
 are unchanged. The original investigation made no release/tag/version change.
 The fixes are prepared for the separately authorized `v0.2.1` patch release;
 clean-host acceptance is still pending and is not implied by cutting a release.
-The current catalog is recorded separately in [nndsk-ro-proton integration](NNDSK_RO_PROTON.md);
+The current catalog is recorded separately in [nndsk-ro-proton integration](../guides/NNDSK_RO_PROTON.md);
 the historical runtime/version evidence below is not relabelled when that catalog changes.
 
 ## Confirmed defects and fixes

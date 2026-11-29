@@ -8,8 +8,8 @@
 | Fuera de este cambio | Código, pins con hash, integración en `GraphicsProfile`, catálogo de compatibilidad. |
 | Revisión esperada | Cerrar las ambigüedades `A1`–`A6` con Codex antes de implementar. |
 
-La autoridad del producto sigue siendo [`AGENTS.md`](AGENTS.md). La arquitectura vigente sigue en
-[`docs/RO_RUNTIME_ARCHITECTURE_PLAN.md`](docs/RO_RUNTIME_ARCHITECTURE_PLAN.md). Este archivo sólo
+La autoridad del producto sigue siendo [`AGENTS.md`](AGENTS.md). La arquitectura vigente empieza en
+[`docs/00-home.md`](docs/00-home.md). Este archivo sólo
 describe la primera prueba de macOS.
 
 ## 1. Objetivo

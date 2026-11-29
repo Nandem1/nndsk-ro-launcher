@@ -6,7 +6,7 @@
 | Fecha                 | 2026-09-18                                                                                                  |
 | Alcance               | Pin D7VK v2.2, harness de install/restore en scratch y decisión de integración                              |
 | Veredicto             | `no-go`                                                                                                     |
-| Autoridad relacionada | [`AGENTS.md`](../../AGENTS.md), [arquitectura vigente](../RO_RUNTIME_ARCHITECTURE_PLAN.md), ADR-001/002/003 |
+| Autoridad relacionada | [`AGENTS.md`](../../../AGENTS.md), [arquitectura vigente](../RO_RUNTIME_ARCHITECTURE_PLAN.md), ADR-001/002/003 |
 
 ## 1. Pin del artefacto
 
@@ -19,7 +19,7 @@
 | SHA-256 (zip)    | `1a9ffe3639ceb5e2fb1ccb25ef388354b4476bb26bc7edf88a8dc59f2774df38`                               |
 | Licencia         | zlib/libpng ([LICENSE v2.2](https://raw.githubusercontent.com/WinterSnowfall/d7vk/v2.2/LICENSE)) |
 
-Golden: [`contract-fixtures/d7vk-spike-v2.2.json`](../../contract-fixtures/d7vk-spike-v2.2.json).
+Golden: [`contract-fixtures/d7vk-spike-v2.2.json`](../../../contract-fixtures/d7vk-spike-v2.2.json).
 
 ## 2. Layout observado del release
 
@@ -89,7 +89,7 @@ Algoritmo probado en scratch (no en prefix de usuario):
 
 ## 6. Matriz live
 
-Scratch y prefix de prueba **fuera** de `~/.local/share/ro-launcher/`. Overlay temporal del game dir restaurado al terminar. Protocolo: [`scripts/d7vk-spike-live.sh`](../../scripts/d7vk-spike-live.sh).
+Scratch y prefix de prueba **fuera** de `~/.local/share/ro-launcher/`. Overlay temporal del game dir restaurado al terminar. Protocolo: [`scripts/d7vk-spike-live.sh`](../../../scripts/d7vk-spike-live.sh).
 
 | Anchor runner         | Startup                                     | Render visual | GDI mixto    | D3D9 directo (si PE) | Cleanup                      | Logs D7VK vs WineD3D       |
 | --------------------- | ------------------------------------------- | ------------- | ------------ | -------------------- | ---------------------------- | -------------------------- |
@@ -126,5 +126,5 @@ allowlistea D7VK o existe un cliente RO controlado sin esa política.
 
 ## 9. Implementación del harness
 
-- Módulo test-only: [`src-tauri/src/tools/runtime/d7vk_spike.rs`](../../src-tauri/src/tools/runtime/d7vk_spike.rs).
+- Módulo test-only: [`src-tauri/src/tools/runtime/d7vk_spike.rs`](../../../src-tauri/src/tools/runtime/d7vk_spike.rs).
 - Lock: `OperationGuard::acquire("d7vk-spike", scratch)` exclusivo; namespaces `prefix`/`dgvoodoo`/`runtime` no usados por el spike.

@@ -5,7 +5,7 @@
 | Estado                | Aceptado e implementado                                                                                 |
 | Fecha                 | 2026-09-16                                                                                              |
 | Decisión              | Separar identidad de aislamiento e identidad de ejecución; escribir prefix v3 sin migración destructiva |
-| Autoridad relacionada | [`AGENTS.md`](../../AGENTS.md), [arquitectura vigente](../RO_RUNTIME_ARCHITECTURE_PLAN.md)              |
+| Autoridad relacionada | [`AGENTS.md`](../../../AGENTS.md), [arquitectura vigente](../RO_RUNTIME_ARCHITECTURE_PLAN.md)              |
 
 ## Contexto
 

@@ -6,7 +6,7 @@
 | Fecha                 | 2026-09-18                                                                                          |
 | Alcance               | Harness A/B, sin AutoTune ni ranking                                                                |
 | Decisión              | Protocolo v1, captura `imported-csv-v1`, comparability explícita, store `benchmarks/`               |
-| Autoridad relacionada | [`AGENTS.md`](../../AGENTS.md), ADR-002, [arquitectura vigente](../RO_RUNTIME_ARCHITECTURE_PLAN.md) |
+| Autoridad relacionada | [`AGENTS.md`](../../../AGENTS.md), ADR-002, [arquitectura vigente](../RO_RUNTIME_ARCHITECTURE_PLAN.md) |
 
 ## 1. Contexto
 

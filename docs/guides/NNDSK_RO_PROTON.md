@@ -57,7 +57,7 @@ The user's final GUI installation/game test remains separate from packaging test
 Managed UMU is pinned independently to `1.4.4`; Python 3.10+ remains a host
 requirement, not a bundled interpreter. Prefix initialization uses
 `waitforexitandrun wineboot -i`, not an empty target or fresh-prefix `runinprefix`.
-See [first-run contract, evidence and clean-Arch acceptance](FIRST_RUN.md).
+See [first-run contract, evidence and clean-Arch acceptance](../legacy/FIRST_RUN.md).
 
 Offline installation remains available using **Importar y usar nndsk-ro-proton**
 or the CLI:

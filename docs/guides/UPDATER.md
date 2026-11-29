@@ -131,9 +131,9 @@ con AppImages firmados.
 Límite del hardening F-02: estas reservas cubren clientes y ejecución de instalaciones
 guiadas. Preparación/reset de prefixes, importación de artefactos y herramientas de
 servidor conservan sus propios contratos; aún pueden entrar antes de que el cierre
-de sesiones de salida los rechace. Según `FINAL_HARDENING_PLAN.md`, F-02 puede
-integrarse primero, pero no debe publicarse una estable sin la recuperación F-05/F-06.
-F-04 impide un segundo desktop sobre la misma raíz de datos; los guards por recurso
+de sesiones de salida los rechace. Una interrupción de esas operaciones la concilia la
+recuperación de prefixes (F-05, `tools/prefix/recovery.rs`) y de artefactos (F-06,
+`tools/artifacts/install.rs`). F-04 impide un segundo desktop sobre la misma raíz de datos; los guards por recurso
 siguen coordinando la CLI de importación.
 
 El updater sustituye el fichero `APPIMAGE` en su sitio. No llama a `ail-cli`.
@@ -241,7 +241,7 @@ lock, no termina al dueño ni agrega IPC para enfocar su ventana.
 `--import-runtime /ruta/absoluta/archive.tar.zst` despacha antes de la entrada desktop
 y conserva únicamente sus guards runtime/artefactos. La nueva propiedad no cambia
 el gate/candidato de F-01, la reserva y limpieza de F-02 ni la activación de F-03.
-La recuperación de prefixes F-05 y de artefactos F-06 permanece pendiente.
+La recuperación de prefixes F-05 y de artefactos F-06 conserva sus propios guards.
 
 El AppImage instalado y `npm run tauri:dev` sobre el mismo HOME deben entrar en
 conflicto. Para desarrollar en paralelo usa un HOME absoluto desechable, además de

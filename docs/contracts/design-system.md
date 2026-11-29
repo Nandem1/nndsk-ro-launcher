@@ -1,8 +1,8 @@
 # Design system
 
-Dirección: **grafito suave**, según [el boceto aprobado](design-reference/refined.html).
-La fuente de verdad de producción sigue siendo `src/index.css`: 63 variables,
-21 de color (antes 51/17). Los 17 colores anteriores se conservan exactamente.
+Dirección: **grafito suave**, según [el boceto aprobado](../design-reference/refined.html).
+La fuente de verdad de producción sigue siendo `src/index.css`. Define 21 colores
+`--c-*` (antes 17); los 17 colores anteriores se conservan exactamente.
 El HTML de referencia se conserva intacto: sus valores se traducen a tokens y
 primitivos, no se copia su CSS ni se introducen fuentes de CDN en producción.
 
@@ -161,7 +161,7 @@ o un primitivo CSS que lo defina. No acepta un token solo porque su nombre parez
 correcto. `npm run check:design:fixtures` prueba 14 prefijos desconocidos, borde
 sin color, divisor sin color y un control válido; los negativos deben devolver 1.
 
-[Conformidad computada](design-review/conformance.md): colores ±1 canal,
+[Conformidad computada](../design-review/conformance.md): colores ±1 canal,
 radios/tamaños ±1px, familia/peso exactos. Se miden las cajas y fuentes pintadas;
 los insets exteriores de Panel siguen en su cabecera/cuerpo existentes. El arnés
 falla por cualquier desviación sin una justificación específica de contenido,
@@ -169,7 +169,7 @@ control funcional o propiedad que no se pinta (p. ej. border-color con borde 0).
 La sección de detalles del HTML es estática, sin reglas hover/focus; la revisión
 de interacción valida su forma y nuestros estados de hover/foco documentados.
 
-[Capturas, comparación y mediciones](design-review/README.md).
+[Capturas, comparación y mediciones](../design-review/README.md).
 Tema: cambiar tokens de index.css y pocos mapas/primitivos compartidos;
 no introducir colores ni radios crudos en features. El catálogo de migración
 incluye los cuatro colores nuevos.
@@ -207,8 +207,8 @@ Sin scroll horizontal ni scroll anidado. La barra existente sigue siendo 6px.
 
 ## Congelado
 
-[refined.html](design-reference/refined.html) es la referencia **inmutable**.
-[conformance.md](design-review/conformance.md) y el detector de recortes/solapes
+[refined.html](../design-reference/refined.html) es la referencia **inmutable**.
+[conformance.md](../design-review/conformance.md) y el detector de recortes/solapes
 son la compuerta local antes de cualquier cambio visual. El detector comprueba
 contenedores visibles, salida/solape entre paneles, scroll único y anclaje de
 DarkSelect al disparador dentro del viewport. Los únicos recortes intencionales
@@ -229,7 +229,7 @@ Para cambiar un token:
    ejecutar npm run review:design -- 5175. Genera solo las ocho escenas 1440×900,
    comparación y conformidad. npm run review:design -- 5175 --minimum prueba
    1280×820 y guarda sus artefactos fuera del repo.
-5. Revisar diff/capturas y completar [la checklist manual](design-review/premerge-checklist.md).
+5. Revisar diff/capturas y completar [la checklist manual](../design-review/premerge-checklist.md).
    Los informes JSON y volcados DOM quedan en /tmp, no en design-review.
 
 ## Tailwind 4 y paridad con Tailwind 3

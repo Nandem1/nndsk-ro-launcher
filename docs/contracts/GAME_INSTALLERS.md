@@ -29,9 +29,10 @@ instalación; cambiar el predeterminado global no la modifica.
 - La cancelación durante preparación espera que termine el paso transaccional. Durante la
   ejecución, termina el controlador y apaga/recolecta los procesos de esa sesión. Otro
   prefijo y sus clientes continúan independientes.
-- Cerrar el launcher o instalar una actualización cierra la admisión de instalaciones,
-  solicita cancelación y utiliza el cierre existente de sesiones. Un reinicio recupera los
-  estados activos persistidos como `interrupted`, conservando identidad y datos.
+- Cerrar el launcher cierra la admisión de instalaciones, solicita cancelación y utiliza el
+  cierre existente de sesiones. Instalar una actualización no las toca; reiniciar tras ella
+  solo cierra la admisión si no hay instalaciones activas y nunca las cancela. Un reinicio
+  recupera los estados activos persistidos como `interrupted`, conservando identidad y datos.
 - Un código cero significa que el controlador salió sin reportar fallo; no demuestra que
   se haya instalado un cliente. El estado `awaitingClient` permite elegir el ejecutable
   **o volver a abrir el instalador** con el mismo UUID, runner y binding, también después

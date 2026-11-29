@@ -50,11 +50,11 @@ La solución preserva la topología de procesos; no intenta ocultarla ni evadir 
 
 | Componente                                                         | Responsabilidad                                                  |
 | ------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| [`crates/ro-session-protocol`](../crates/ro-session-protocol/)     | Tipos Serde, límites y validaciones compartidas                  |
-| [`crates/ro-sessiond`](../crates/ro-sessiond/)                     | Subreaper, spawn, reaping y shutdown de descendientes            |
-| [`tools/runner_sessions`](../src-tauri/src/tools/runner_sessions/) | Cliente Tokio, registry, leases y empaquetado                    |
-| [`tools/memory_sessions`](../src-tauri/src/tools/memory_sessions/) | Sesión de lectura compartida por `ProcessIdentity`               |
-| [`ro-tools-linux`](../crates/ro-tools-linux/)                      | Identidad estable, `/proc`, `process_vm_readv` y señales seguras |
+| [`crates/ro-session-protocol`](../../crates/ro-session-protocol/)     | Tipos Serde, límites y validaciones compartidas                  |
+| [`crates/ro-sessiond`](../../crates/ro-sessiond/)                     | Subreaper, spawn, reaping y shutdown de descendientes            |
+| [`tools/runner_sessions`](../../src-tauri/src/tools/runner_sessions/) | Cliente Tokio, registry, leases y empaquetado                    |
+| [`tools/memory_sessions`](../../src-tauri/src/tools/memory_sessions/) | Sesión de lectura compartida por `ProcessIdentity`               |
+| [`ro-tools-linux`](../../crates/ro-tools-linux/)                      | Identidad estable, `/proc`, `process_vm_readv` y señales seguras |
 
 `ro-sessiond` es distinto de `ro-inputd`: no comparten privilegios, protocolo ni lifecycle. El
 binario se empaqueta como `externalBin`; desarrollo y build lo compilan junto con `ro-inputd`.

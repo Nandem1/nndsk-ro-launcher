@@ -1,5 +1,8 @@
 # Arquitectura vigente del runtime de Ragnarok Online
 
+> **Histórico.** Sustituido por [`../00-home.md`](../00-home.md) y
+> [`../02-runtime-launch.md`](../02-runtime-launch.md). No se mantiene; "vigente" se refiere a su fecha.
+
 > El nombre del archivo se conserva para no romper enlaces históricos. Este documento ya no es un
 > roadmap: describe el runtime implementado después de las fases 0–8.
 
@@ -14,14 +17,14 @@
 
 La autoridad se lee en este orden:
 
-1. [`AGENTS.md`](../AGENTS.md) fija los invariantes de producto y seguridad.
+1. [`AGENTS.md`](../../AGENTS.md) fija los invariantes de producto y seguridad.
 2. Este documento explica el comportamiento operativo vigente y dónde vive.
 3. Los [ADR](adr/) conservan por qué se eligieron las decisiones irreversibles o costosas.
 4. El código y sus tests fijan los detalles ejecutables.
 
 Los contratos de las fases 0–8 se retiraron al quedar implementados. Su detalle sigue disponible en
 Git, pero no debe usarse como documentación vigente. El supervisor de sesiones conserva un contrato
-propio en [`PTRACE_SESSION_SUPERVISOR_PLAN.md`](PTRACE_SESSION_SUPERVISOR_PLAN.md).
+propio en [`PTRACE_SESSION_SUPERVISOR_PLAN.md`](../contracts/PTRACE_SESSION_SUPERVISOR_PLAN.md).
 
 ## 2. Invariantes
 
@@ -88,7 +91,7 @@ runner efectivo; no se vuelve a decidir durante el spawn.
 
 ## 4. Modelo de dominio
 
-El dominio vive en [`src-tauri/src/tools/runtime/`](../src-tauri/src/tools/runtime/):
+El dominio vive en [`src-tauri/src/tools/runtime/`](../../src-tauri/src/tools/runtime/):
 
 - `RuntimeProfile` expresa intención: runner solicitado, fuente de selección y perfil gráfico.
 - `RunnerPlan` contiene runner resuelto, identidad observada, capabilities y política de sync.
@@ -156,7 +159,7 @@ La decisión y el encoding están en [ADR-002](adr/ADR-002-runtime-prefix-identi
 
 ## 6. Provisioning y artefactos
 
-El catálogo común en [`src-tauri/src/tools/artifacts/`](../src-tauri/src/tools/artifacts/) administra
+El catálogo común en [`src-tauri/src/tools/artifacts/`](../../src-tauri/src/tools/artifacts/) administra
 UMU, Proton-CachyOS y DXVK 2.6.2 mediante:
 
 ```text
@@ -210,7 +213,7 @@ Véase [ADR-004](adr/ADR-004-runtime-compatibility-catalog.md).
 
 ## 9. Sesiones, memoria y lifecycle
 
-[`ro-sessiond`](PTRACE_SESSION_SUPERVISOR_PLAN.md) es el owner por defecto del proceso Wine/Proton.
+[`ro-sessiond`](../contracts/PTRACE_SESSION_SUPERVISOR_PLAN.md) es el owner por defecto del proceso Wine/Proton.
 El launcher obtiene handles supervisados sin relajar Yama ni usar `sudo`/`sysctl`. Toda lectura de
 memoria y señal revalida `(pid, start_time)` para impedir reutilización de PID.
 

@@ -10,8 +10,9 @@ RO-Launcher is a Linux-first Tauri v2 launcher for Ragnarok Online. It manages r
 Wine prefixes, graphics compatibility, patchers, input automation, memory readers, and Discord
 Rich Presence. A fix is acceptable only if it keeps these contracts:
 
-- nndsk-ro-proton through managed UMU is the primary runtime. Preserve its validated Proton-CachyOS
-  11 base and three compatibility changes; Wine 7.16 remains the per-server backward-compatibility
+- nndsk-ro-proton through managed UMU is the primary runtime. Preserve its pinned Proton-CachyOS 11
+  base and patchset: the original three Wine API changes, the dev.3 scoped P256-import (`ncrypt`)
+  patch and the C-volume alias helper. Wine 7.16 remains the per-server backward-compatibility
   fallback. Do not silently migrate existing runner selections or prefixes.
 - Offer only nndsk-ro-proton and the pinned Wine 7.16 Staging/TkG amd64 artifact for new
   selections/downloads. Preserve saved out-of-catalog paths as legacy selections; do not advertise
@@ -20,8 +21,9 @@ Rich Presence. A fix is acceptable only if it keeps these contracts:
   UI must show the effective runner rather than implying the global one is active.
 - SakuraRO's validated Gepard `26.9.3.1` hash uses portable Wine 7.16 legacy/old-WoW64 plus managed
   DXVK 2.6.2. This is a hash-specific compatibility profile, not a universal Gepard rule.
-- HoneyRO's validated configuration passes with nndsk-ro-proton. Its historical Gepard
-  `26.8.26.1`/Proton-CachyOS 11 evidence remains historical, not proof for every client/update.
+- HoneyRO's curated Gepard `26.8.26.1` evidence covers Proton-CachyOS 11 and nndsk-ro-proton
+  `0.1.0-dev.1`. The current default `0.1.0-dev.3` has packaging/installer evidence but no new game
+  validation; neither record is proof for every client, update or runtime version.
   Unknown hashes may warn, but must not silently force a runner.
 - Never modify, hook, disable, spoof, or bypass Gepard/GameGuard, the game executable, packets, or
   server validation. Compatibility comes from selecting and configuring a legitimate runner.
@@ -40,12 +42,14 @@ Rich Presence. A fix is acceptable only if it keeps these contracts:
 - Process identity is `(pid, start_time)`, never PID alone. Revalidate it before memory access or a
   signal so PID reuse cannot target an unrelated process.
 - Multi-client lifecycle is real: one client stopping must not tear down another client, shared
-  input, or a prefix still in use.
+  input, or a prefix still in use. AutoPot, AutoBuff and Spammer are global, so they stop whenever
+  another client is launched and when the last client ends, never while one of several exits.
 - AppImage variables must be sanitized before starting external Wine, Proton, UMU, or sidecars.
-- El supervisor `ro-sessiond` es obligatorio. Restaura el acceso a memoria
-  con `kernel.yama.ptrace_scope=1` sin sudo ni sysctl. Si no puede iniciarse, la operación falla;
-  la recuperación de una release es reinstalar la AppImage anterior. No debilitar la política del host
-  ni dejar un supervisor a medias. El contrato detallado sigue en `docs/PTRACE_SESSION_SUPERVISOR_PLAN.md`.
+- The `ro-sessiond` supervisor is mandatory. It restores memory access under
+  `kernel.yama.ptrace_scope=1` without sudo or sysctl. If it cannot start, the operation fails; there
+  is no direct-spawn fallback, and release recovery means reinstalling the previous AppImage. Never
+  weaken host policy or leave a half-started supervisor. The detailed contract lives in
+  [`docs/contracts/PTRACE_SESSION_SUPERVISOR_PLAN.md`](docs/contracts/PTRACE_SESSION_SUPERVISOR_PLAN.md).
 
 ## Repository Map and Ownership
 
@@ -59,17 +63,25 @@ Rich Presence. A fix is acceptable only if it keeps these contracts:
 - `src-tauri/src/utils/`: reusable storage, runner, Wine, process, and Linux WebView infrastructure.
 - `crates/ro-tools-core`: platform-neutral scanning/tool contracts.
 - `crates/ro-tools-linux`: `/proc`, process identity, memory reading, and Linux implementations.
-- `crates/ro-inputd`: unprivileged launcher-owned input sidecar.
+- `crates/ro-inputd`: unprivileged evdev trigger-listener sidecar spawned by the Spammer.
+- `crates/ro-session-protocol`: NDJSON types, limits and validation shared by launcher and
+  `ro-sessiond`.
+- `crates/ro-sessiond`: per-prefix subreaper sidecar that owns every Wine/Proton process.
 - `src-tauri/resources/`: bundled runtime resources; dgVoodoo assets stay under `dgvoodoo/`.
-- `scripts/install-nndsk.mjs`: local AppImage installation workflow.
+- `scripts/install-nndsk.mjs`: local AppImage installation workflow (`npm run build:nndsk` builds and
+  installs in one step).
 - `target/release/bundle/`: generated production artifacts; never commit them.
 - `.cursor/skills/release-ro-launcher/SKILL.md`: how to bump, tag, and inspect a draft GitHub Release.
+- `.cursor/skills/verify-ro-launcher/SKILL.md`: drive an isolated `tauri dev` window to prove UI
+  behavior; never drive the installed AppImage.
+- `docs/`: `00-home.md` is the architecture map; `docs/contracts/` and `docs/guides/` are current
+  and maintained with the code; `docs/legacy/` is historical only and carries no maintenance duty.
 
 ## Release and updater
 
 App version is one X.Y.Z written to five files. Do not edit those files by hand. Follow
 [`.cursor/skills/release-ro-launcher/SKILL.md`](.cursor/skills/release-ro-launcher/SKILL.md)
-and [`docs/features/UPDATER.md`](docs/features/UPDATER.md).
+and [`docs/guides/UPDATER.md`](docs/guides/UPDATER.md).
 When a release is authorized without an explicit version, the model chooses and justifies
 major/minor/patch from the full delta since the latest published launcher tag, following the skill.
 Planning a version alone never authorizes a bump, tag, push or publication.
@@ -80,7 +92,8 @@ npm run version:bump -- patch
 node scripts/check-release-invariants.mjs --tag vX.Y.Z
 ```
 
-`v0.1.0` is already published. A later cut bumps, commits only the five version files, waits for
+Published releases already exist; check `gh release list` for the latest published tag and any
+pending draft before choosing a version. A cut bumps, commits only the five version files, waits for
 quality CI on `main`, tags `vX.Y.Z`, and watches `.github/workflows/release.yml`. That workflow
 creates a draft. Publishing the draft is the step that makes
 `https://github.com/Nandem1/nndsk-ro-launcher/releases/latest/download/latest.json` visible to
@@ -110,6 +123,44 @@ critical and every RustSec vulnerability, and reports the rest.
 Keep feature logic in its domain. Move code to `shared` or `utils` only when at least two domains
 truly share the abstraction. Do not put business logic in React components or Tauri command
 wrappers. Prefer small pure functions with focused tests over effects embedded in orchestration.
+
+## Living Architecture
+
+The repository's `docs/` architecture map is the external mental model; the implementation, prefix
+manifests, serialized contracts, tests and verified runtime behavior are operational truth. When they
+disagree, the code wins and the doc is drift to fix, not a spec to implement.
+
+Before non-trivial work, identify the affected architecture areas and read only the relevant notes.
+Start from [`docs/00-home.md`](docs/00-home.md) if the area is unclear. Apply the
+`living-architecture` skill in MAINTAIN mode when a change affects module boundaries, IPC or
+serialized data contracts, process identity and memory access, external integrations (runner
+artifacts, UMU, Discord, updater), runtime and lifecycle flows, compatibility/business rules, or
+packaging and release.
+
+When those changes materially affect the documented model, update only the relevant Markdown/Mermaid
+files in `docs/00-*.md`–`docs/07-*.md`, `docs/contracts/` or `docs/guides/` **in the same change**.
+Never update `docs/legacy/`; it is historical. Cosmetic edits and internal refactors without
+behavioral impact do not need doc updates. Doc changes follow the documentation-only validation in
+"Test in proportion to the change", including link checks and Mermaid syntax.
+
+For non-trivial changes, finish with a short Architecture Impact report (boundaries, data model,
+API/RPC, auth/authorization, integrations/jobs, application runtime, business rules,
+infrastructure/routing, docs updated, ADR required, validation). For complex or high-risk changes,
+such as the process, prefix, sidecar, updater or release areas above, request an independent
+`living-architecture` REVIEW before merge, ideally from a session that did not write the change. Never
+claim that tests, packaging or production deployment succeeded without verifying them.
+
+Suggested human prompt after implementing:
+
+```text
+Using living-architecture REVIEW, compare this diff against the actual code and docs. Do not modify
+files. Separate new drift from pre-existing drift and report PASS/PARTIAL/FAIL.
+```
+
+Keep one copy of the docs per project, not one per model or agent. The skill is installed globally
+in personal environments (for Claude Code, `~/.claude/skills/living-architecture`); install it at the
+project level only for remote agents or team use, and never keep a global and a project copy with the
+same name, because skill selection becomes ambiguous.
 
 ## Working Method
 
@@ -245,7 +296,8 @@ resolve runner -> derive isolated prefix -> validate manifest/requirements
 Do not copy random native DLLs, combine multiple sync/graphics tweaks in one experiment, or infer
 old/new WoW64 from a folder name. Verify runner layout, PE architecture, and actual process env.
 
-Use `apply_patch` for deliberate source edits. Use project formatters only after reviewing the diff;
+Use the agent's targeted edit tool (`apply_patch` or equivalent) for deliberate source edits, not
+shell rewrites. Use project formatters only after reviewing the diff;
 do not run broad mechanical rewrites over unrelated user changes. Never use destructive Git or
 filesystem commands (`git reset --hard`, checkout-overwrite, recursive deletion) to clean up.
 
@@ -306,8 +358,8 @@ multiple clients, multiple prefixes, launcher exit, and repeated cycles without 
 memory work, the acceptance environment is `ptrace_scope=1`; `ptrace_scope=0` is diagnostic only.
 
 SakuraRO with the validated Wine 7.16 profile and HoneyRO with nndsk-ro-proton are mandatory
-regression anchors for runner/prefix architecture. A result from one Gepard build does not prove a
-rule for another build.
+regression anchors for runner/prefix architecture; record the exact nndsk-ro-proton version used.
+A result from one Gepard build does not prove a rule for another build.
 
 ### 6. Deliver a reviewable, clean tree
 
@@ -323,18 +375,20 @@ git status --ignored --short
 
 Confirm that no local config, game executable, prefix, runner archive, generated artifact, secret,
 or unrelated user change is staged. Use a short imperative commit subject scoped to one coherent
-change. Commit or push only when the user explicitly requests it. For a requested main delivery:
+change. Commit or push only when the user explicitly requests it. Work normally lands through a
+topic branch and pull request into `main` (for example `hardening/<topic>`); push directly to
+`main` only when the user explicitly asks for it:
 
 ```bash
 git add <explicit-paths>
 git diff --cached --check
 git diff --cached --stat
 git commit -m "concise imperative summary"
-git push origin main
+git push -u origin <branch>      # or: git push origin main, only on explicit request
 git status --short --branch
 ```
 
-Do not report success until the push returns successfully and local `main` matches `origin/main`.
+Do not report success until the push returns successfully and the local branch matches its remote.
 Summarize user-visible behavior, files changed, validation performed, and any remaining manual
 runtime test. A clean tree is an outcome, never a reason to erase work.
 
@@ -364,4 +418,4 @@ downloaded runners, generated bundles, crash cores, or server-specific executabl
 the user one exact read-only command and explain what evidence it obtains; the user executes it.
 
 The launcher may automate input and read the user's own game process, but it does not write game
-memory or evade anti-cheat. Keep `docs/PTRACE_SESSION_SUPERVISOR_PLAN.md` aligned with that boundary.
+memory or evade anti-cheat. Keep `docs/contracts/PTRACE_SESSION_SUPERVISOR_PLAN.md` aligned with that boundary.

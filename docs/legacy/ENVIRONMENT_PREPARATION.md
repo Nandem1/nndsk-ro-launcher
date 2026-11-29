@@ -2,7 +2,7 @@
 
 La preparación evoluciona por entregas sobre los contratos de
 [runtime](RO_RUNTIME_ARCHITECTURE_PLAN.md), [prefix](adr/ADR-002-runtime-prefix-identity.md)
-y [sesiones](PTRACE_SESSION_SUPERVISOR_PLAN.md). El diagnóstico no cambia identidades,
+y [sesiones](../contracts/PTRACE_SESSION_SUPERVISOR_PLAN.md). El diagnóstico no cambia identidades,
 selecciones guardadas ni ownership.
 
 ## Entrega 1: implementada

@@ -6,7 +6,7 @@
 | Fecha                 | 2026-09-18                                                                                                                   |
 | Alcance               | Assessments Gepard exactos sobre runtime resuelto                                                                            |
 | Decisión              | Catálogo curated v1, `CompatibilityRuntimeSpec`, sujeto = SHA-256 de `gepard.dll`                                            |
-| Autoridad relacionada | [`AGENTS.md`](../../AGENTS.md), [ADR-001](ADR-001-runtime-graphics-domain.md), [ADR-002](ADR-002-runtime-prefix-identity.md) |
+| Autoridad relacionada | [`AGENTS.md`](../../../AGENTS.md), [ADR-001](ADR-001-runtime-graphics-domain.md), [ADR-002](ADR-002-runtime-prefix-identity.md) |
 
 ## 1. Contexto
 

@@ -11,15 +11,15 @@ prepares dependencies and keeps a separate Wine environment for each server and 
 
 You need a graphical session and a Vulkan driver for your GPU. The primary runtime also requires
 Python 3.10 or later. You do not need system Wine. The launcher checks host requirements before
-preparing the environment. See the [first-run guide](docs/FIRST_RUN.md) if preparation fails.
+preparing the environment. See the [installation and environment notes](docs/07-installations-environment.md) if preparation fails.
 
-The AppImage supports [signed updates](docs/features/UPDATER.md). Releases include a
+The AppImage supports [signed updates](docs/guides/UPDATER.md). Releases include a
 [SHA-256 checksum](https://github.com/Nandem1/nndsk-ro-launcher/releases/latest/download/RO-Launcher_amd64.AppImage.sha256).
 
 ## Runners
 
-- [nndsk-ro-proton](docs/NNDSK_RO_PROTON.md) is the primary runtime. The launcher manages its download and UMU.
-- [Wine 7.16 Staging/TkG amd64](docs/WINE_716_RUNTIME.md) is the per-server fallback for clients that need old-WoW64.
+- [nndsk-ro-proton](docs/guides/NNDSK_RO_PROTON.md) is the primary runtime. The launcher manages its download and UMU.
+- [Wine 7.16 Staging/TkG amd64](docs/guides/WINE_716_RUNTIME.md) is the per-server fallback for clients that need old-WoW64.
 
 The launcher offers these two downloads and preserves existing legacy selections. Switching runners
 does not migrate or delete the previous prefix. Compatibility depends on the client build and its protection.
@@ -52,7 +52,7 @@ npm run tauri:dev
 ```
 
 Build the AppImage with `npm run tauri:build:appimage`. Artifacts go to `target/release/bundle/`.
-See [AGENTS.md](AGENTS.md) for tests and contribution rules, and [docs/README.md](docs/README.md)
+See [AGENTS.md](AGENTS.md) for tests and contribution rules, and [docs/00-home.md](docs/00-home.md)
 for architecture and technical contracts.
 
 The same pin files select toolchains in quality CI, release-cache, release and scheduled
@@ -63,7 +63,7 @@ deterministic; they do not establish bit-for-bit reproducible builds (OS package
 libraries, timestamps and packaging inputs remain outside this contract).
 
 The frozen UI uses the soft graphite theme in a fixed 1440×900 window. See the
-[design system](docs/design-system.md) for tokens and visual gates, the
+[design system](docs/contracts/design-system.md) for tokens and visual gates, the
 [approved captures](docs/design-review/README.md) and the
 [manual premerge checklist](docs/design-review/premerge-checklist.md).
 

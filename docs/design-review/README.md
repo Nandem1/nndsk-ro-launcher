@@ -123,7 +123,7 @@ El detector nuevo falla con fixtures de contenido cortado, panel solapado,
 contenido escapado, scroll anidado y lista desanclada. La conformance sigue
 fallando ante desviaciones sin justificar (modo RO_DESIGN_CONFORMANCE_MUTATION=1).
 
-[Auditoría de color](color-usage.md), [sistema congelado](../design-system.md),
+[Auditoría de color](color-usage.md), [sistema congelado](../contracts/design-system.md),
 [checklist manual antes del merge](premerge-checklist.md). Pendiente tauri:dev
 con clientes reales, fuentes/aspecto en WebKit y Hyprland; incluye texto fantasma.
 No se cambió src-tauri, stores, lógica de dominio, IPC, modos, textos ni la ventana.

@@ -43,12 +43,12 @@ proceso y artwork obligatorio.
 
 | Componente                                                                       | Responsabilidad                                 |
 | -------------------------------------------------------------------------------- | ----------------------------------------------- |
-| [`ro-tools-core/presence.rs`](../../crates/ro-tools-core/src/presence.rs)        | Perfil, snapshot, sanitización y lectura tipada |
-| [`tools/presence/profiles.rs`](../../src-tauri/src/tools/presence/profiles.rs)   | Match del ejecutable y overrides                |
-| [`tools/presence/service.rs`](../../src-tauri/src/tools/presence/service.rs)     | Worker, sampling, agregación y lifecycle        |
-| [`tools/presence/transport.rs`](../../src-tauri/src/tools/presence/transport.rs) | Handshake y `SET_ACTIVITY` de Discord RPC       |
-| [`presence_profiles.json`](../../src-tauri/resources/presence_profiles.json)     | Perfiles exactos embebidos                      |
-| [`map_names.json`](../../src-tauri/resources/map_names.json)                     | Nombres públicos de mapas                       |
+| [`ro-tools-core/presence.rs`](../../../crates/ro-tools-core/src/presence.rs)        | Perfil, snapshot, sanitización y lectura tipada |
+| [`tools/presence/profiles.rs`](../../../src-tauri/src/tools/presence/profiles.rs)   | Match del ejecutable y overrides                |
+| [`tools/presence/service.rs`](../../../src-tauri/src/tools/presence/service.rs)     | Worker, sampling, agregación y lifecycle        |
+| [`tools/presence/transport.rs`](../../../src-tauri/src/tools/presence/transport.rs) | Handshake y `SET_ACTIVITY` de Discord RPC       |
+| [`presence_profiles.json`](../../../src-tauri/resources/presence_profiles.json)     | Perfiles exactos embebidos                      |
+| [`map_names.json`](../../../src-tauri/resources/map_names.json)                     | Nombres públicos de mapas                       |
 
 `PresenceHandle` vive en `GameState` y posee un worker dedicado. El worker recibe comandos para
 enable, register, overrides, handoff, unregister y shutdown. Un error de Discord o memoria nunca
@@ -56,7 +56,7 @@ cambia el resultado del lanzamiento del juego.
 
 La lectura reutiliza `MemorySessionRegistry`; no abre otro modelo de permisos ni escribe memoria.
 El contrato del supervisor y Yama está en
-[`PTRACE_SESSION_SUPERVISOR_PLAN.md`](../PTRACE_SESSION_SUPERVISOR_PLAN.md).
+[`PTRACE_SESSION_SUPERVISOR_PLAN.md`](../../contracts/PTRACE_SESSION_SUPERVISOR_PLAN.md).
 
 ## 3. Perfiles de memoria
 
