@@ -195,6 +195,17 @@ export function releaseWorkflowErrors(yaml) {
       errors.push(`release.yml job ${name} must not reference the signing key`)
     }
   }
+  const gated = Object.keys(jobs).filter((name) =>
+    /^ {4}environment:/m.test(jobs[name]),
+  )
+  if (
+    gated.join() !== 'sign' ||
+    !/^ {4}environment: release$/m.test(jobs.sign)
+  ) {
+    errors.push(
+      'the release environment must gate the sign job and no other: its approval authorizes the signature',
+    )
+  }
   for (const secret of SIGNING_SECRETS) {
     const count = yaml.split(secret).length - 1
     if (count !== 1) {

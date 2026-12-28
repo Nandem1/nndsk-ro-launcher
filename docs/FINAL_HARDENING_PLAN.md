@@ -5,7 +5,8 @@
 > `runtime.yml` and `updater-e2e.yml` qualifications, the removal of the runtime toggles and the
 > release qualification record. The two audits it cites stay on the branch
 > `backup/paused-project-2026-11-29`. Still open, because code cannot close them: the GitHub
-> settings in §12 and the per-draft evidence in §14, which now lives in the
+> settings in §12, now in [`UPDATER.md`](features/UPDATER.md#protecciones-de-github), and the
+> per-draft evidence in §14, now in the
 > [release skill](../.cursor/skills/release-ro-launcher/SKILL.md#qualification-record).
 
 Status: final planning pass. No product code, tests, or other audit documents were modified.

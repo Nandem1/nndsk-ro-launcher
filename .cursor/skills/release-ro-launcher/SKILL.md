@@ -70,8 +70,12 @@ uncertainty rather than inventing a version.
 2. Quality CI on that commit is green (`ci.yml`, not `release.yml`). `ci.yml` must not run on version tags.
 3. Apply the justified decision above with `npm run version:bump -- <bump>` (or the user's explicit X.Y.Z). Do not bump if show already equals the version they want to tag.
 4. Commit only the five version files (plus nothing else) with a message like `Bump version to 0.1.1`. Tree-coupled version tests read `npm run version:show`. They must not be edited on a bump.
-5. Push `main` if the user asked. Wait for quality CI.
-6. Confirm with the user, then annotated tag only.
+5. `main` only accepts pull requests. If the user asked to release, push the bump on a branch
+   `release/vX.Y.Z`, open the PR and merge it when its checks are green. Then update local `main` and
+   wait for the whole `ci.yml` run on the merge commit: that commit gets the tag.
+6. Run `node scripts/check-github-protection.mjs`. It only reads. If it fails, stop and tell the user
+   what is missing; never change those settings, or approve around them, to get a release out.
+7. Confirm with the user, then annotated tag only.
 
 ```bash
 node scripts/check-release-invariants.mjs --tag vX.Y.Z
@@ -79,12 +83,16 @@ git tag -a vX.Y.Z -m "RO-Launcher X.Y.Z"
 git push origin vX.Y.Z
 ```
 
-7. Watch `.github/workflows/release.yml` on that tag. Environment `release` must supply `RO_LAUNCHER_DISCORD_APPLICATION_ID` and `TAURI_SIGNING_PRIVATE_KEY`. The `build` job fails closed unless `ci.yml` (both `quality` and `release-cache`) is green on `main` for the tagged commit, so wait for that whole run before tagging. It reruns static checks and the dependency audit policy, builds an unsigned AppImage and smoke-tests those exact bytes. Only the `sign` job sees the key; `publish` verifies the signature and creates the draft.
-8. Open the **draft** GitHub Release. Check AppImage, `.sig`, `latest.json`, `release-smoke.txt`, SHA-256 evidence. Fill user-facing notes before asking the user to publish. Empty `notes` in `latest.json` is what the in-app updater shows as detail.
-9. Fill in the qualification record below and show it to the user.
-10. Stop. The user publishes the draft.
+8. Watch `.github/workflows/release.yml` on that tag. The repository variable `RO_LAUNCHER_DISCORD_APPLICATION_ID` and the `release` environment secret `TAURI_SIGNING_PRIVATE_KEY` must exist. The `build` job fails closed unless `ci.yml` (both `quality` and `release-cache`) is green on `main` for the tagged commit, so wait for that whole run before tagging. It reruns static checks and the dependency audit policy, builds an unsigned AppImage and smoke-tests those exact bytes. Only the `sign` job sees the key; `publish` verifies the signature and creates the draft.
+9. The run pauses before `sign`. Give the user the run link and the tested AppImage SHA-256, and ask
+   them to approve it on GitHub. **Never approve it yourself**, even if your token allows it: that
+   click is the user's authorization to sign.
+10. Open the **draft** GitHub Release. Check AppImage, `.sig`, `latest.json`, `release-smoke.txt`, SHA-256 evidence. Fill user-facing notes before asking the user to publish. Empty `notes` in `latest.json` is what the in-app updater shows as detail.
+11. Fill in the qualification record below and show it to the user.
+12. Stop. The user publishes the draft. Published releases are immutable: every asset, including
+    `latest.json` and its notes, must be final before that. A mistake found later needs a new version.
 
-If `publish` fails after creating the draft, ask the user before deleting that draft and rerunning the job. If `release.yml` fails before GitHub creates a draft, delete the unused remote tag after the user agrees, fix the tree, and tag the same X.Y.Z again. If a draft or published release already exists for that tag, bump instead.
+If `publish` fails after creating the draft, ask the user before deleting that draft and rerunning the job. If `release.yml` fails before GitHub creates a draft, rerun it if the cause was temporary; otherwise fix the tree and bump. Release tags cannot be moved or deleted, so a version number is never reused.
 
 ## Qualification record
 
@@ -101,7 +109,7 @@ runtime.yml, proton job:     <run URL or attached host evidence>  PASS | FAIL | 
 updater-e2e.yml:             <run URL>  PASS | FAIL | NOT RUN
 SakuraRO on Wine 7.16:       date, host, runner hash, Gepard hash, result
 HoneyRO on nndsk-ro-proton:  date, host, runner hash, Gepard hash, result
-GitHub protections (section 12 of docs/FINAL_HARDENING_PLAN.md): date read, what is missing
+check-github-protection.mjs: date, PASS | FAIL (what is missing)
 Not exercised:
 Promotion: READY | BLOCKED (reasons)
 ```
@@ -124,6 +132,8 @@ Promotion: READY | BLOCKED (reasons)
 ## Stop
 
 - Missing GitHub Environment `release`, Discord variable, or signing secret.
+- `check-github-protection.mjs` fails or cannot read the settings.
+- A request to weaken a GitHub protection as part of a release.
 - `requireSignedVersion` false, extra updater endpoints, or guest `updater:allow-*`.
 - Dirty tree, version drift, or tag not matching show.
 - A request to force-push a published tag or to upload an unsigned AppImage.

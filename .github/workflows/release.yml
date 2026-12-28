@@ -23,11 +23,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Reads the public Discord Application ID from the `release` environment. It runs no repository
-  # code and no third-party action, and references no secret.
+  # Reads the public Discord Application ID, a repository variable. It runs no repository code and
+  # no third-party action, and references no secret. Only `sign` may use the `release` environment:
+  # its approval must come after the AppImage was built and tested, and exactly once.
   release-config:
     runs-on: ubuntu-24.04
-    environment: release
     permissions: {}
     outputs:
       discord_application_id: ${{ steps.config.outputs.discord_application_id }}
@@ -38,7 +38,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ ! "$DISCORD_ID" =~ ^[0-9]+$ ]]; then
-            echo "::error::release environment variable RO_LAUNCHER_DISCORD_APPLICATION_ID must be numeric"
+            echo "::error::repository variable RO_LAUNCHER_DISCORD_APPLICATION_ID must be numeric"
             exit 1
           fi
           echo "discord_application_id=$DISCORD_ID" >> "$GITHUB_OUTPUT"

@@ -74,6 +74,21 @@ describe('releaseWorkflowErrors', () => {
     )
   })
 
+  it('rejects moving the signing approval away from the sign job', () => {
+    for (const moved of [
+      release.replace('    environment: release\n', ''),
+      release.replace(
+        '    needs: release-config\n',
+        '    needs: release-config\n    environment: release\n',
+      ),
+    ]) {
+      expect(moved).not.toBe(release)
+      expect(releaseWorkflowErrors(moved).join('\n')).toMatch(
+        /must gate the sign job/,
+      )
+    }
+  })
+
   it('rejects package code running beside the private key', () => {
     const noisy = release.replace(
       './node_modules/.bin/tauri signer sign',
