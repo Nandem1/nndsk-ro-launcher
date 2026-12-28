@@ -95,12 +95,15 @@ the record. There are no RC tags and no waiting period.
 ```text
 Version / tag / commit:
 Draft AppImage SHA-256 (from the draft's .sha256 asset):
+Final latest.json SHA-256 (after the last edit of its notes):
 runtime.yml, wine716 job:    <run URL>  PASS | FAIL | NOT RUN
 runtime.yml, proton job:     <run URL or attached host evidence>  PASS | FAIL | NOT RUN
 updater-e2e.yml:             <run URL>  PASS | FAIL | NOT RUN
 SakuraRO on Wine 7.16:       date, host, runner hash, Gepard hash, result
 HoneyRO on nndsk-ro-proton:  date, host, runner hash, Gepard hash, result
+GitHub protections (section 12 of docs/FINAL_HARDENING_PLAN.md): date read, what is missing
 Not exercised:
+Promotion: READY | BLOCKED (reasons)
 ```
 
 - The three workflow runs must be on the tagged commit. They test rebuilds or development builds of
@@ -108,7 +111,12 @@ Not exercised:
   own bytes.
 - The manual checks use the AppImage downloaded from the draft, after comparing its SHA-256. For each
   server: launch, stop, two clients, and closing the launcher, with `ptrace_scope=1`.
-- `NOT RUN` is a valid entry. A guess, or a result from another digest, is not.
+- `NOT RUN` is an honest entry, never a pass. Promotion is **BLOCKED** while any workflow or manual
+  check is `NOT RUN` or `FAIL`, or the GitHub protections are missing. The Proton leg may come from a
+  maintainer host instead of the workflow. Publishing a blocked draft is the user's explicit decision;
+  write down that they took it and why.
+- Keep a copy of the record outside GitHub. After a key or account compromise it is the only trusted
+  reference for what was published.
 - Always list as not exercised, unless it was: power loss during activation, and the update started
   by the release that users have today. That update runs the older launcher's own installer, which
   neither the tests nor `updater-e2e.yml` execute. Launchers up to 0.3.3 replace the file in place.

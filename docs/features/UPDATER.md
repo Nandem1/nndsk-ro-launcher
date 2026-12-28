@@ -4,10 +4,11 @@ Cómo firmar, publicar y rotar la clave del updater oficial de RO-Launcher.
 
 ## Generar el par de claves
 
-Ejecuta fuera del repositorio (el privado nunca entra en git):
+Ejecuta el CLI del repositorio con una ruta de salida **fuera** de él: el privado nunca entra en git.
+En una rotación usa otro nombre de fichero para no pisar la clave anterior:
 
 ```bash
-npm run tauri signer generate -- -w ~/.tauri/nndsk-ro-launcher.key
+npm run tauri signer generate -- -w "$HOME/.tauri/nndsk-ro-launcher.key"
 ```
 
 La CLI pide la contraseña de forma interactiva. Usa una real y no la pases con `-p`: quedaría
@@ -98,15 +99,22 @@ revocación remota: cambiar la clave en el repositorio no afecta a quien ya tien
 
 **Custodia.** El secreto del entorno `release` no se puede leer de vuelta. Guarda una copia cifrada
 del `.key` fuera de GitHub y de este equipo, y la contraseña en otro sitio. Comprueba la copia
-firmando un fichero cualquiera y comparando el identificador de clave de la firma con el del `.pub`.
+restaurada con una firma de verdad, sobre un fichero desechable:
+
+```bash
+echo prueba > /tmp/firma.bin
+npm run tauri signer sign -- -f /ruta/a/la/copia.key --app-version 0.0.0 /tmp/firma.bin
+node scripts/updater-release.mjs verify --file /tmp/firma.bin --sig /tmp/firma.bin.sig --version 0.0.0
+```
 
 **Rotación planificada** (la clave vieja sigue siendo tuya y de nadie más):
 
 1. Genera el par nuevo.
 2. Publica una versión puente que embeba la clave pública **nueva** pero se firme con la privada
-   **vieja**. Los clientes actuales la aceptan y desde entonces confían en la nueva. El job `sign`
-   verifica contra la clave embebida y rechazará esta versión: hace falta un cambio revisado y
-   temporal de `release.yml` que verifique ese único tag contra la clave vieja.
+   **vieja**. Los clientes actuales la aceptan y desde entonces confían en la nueva. `release.yml`
+   verifica tres veces contra la clave embebida (en `sign`, en `publish` y al escribir `latest.json`)
+   y rechazaría esta versión: hace falta un cambio revisado, solo para ese tag, que pase
+   `--pubkey <clave pública vieja>` a esas tres llamadas de `updater-release.mjs`.
 3. A partir de la siguiente versión firma con la nueva y sustituye los secretos de `release`.
 4. Quien se salte la versión puente debe reinstalar a mano: `latest.json` solo anuncia la última.
    Mantén la puente como última el tiempo que consideres razonable.
@@ -121,8 +129,10 @@ usuarios: también hay que poder publicar en GitHub Releases. En este orden:
 
 1. Congela el canal: revoca sesiones y tokens de GitHub con permiso de escritura, borra
    `TAURI_SIGNING_PRIVATE_KEY` y su contraseña del entorno `release` y no publiques nada.
-2. Comprueba que el AppImage y `latest.json` de la última versión publicada son los originales,
-   comparando con el SHA-256 registrado en su calificación. Si no lo son, retira esa release.
+2. Comprueba la última versión publicada contra la copia de su registro de calificación guardada
+   fuera de GitHub: SHA-256 del AppImage y de `latest.json`, y que la versión, la URL y la firma del
+   manifiesto apuntan a ese AppImage. Una firma válida no basta, porque la clave está expuesta. Si
+   algo no coincide, o no hay registro, retira esa release.
 3. Genera otra clave y publica una versión que la embeba. No uses una versión puente: cualquiera con
    la clave vieja podría firmar una equivalente. Los usuarios reinstalan a mano.
 4. Avisa en el README y en las notas de la release: qué versiones confían en la clave vieja, que no
@@ -141,7 +151,8 @@ Hay dos niveles y ninguno usa la clave de producción.
   fichero final es exactamente el nuevo y que los ajustes del usuario siguen ahí.
 
 La feature `updater-e2e` solo existe para esos AppImage. Los scripts de invariantes rechazan que
-entre en las features por defecto o en `release.yml`.
+entre en otras features o en `release.yml`, y un binario optimizado con ella no compila sin la
+autorización explícita del script.
 
 L2 no califica los bytes de una release publicada ni una actualización iniciada por una versión
 anterior: la transición 0.3.3 → 0.4.0 ejecuta el instalador de 0.3.3, que sustituye el fichero en su
