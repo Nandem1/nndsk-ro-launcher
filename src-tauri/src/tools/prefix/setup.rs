@@ -449,15 +449,12 @@ fn write_runtime_manifest(
 }
 
 fn should_write_prefix_manifest_v3(ctx: &WineContext) -> bool {
-    use crate::tools::runtime::{prefix_v3_write_enabled, PrefixIdentityStatus};
+    use crate::tools::runtime::PrefixIdentityStatus;
     if ctx.location.scope != PrefixScope::Isolated || !ctx.location.managed {
         return false;
     }
     if matches!(ctx.identity.status, PrefixIdentityStatus::V3Verified) {
         return true;
-    }
-    if !prefix_v3_write_enabled() {
-        return false;
     }
     let Some(server_id) = ctx.location.server_id.as_deref() else {
         return false;

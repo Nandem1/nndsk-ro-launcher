@@ -4,7 +4,7 @@ use std::path::Path;
 use crate::models::launch::LaunchStrategy;
 use crate::models::server::ServerConfig;
 use crate::models::server_tools::{ClientDiagnostics, ToolInfo};
-use crate::tools::runtime::{gepard_subject_warnings, runtime_compat_enabled};
+use crate::tools::runtime::gepard_subject_warnings;
 use crate::utils::find_file_case_insensitive;
 use crate::utils::pe::{pe_headers, read_u16, read_u32, read_u64};
 
@@ -104,7 +104,7 @@ pub fn inspect_client(
                 .to_string(),
         );
     }
-    warnings.extend(gepard_subject_warnings(gepard, runtime_compat_enabled()));
+    warnings.extend(gepard_subject_warnings(gepard));
 
     ClientDiagnostics {
         architecture: root.architecture.map(str::to_string),

@@ -39,10 +39,8 @@ use crate::models::observation::RuntimeObservationSummaryIpc;
 use crate::utils::{app_data_dir, replace_json};
 
 use super::apply::build_runtime_plan_summary;
-use super::compatibility::runtime_compat_enabled;
 use super::encode::{server_path_token16, sha256_hex};
 use super::fingerprint::RuntimeFingerprint;
-use super::identity::prefix_v3_write_enabled;
 use super::inspection::inspect_subject;
 use super::model::RuntimePlan;
 use super::observation::{
@@ -258,9 +256,9 @@ fn build_started_record(
             observe: runtime_observe_enabled(),
             // Retired toggles stay in schema v1 so existing records remain readable.
             graphics: true,
-            compat: runtime_compat_enabled(),
+            compat: true,
             shadow: false,
-            prefix_v3: prefix_v3_write_enabled(),
+            prefix_v3: true,
             session_supervisor: true,
         },
         outcome: None,

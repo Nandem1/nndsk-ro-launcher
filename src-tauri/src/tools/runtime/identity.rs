@@ -48,14 +48,6 @@ impl PrefixBinding {
     }
 }
 
-pub(crate) fn prefix_v3_write_enabled() -> bool {
-    prefix_v3_write_enabled_from(std::env::var("RO_LAUNCHER_PREFIX_V3").ok().as_deref())
-}
-
-pub(crate) fn prefix_v3_write_enabled_from(value: Option<&str>) -> bool {
-    value != Some("0")
-}
-
 pub(crate) fn resolve_prefix_binding(
     server: Option<&ServerConfig>,
     resolved: &ResolvedRunner,
@@ -222,95 +214,15 @@ fn resolve_prefix_binding_for_location(
         });
     }
 
-    if !prefix_v3_write_enabled() {
-        if let Some(reason) = v2_path_identity_conflict_at(&v2_path, server_id, resolved) {
-            location.path = v2_path;
-            return Ok(PrefixBinding {
-                status: PrefixIdentityStatus::Incompatible,
-                desired_fingerprint: desired.clone(),
-                location,
-                eligibility: RuntimeEligibility::Ineligible {
-                    reasons: vec![reason],
-                },
-            });
-        }
-    }
-
-    let v2_exists = Path::new(&v2_path).is_dir();
-    if v2_exists && !legacy_topology(resolved, wine_7_16_from_runner(resolved)) {
-        location.path = if prefix_v3_write_enabled() {
-            crate::utils::isolated_prefix_path_v3(server_id, &desired.digest.hex_digest())
-        } else {
-            v2_path
-        };
-        return Ok(PrefixBinding {
-            status: PrefixIdentityStatus::Unknown,
-            desired_fingerprint: desired.clone(),
-            location,
-            eligibility: RuntimeEligibility::Eligible,
-        });
-    }
-
-    if prefix_v3_write_enabled() {
-        location.path =
-            crate::utils::isolated_prefix_path_v3(server_id, &desired.digest.hex_digest());
-    } else {
-        location.path = v2_path;
-    }
-    let root = Path::new(&location.path);
-    if root.is_dir()
-        && root
-            .read_dir()
-            .is_ok_and(|mut entries| entries.next().is_some())
-    {
-        let health = inspect_prefix(&location.path);
-        if health.manifest.is_none() && !health.legacy_marker {
-            return Ok(PrefixBinding {
-                status: PrefixIdentityStatus::Incompatible,
-                desired_fingerprint: desired.clone(),
-                location,
-                eligibility: RuntimeEligibility::Ineligible {
-                    reasons: vec!["nonempty-without-manifest".to_string()],
-                },
-            });
-        }
-    }
+    // New environments are always fingerprint-addressed. A v2 directory that did not match above
+    // (another server, another runner, unreadable) is left exactly as it is.
+    location.path = isolated_prefix_path_v3(server_id, &desired.digest.hex_digest());
     Ok(PrefixBinding {
         status: PrefixIdentityStatus::Unknown,
         desired_fingerprint: desired.clone(),
         location,
         eligibility: RuntimeEligibility::Eligible,
     })
-}
-
-fn v2_path_identity_conflict_at(
-    path: &str,
-    server_id: &str,
-    resolved: &ResolvedRunner,
-) -> Option<String> {
-    let root = Path::new(path);
-    if !root.is_dir()
-        || root
-            .read_dir()
-            .is_ok_and(|mut entries| entries.next().is_none())
-    {
-        return None;
-    }
-    let health = inspect_prefix(path);
-    if health.legacy_marker {
-        return None;
-    }
-    match health.manifest.as_ref() {
-        Some(manifest)
-            if manifest.schema_version() == crate::utils::PREFIX_SCHEMA_VERSION
-                && manifest.server_id() == Some(server_id)
-                && try_legacy_v2_match(server_id, resolved, path) =>
-        {
-            None
-        }
-        Some(_) => Some("v2-prefix-identity-mismatch".to_string()),
-        None => Some("nonempty-without-manifest".to_string()),
-    }
 }
 
 /// Any occupied v3 target that is not the exact server+fingerprint binding is foreign state.
@@ -395,10 +307,6 @@ fn try_legacy_v2_match(server_id: &str, resolved: &ResolvedRunner, v2_path: &str
 
 fn legacy_topology(resolved: &ResolvedRunner, wine_7_16: bool) -> bool {
     resolved.is_proton() || wine_7_16 || resolved.kind() == RunnerKind::Wine
-}
-
-fn wine_7_16_from_runner(resolved: &ResolvedRunner) -> bool {
-    resolved.is_wine_7_16()
 }
 
 fn desired_prefix_fingerprint(
@@ -488,13 +396,6 @@ fn role_label(role: super::model::ObservedMaterialRole) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn prefix_v3_write_enabled_matches_env_semantics() {
-        assert!(prefix_v3_write_enabled_from(None));
-        assert!(prefix_v3_write_enabled_from(Some("1")));
-        assert!(!prefix_v3_write_enabled_from(Some("0")));
-    }
 
     #[test]
     fn managed_descriptor_binding_uses_golden_proton_fingerprint() {
@@ -614,45 +515,5 @@ mod tests {
             Some("v3-prefix-server-mismatch".to_string())
         );
         std::fs::remove_dir_all(&root).unwrap();
-    }
-
-    #[test]
-    fn occupied_v2_target_rejects_another_server_manifest() {
-        use crate::utils::{write_prefix_manifest, PrefixManifest};
-
-        let root = std::env::temp_dir().join(format!(
-            "ro-launcher-v2-server-mismatch-{}",
-            std::process::id()
-        ));
-        if root.exists() {
-            std::fs::remove_dir_all(&root).unwrap();
-        }
-        std::fs::create_dir_all(root.join("drive_c/windows/system32")).unwrap();
-        std::fs::create_dir_all(root.join("dosdevices")).unwrap();
-        std::fs::write(root.join("system.reg"), "reg").unwrap();
-        std::fs::write(root.join("user.reg"), "reg").unwrap();
-        let path = root.to_string_lossy().to_string();
-        write_prefix_manifest(
-            &path,
-            &PrefixManifest {
-                schema_version: crate::utils::PREFIX_SCHEMA_VERSION,
-                scope: PrefixScope::Isolated,
-                server_id: Some("other-server".to_string()),
-                runner_kind: "proton".to_string(),
-                runner_path: "/opt/managed/proton".to_string(),
-                components: Vec::new(),
-            },
-        )
-        .unwrap();
-
-        assert_eq!(
-            v2_path_identity_conflict_at(
-                &path,
-                "expected-server",
-                &crate::utils::resolved_managed_proton_descriptor()
-            ),
-            Some("v2-prefix-identity-mismatch".to_string())
-        );
-        std::fs::remove_dir_all(root).unwrap();
     }
 }

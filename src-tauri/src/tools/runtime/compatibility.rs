@@ -7,24 +7,13 @@ use crate::tools::runners::{
     managed_proton_id_for_path, LEGACY_MANAGED_RUNNER_ID, LOCAL_MANAGED_RUNNER_ID,
     PREVIOUS_MANAGED_RUNNER_ID,
 };
-use crate::tools::server_tools::{
-    GepardInspection, GepardRunnerProfile, GEPARD_HONEY_SHA256, GEPARD_SAKURA_SHA256,
-};
-use crate::utils::ResolvedRunner;
+use crate::tools::server_tools::{GepardInspection, GEPARD_HONEY_SHA256, GEPARD_SAKURA_SHA256};
 
 use super::model::{ComponentProvenance, RuntimePlan};
 use super::probe::{probe_wine_716_old_wow64_layout, RunnerProbe};
 
 #[cfg(test)]
 pub(crate) const COMPATIBILITY_CATALOG_SCHEMA_VERSION: u32 = 1;
-
-pub(crate) fn runtime_compat_enabled() -> bool {
-    runtime_compat_enabled_from(std::env::var("RO_LAUNCHER_RUNTIME_COMPAT").ok().as_deref())
-}
-
-pub(crate) fn runtime_compat_enabled_from(value: Option<&str>) -> bool {
-    value != Some("0")
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EvidenceId(String);
@@ -476,17 +465,10 @@ pub(crate) fn gepard_runtime_check(snapshot: &CompatibilitySnapshot) -> Option<R
     }
 }
 
-pub(crate) fn gepard_subject_warnings(
-    gepard: Option<GepardInspection>,
-    compat_enabled: bool,
-) -> Vec<String> {
+pub(crate) fn gepard_subject_warnings(gepard: Option<GepardInspection>) -> Vec<String> {
     let Some(gepard) = gepard else {
         return Vec::new();
     };
-
-    if !compat_enabled {
-        return legacy_gepard_warnings(&gepard);
-    }
 
     match &gepard.sha256 {
         None => vec!["No se pudo leer gepard.dll; compatibilidad Unknown.".to_string()],
@@ -507,60 +489,6 @@ pub(crate) fn gepard_subject_warnings(
                 )]
             }
         }
-    }
-}
-
-fn legacy_gepard_warnings(gepard: &GepardInspection) -> Vec<String> {
-    if let Some(build) = gepard.build {
-        return vec![format!(
-            "Gepard Shield {} (FileVersion {}, SHA-256 {}…) reconocido: perfil validado {}.",
-            build.product_version,
-            build.file_version,
-            &build.sha256[..12],
-            build.runner.stack_label(),
-        )];
-    }
-    let fingerprint = gepard
-        .sha256
-        .as_deref()
-        .map(|sha256| format!(" (SHA-256 {}…)", &sha256[..12]))
-        .unwrap_or_default();
-    vec![format!(
-        "Build de Gepard no validada{fingerprint}; conserva un prefix separado al probar runners."
-    )]
-}
-
-pub(crate) fn legacy_gepard_runner_check(
-    build: &crate::tools::server_tools::ValidatedGepardBuild,
-    resolved: &ResolvedRunner,
-) -> RuntimeCheck {
-    let compatible = match build.runner {
-        GepardRunnerProfile::ModernProton => resolved.is_proton(),
-        GepardRunnerProfile::Wine716Legacy => resolved.is_wine_7_16(),
-    };
-    RuntimeCheck {
-        id: "gepard-runner".to_string(),
-        severity: if compatible {
-            RuntimeCheckSeverity::Ok
-        } else {
-            RuntimeCheckSeverity::Warning
-        },
-        message: if compatible {
-            format!(
-                "Gepard {} build {} · perfil validado {}",
-                build.product_version,
-                build.file_version,
-                build.runner.stack_label()
-            )
-        } else {
-            format!(
-                "Gepard {} build {} recomienda el perfil validado {}",
-                build.product_version,
-                build.file_version,
-                build.runner.stack_label()
-            )
-        },
-        remediation: (!compatible).then(|| build.runner.remediation().to_string()),
     }
 }
 
@@ -625,13 +553,6 @@ mod tests {
         let runner = ResolvedRunner::test_wine(wine_bin, wineserver);
         let probe = probe_runner(&runner);
         (runner, probe)
-    }
-
-    #[test]
-    fn runtime_compat_flag_semantics() {
-        assert!(runtime_compat_enabled_from(None));
-        assert!(runtime_compat_enabled_from(Some("1")));
-        assert!(!runtime_compat_enabled_from(Some("0")));
     }
 
     #[test]

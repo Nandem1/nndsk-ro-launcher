@@ -33,13 +33,13 @@ pub(crate) use benchmark::{
 pub(crate) use benchmark_store::{attach_benchmark_run, begin_benchmark_capture};
 pub(crate) use compatibility::{
     assess_compatibility, compatibility_ipc, gepard_runtime_check, gepard_subject_warnings,
-    legacy_gepard_runner_check, runtime_compat_enabled, AssessedRuntime,
+    AssessedRuntime,
 };
 pub(crate) use encode::server_path_token16;
 pub(crate) use environment::GraphicsEnvironmentError;
 pub(crate) use host_gpu::probe_host_gpu;
 pub(crate) use identity::{
-    prefix_v3_write_enabled, resolve_installation_prefix_binding, resolve_prefix_binding,
+    resolve_installation_prefix_binding, resolve_prefix_binding,
     resolve_prefix_binding_for_managed_descriptor_id, PrefixBinding, PrefixIdentityStatus,
 };
 pub(crate) use inspection::inspect_subject;

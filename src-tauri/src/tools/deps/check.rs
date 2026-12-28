@@ -12,9 +12,9 @@ use crate::tools::runners::{
 };
 use crate::tools::runtime::{
     assess_compatibility, build_runtime_plan_summary, compatibility_ipc, gepard_runtime_check,
-    inspect_subject, legacy_gepard_runner_check, operational_session_anchor,
-    resolve_operational_plan_with_profile, resolve_prefix_binding_for_managed_descriptor_id,
-    runtime_compat_enabled, AssessedRuntime, DgVoodooState, OperationalRuntimeInput,
+    inspect_subject, operational_session_anchor, resolve_operational_plan_with_profile,
+    resolve_prefix_binding_for_managed_descriptor_id, AssessedRuntime, DgVoodooState,
+    OperationalRuntimeInput,
 };
 use crate::tools::server_tools;
 use crate::utils::audio;
@@ -160,11 +160,7 @@ async fn check_runtime_dependencies(
             probe: &ctx.probe,
         }),
     );
-    let compatibility_status = if runtime_compat_enabled() {
-        Some(compatibility_ipc(&compatibility_snapshot))
-    } else {
-        None
-    };
+    let compatibility_status = Some(compatibility_ipc(&compatibility_snapshot));
     runtime_plan.compatibility = compatibility_status.clone();
     let manifest_has_component = |component: &str| {
         health.manifest.as_ref().is_some_and(|manifest| {
@@ -300,15 +296,8 @@ async fn check_runtime_dependencies(
         remediation: (!runner_vkd3d_ok)
             .then(|| "Cambia o reinstala la distribución Proton".to_string()),
     }];
-    if runtime_compat_enabled() {
-        if let Some(check) = gepard_runtime_check(&compatibility_snapshot) {
-            checks.push(check);
-        }
-    } else if let Some(build) = server
-        .as_ref()
-        .and_then(server_tools::recommended_gepard_build)
-    {
-        checks.push(legacy_gepard_runner_check(build, &ctx.resolved));
+    if let Some(check) = gepard_runtime_check(&compatibility_snapshot) {
+        checks.push(check);
     }
     if !missing_verbs.is_empty() {
         checks.push(RuntimeCheck {
@@ -533,6 +522,9 @@ fn managed_runtime_pending(
     let input_perms = detect_input_permissions();
     let uinput_perms = detect_uinput_permissions();
 
+    let game_dir = server.and_then(|server| Path::new(&server.executable_path).parent());
+    let compatibility_snapshot = assess_compatibility(&inspect_subject(game_dir), None);
+
     Ok(DependencyStatus {
         wine: false,
         winetricks: false,
@@ -588,14 +580,7 @@ fn managed_runtime_pending(
         ],
         environment: None,
         runtime_plan: None,
-        compatibility: if runtime_compat_enabled() {
-            let game_dir = server.and_then(|server| Path::new(&server.executable_path).parent());
-            let subject = inspect_subject(game_dir);
-            let snapshot = assess_compatibility(&subject, None);
-            Some(compatibility_ipc(&snapshot))
-        } else {
-            None
-        },
+        compatibility: Some(compatibility_ipc(&compatibility_snapshot)),
     })
 }
 
