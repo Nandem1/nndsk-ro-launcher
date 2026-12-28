@@ -1,21 +1,59 @@
-//! Explicit, ignored Wine leg of F-10a. No game, graphics, provisioning or reset claim.
+//! Explicit, ignored qualification of a real runner (F-10). One harness, two legs: Wine 7.16
+//! old-WoW64 and the managed UMU/Proton runtime. A console PE32 runs through the production
+//! invocation and `ro-sessiond` after creating, reusing, recovering and rebuilding a prefix.
+//!
+//! No game, graphics or component provisioning claim: the committed manifests list no components.
+use std::io::BufRead;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
 
 use ro_tools_linux::{find_prefix_processes, verify_process_identity};
 
 use super::*;
+use crate::tools::prefix::fault;
+use crate::tools::runtime::{resolve_prefix_binding, PrefixIdentityStatus};
 use crate::utils::pe::{pe_architecture, PeArchitecture};
 
-pub(crate) async fn qualify_wine716_pe32(installed: &Path) {
-    let root = std::env::temp_dir().join(format!("ro-wine716-pe-{}", uuid::Uuid::new_v4()));
+const CHILD_TEST: &str = "tools::prefix::setup::qualification::real_runner_child";
+const PE: &str = "RO_RUNTIME_TEST_PE32";
+const EVIDENCE: &str = "RO_RUNTIME_EVIDENCE";
+const COMMIT: &str = "RO_RUNTIME_COMMIT";
+const SESSIOND: &str = "RO_RUNTIME_SESSIOND";
+const WINE: &str = "RO_RUNTIME_WINE";
+const PROTON_ARCHIVE: &str = "RO_RUNTIME_PROTON_ARCHIVE";
+const UMU_ARCHIVE: &str = "RO_RUNTIME_UMU_ARCHIVE";
+const INTERRUPT_RESET: &str = "RO_RUNTIME_INTERRUPT_RESET";
+/// Replacement initialized and quiesced, rollback authority not yet revoked.
+const INTERRUPTION: &str = "commit:authority-revoking";
+const SENTINEL: &str = "qualification-sentinel.txt";
+/// The first UMU start downloads the Steam Runtime (several hundred MB).
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(900);
+
+fn required(name: &str) -> PathBuf {
+    let path = PathBuf::from(std::env::var_os(name).unwrap_or_else(|| panic!("set {name}")));
+    assert!(path.is_absolute(), "{name} must be absolute");
+    path
+}
+
+pub(crate) async fn qualify_wine716(installed: &Path) {
+    let wine = installed.join("bin/wine");
+    qualify("wine716", &[(WINE, wine.as_path())]).await;
+}
+
+#[tokio::test]
+#[ignore = "requires the pinned Proton and UMU archives, network for the Steam Runtime and user namespaces"]
+async fn managed_proton_real_runtime() {
+    let (proton, umu) = (required(PROTON_ARCHIVE), required(UMU_ARCHIVE));
+    qualify("proton", &[(PROTON_ARCHIVE, &proton), (UMU_ARCHIVE, &umu)]).await;
+}
+
+/// Run the whole qualification in a child with a disposable HOME, never in this process.
+async fn qualify(leg: &str, inputs: &[(&str, &Path)]) {
+    let root = std::env::temp_dir().join(format!("ro-runtime-{leg}-{}", uuid::Uuid::new_v4()));
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let pe = PathBuf::from(
-        std::env::var_os("RO_WINE716_TEST_PE32")
-            .expect("set RO_WINE716_TEST_PE32 to the compiled nonce.c"),
-    );
-    assert!(pe.is_absolute());
     let evidence = root.join("evidence.json");
     let log = std::fs::File::create(root.join("runtime.log")).unwrap();
     let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
@@ -25,15 +63,13 @@ pub(crate) async fn qualify_wine716_pe32(installed: &Path) {
         .output()
         .unwrap();
     assert!(commit.status.success());
+    let sessiond = crate::tools::runner_sessions::workspace_debug_sessiond()
+        .expect("build ro-sessiond first (cargo build -p ro-sessiond)");
+    let appdir = root.join("appimage");
     let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
     command
         .env_clear()
-        .args([
-            "--exact",
-            "tools::prefix::setup::qualification::wine716_pe32_child",
-            "--ignored",
-            "--nocapture",
-        ])
+        .args(["--exact", CHILD_TEST, "--ignored", "--nocapture"])
         .env("HOME", &home)
         .env("XDG_DATA_HOME", home.join(".local/share"))
         .env("XDG_CONFIG_HOME", home.join(".config"))
@@ -42,27 +78,21 @@ pub(crate) async fn qualify_wine716_pe32(installed: &Path) {
             "PATH",
             format!(
                 "{}:/usr/local/bin:/usr/bin:/bin",
-                root.join("appimage/usr/bin").display()
+                appdir.join("usr/bin").display()
             ),
         )
-        .env("APPDIR", root.join("appimage"))
-        .env("PYTHONHOME", root.join("appimage/usr"))
-        .env("PYTHONPATH", root.join("appimage/usr/python"))
-        .env("LD_LIBRARY_PATH", root.join("appimage/usr/lib"))
-        // Console PE qualification does not provision optional Mono/Gecko. Avoid their
-        // interactive/network installer in the disposable test HOME, including under Xvfb.
+        // What the launcher inherits inside an AppImage. nonce.c fails if any of it survives.
+        .env("APPDIR", &appdir)
+        .env("PYTHONHOME", appdir.join("usr"))
+        .env("PYTHONPATH", appdir.join("usr/python"))
+        .env("LD_LIBRARY_PATH", appdir.join("usr/lib"))
+        // Suppress the optional Mono/Gecko installers: this gate provisions no components.
         .env("WINEDLLOVERRIDES", "mscoree,mshtml=")
-        .env("RO_WINE716_TEST_RUNNER", installed.join("bin/wine"))
-        .env("RO_WINE716_TEST_PE32", pe)
-        .env("RO_WINE716_EVIDENCE", &evidence)
-        .env(
-            "RO_WINE716_COMMIT",
-            String::from_utf8(commit.stdout).unwrap().trim(),
-        )
-        .env(
-            "RO_FIRST_RUN_SESSIOND",
-            workspace.join("target/debug/ro-sessiond"),
-        )
+        .env(PE, required(PE))
+        .env(EVIDENCE, &evidence)
+        .env(COMMIT, String::from_utf8(commit.stdout).unwrap().trim())
+        .env(SESSIOND, sessiond)
+        .envs(inputs.iter().copied())
         .stdout(log.try_clone().unwrap())
         .stderr(log)
         .kill_on_drop(true);
@@ -76,168 +106,339 @@ pub(crate) async fn qualify_wine716_pe32(installed: &Path) {
             command.env(key, value);
         }
     }
-    let status = tokio::time::timeout(Duration::from_secs(240), command.status())
+    println!("{leg} HOME, log and evidence: {}", root.display());
+    let status = tokio::time::timeout(2 * COMMAND_TIMEOUT, command.status())
         .await
-        .expect("Wine qualification timed out")
+        .expect("runtime qualification timed out")
         .unwrap();
-    println!(
-        "Isolated Wine qualification HOME/log/evidence: {}",
-        root.display()
-    );
+    if !status.success() {
+        let log = std::fs::read(root.join("runtime.log")).unwrap();
+        println!("{}", String::from_utf8_lossy(&log));
+    }
     assert!(status.success(), "see {}/runtime.log", root.display());
     let record: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&evidence).unwrap()).unwrap();
     assert_eq!(record["cleanup"], "PASS");
-    if let Some(destination) = std::env::var_os("RO_WINE716_EVIDENCE") {
-        let destination = PathBuf::from(destination);
-        assert!(destination.is_absolute());
-        std::fs::copy(&evidence, destination).unwrap();
+    if std::env::var_os(EVIDENCE).is_some() {
+        std::fs::copy(&evidence, required(EVIDENCE)).unwrap();
     }
     println!("{}", serde_json::to_string_pretty(&record).unwrap());
 }
 
-#[tokio::test]
-#[ignore = "child of the verified Wine archive test; requires disposable HOME and nonce PE32"]
-async fn wine716_pe32_child() {
-    use sha2::{Digest, Sha256};
-
-    assert!(
-        crate::tools::environment::host::wine716_loader_check(
-            Path::new("/lib/ld-linux.so.2").is_file()
-        )
-        .is_none(),
-        "host-elf32: missing multilib loader"
-    );
-    let runner = PathBuf::from(std::env::var_os("RO_WINE716_TEST_RUNNER").unwrap());
-    let pe = PathBuf::from(std::env::var_os("RO_WINE716_TEST_PE32").unwrap());
-    let pe_bytes = std::fs::read(&pe).unwrap();
-    assert_eq!(pe_architecture(&pe_bytes), Some(PeArchitecture::I386));
-    let resolved = resolve_runner(runner.to_str().unwrap()).unwrap();
-    assert!(resolved.is_wine_7_16());
-    assert_eq!(resolved.wine_sync_mode(), WineSyncMode::Fsync);
-    let probe = crate::tools::runtime::probe_runner(&resolved);
-    let server = serde_json::from_value(serde_json::json!({"id":"wine716-pe-gate", "name":"Wine PE qualification", "executablePath":"/unused/game.exe", "prefixMode":"isolated"})).unwrap();
-    let identity =
-        crate::tools::runtime::resolve_prefix_binding(Some(&server), &resolved, &probe, true)
+/// Install (first call) and resolve the leg's runner the way the launcher does.
+async fn resolve_leg() -> (ResolvedRunner, &'static str) {
+    use crate::tools::artifacts;
+    if std::env::var_os(WINE).is_some() {
+        assert!(
+            crate::tools::environment::host::wine716_loader_check(
+                Path::new("/lib/ld-linux.so.2").is_file()
+            )
+            .is_none(),
+            "host-elf32: missing multilib loader"
+        );
+        let resolved = resolve_runner(required(WINE).to_str().unwrap()).unwrap();
+        assert!(resolved.is_wine_7_16());
+        assert_eq!(resolved.wine_sync_mode(), WineSyncMode::Fsync);
+        return (resolved, artifacts::MANAGED_WINE716_ID);
+    }
+    use crate::tools::runners::{managed_proton_path, managed_runtime_ready_for_id};
+    if !managed_runtime_ready_for_id(artifacts::MANAGED_RUNNER_ID) {
+        artifacts::import_umu_archive_for_test(&required(UMU_ARCHIVE)).unwrap();
+        let proton = artifacts::import_managed_runtime_archive(&required(PROTON_ARCHIVE))
+            .await
             .unwrap();
-    let ctx = WineContext {
+        assert_eq!(proton, managed_proton_path());
+    }
+    assert!(managed_runtime_ready_for_id(artifacts::MANAGED_RUNNER_ID));
+    let resolved = resolve_runner(managed_proton_path().to_str().unwrap()).unwrap();
+    assert!(resolved.is_proton());
+    (resolved, artifacts::MANAGED_RUNNER_ID)
+}
+
+/// A fresh production binding, as every launcher operation computes it.
+fn resolve_context(resolved: &ResolvedRunner) -> WineContext {
+    let server = serde_json::from_value(serde_json::json!({
+        "id": "runtime-gate", "name": "Runtime qualification",
+        "executablePath": "/unused/game.exe", "prefixMode": "isolated"
+    }))
+    .unwrap();
+    let probe = crate::tools::runtime::probe_runner(resolved);
+    let identity =
+        resolve_prefix_binding(Some(&server), resolved, &probe, resolved.is_wine_7_16()).unwrap();
+    WineContext {
         prefix: identity.location.path.clone(),
         location: identity.location.clone(),
         identity,
-        resolved,
+        resolved: resolved.clone(),
         probe,
-    };
-    let anchor = crate::tools::runtime::session_anchor_from_context(&ctx);
-    assert!(!crate::utils::app_data_dir().exists());
-    let sessions = RunnerSessionRegistry::with_sidecar_for_test(PathBuf::from(
-        std::env::var_os("RO_FIRST_RUN_SESSIOND").unwrap(),
-    ));
-    let game = GameProcessHandle::new();
-    let mut cycles = Vec::new();
-    for cycle in 0..2 {
-        println!("Wine PE32 cycle={cycle}: begin");
-        let op = RunnerOperation::begin(None, &sessions, &game, &ctx, &anchor)
-            .await
-            .unwrap();
-        let supervisor = op.lease().supervisor_identity();
-        let guard = OperationGuard::acquire("prefix", Path::new(&ctx.prefix)).unwrap();
-        let managed =
-            ManagedPrefix::new(&ctx.location, Some(&super::super::desired_identity(&ctx))).unwrap();
-        if cycle == 0 {
-            managed
-                .begin_provisioning(&super::super::desired_identity(&ctx))
-                .unwrap();
-        }
-        let cwd = std::env::temp_dir().join(format!("ro-wine716-nonce-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir(&cwd).unwrap();
-        let nonce = uuid::Uuid::new_v4().to_string();
-        let result = tokio::time::timeout(Duration::from_secs(90), async {
-            if cycle == 0 {
-                super::initialize_prefix(&op).await?;
-                println!("Wine PE32 cycle={cycle}: initialized");
-            } else if !inspect_prefix(&ctx.prefix).configured {
-                return Err("reuse lost its manifest".into());
-            }
-            let invocation = ctx.resolved.game_invocation(
-                &ctx.prefix,
-                pe.to_str().unwrap(),
-                [&nonce],
-                cwd.to_str().unwrap(),
-            )?;
-            let command = invocation.clone().into_command();
-            let removed: Vec<String> = command
-                .as_std()
-                .get_envs()
-                .filter(|(_, value)| value.is_none())
-                .map(|(key, _)| key.to_string_lossy().into_owned())
-                .collect();
-            for key in ["APPDIR", "PYTHONHOME", "PYTHONPATH", "LD_LIBRARY_PATH"] {
-                if !removed.iter().any(|removed| removed == key) {
-                    return Err(format!("environment key not sanitized: {key}"));
-                }
-            }
-            let code = op.run(invocation, "PE32 nonce").await?;
-            Ok((removed, code))
-        })
-        .await
-        .unwrap_or_else(|_| Err("Wine PE32 cycle exceeded 90 seconds".into()));
-        let cleanup = op.into_cleanup();
-        let quiesced = cleanup.quiesce().await;
-        let (removed, code) = result
-            .map_err(|error| cleanup.annotate_failure(error))
-            .unwrap();
-        quiesced.unwrap();
-        assert!(!verify_process_identity(&supervisor));
-        assert!(find_prefix_processes(&ctx.prefix).is_empty());
-        println!("Wine PE32 cycle={cycle}: exit={code}, quiesced");
-        assert_eq!(code, 42);
-        assert_eq!(
-            std::fs::read_to_string(cwd.join("nonce.txt")).unwrap(),
-            nonce
-        );
-        let registry = std::fs::read_to_string(Path::new(&ctx.prefix).join("system.reg")).unwrap();
-        // Production leaves Wine's default win64 prefix policy intact. PE32 executes
-        // through the artifact's old-WoW64 leg; do not inject a test-only WINEARCH.
-        assert!(registry.lines().any(|line| line == "#arch=win64"));
-        if cycle == 0 {
-            // Ownership-only manifest, no installed-component claim and no reset/recovery leg.
-            managed.revoke_rollback_authority().unwrap();
-            write_prefix_manifest_v3(
-                &ctx.prefix,
-                &PrefixManifestV3 {
-                    schema_version: PREFIX_SCHEMA_V3,
-                    scope: ctx.location.scope,
-                    server_id: ctx.location.server_id.clone(),
-                    runner_kind: ctx.resolved.kind_label().into(),
-                    runner_path: runner.to_string_lossy().into_owned(),
-                    components: vec![],
-                    prefix_fingerprint: PrefixFingerprintEnvelope {
-                        schema_version: 1,
-                        algorithm: "sha256".into(),
-                        digest: ctx.identity.desired_fingerprint.digest.hex_digest(),
-                    },
-                },
-            )
-            .unwrap();
-            super::super::recover_with_guard_held(
-                &ctx.location,
-                Some(&super::super::desired_identity(&ctx)),
-            )
-            .unwrap();
-        }
-        let manifest = inspect_prefix(&ctx.prefix).manifest.unwrap();
-        assert_eq!(manifest.runner_path(), runner.to_str().unwrap());
-        let manifest_json: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(Path::new(&ctx.prefix).join(".ro-launcher-prefix.json")).unwrap(),
-        )
-        .unwrap();
-        cycles.push(serde_json::json!({"cycle":cycle, "exitCode":42, "nonce":nonce, "prefixArchitecture":"win64", "prefixManifest":manifest_json, "sanitizedEnvironmentKeys":removed, "testDllOverrides":"mscoree,mshtml=", "sessiond":{"pid":supervisor.pid, "startTime":supervisor.start_time}, "cleanup":"PASS"}));
-        drop(guard);
     }
-    assert!(sessions.shutdown_all().await.is_empty());
-    let record = serde_json::json!({"commit":std::env::var("RO_WINE716_COMMIT").unwrap(), "runnerDigest":crate::tools::artifacts::expected_digest_hex(crate::tools::artifacts::catalog_descriptor(crate::tools::artifacts::MANAGED_WINE716_ID).unwrap().digest), "peDigest":format!("{:x}", Sha256::digest(&pe_bytes)), "wineVersion":ctx.resolved.reported_version(), "cycles":cycles, "cleanup":"PASS"});
+}
+
+struct Sessions {
+    registry: RunnerSessionRegistry,
+    game: GameProcessHandle,
+}
+
+impl Sessions {
+    fn new() -> Self {
+        Self {
+            registry: RunnerSessionRegistry::with_sidecar_for_test(required(SESSIOND)),
+            game: GameProcessHandle::new(),
+        }
+    }
+
+    async fn begin(&self, ctx: &WineContext) -> Result<RunnerOperation, String> {
+        let plan = resolve_operational_plan(OperationalRuntimeInput {
+            server_runner: None,
+            default_runner: None,
+            context: ctx,
+            dgvoodoo: DgVoodooState::verified(false),
+            webview2_required: false,
+        })
+        .map_err(|error| error.code().to_string())?;
+        let anchor = operational_session_anchor(ctx, Some(&plan));
+        RunnerOperation::begin(None, &self.registry, &self.game, ctx, &anchor).await
+    }
+}
+
+/// Real initialization with an ownership-only manifest.
+struct RealWork<'a> {
+    ctx: &'a WineContext,
+    op: Option<RunnerOperation>,
+    cleanup: Option<RunnerCleanup>,
+}
+
+impl ProvisioningWork for RealWork<'_> {
+    async fn provision(&mut self) -> Result<(), String> {
+        tokio::time::timeout(
+            COMMAND_TIMEOUT,
+            initialize_prefix(self.op.as_ref().unwrap()),
+        )
+        .await
+        .unwrap_or_else(|_| Err("prefix initialization timed out".into()))
+    }
+
+    async fn quiesce(&mut self) -> Result<(), String> {
+        if let Some(op) = self.op.take() {
+            self.cleanup = Some(op.into_cleanup());
+        }
+        self.cleanup.as_ref().unwrap().quiesce().await
+    }
+
+    fn commit(&mut self) -> Result<(), ManifestCommitError> {
+        let ctx = self.ctx;
+        write_prefix_manifest_v3(
+            &ctx.prefix,
+            &PrefixManifestV3 {
+                schema_version: PREFIX_SCHEMA_V3,
+                scope: ctx.location.scope,
+                server_id: ctx.location.server_id.clone(),
+                runner_kind: ctx.resolved.kind_label().into(),
+                runner_path: ctx.resolved.runner_path().to_string_lossy().into_owned(),
+                components: vec![],
+                prefix_fingerprint: PrefixFingerprintEnvelope {
+                    schema_version: 1,
+                    algorithm: "sha256".into(),
+                    digest: ctx.identity.desired_fingerprint.digest.hex_digest(),
+                },
+            },
+        )
+    }
+
+    fn annotate_failure(&self, primary: String) -> String {
+        match &self.cleanup {
+            Some(cleanup) => cleanup.annotate_failure(primary),
+            None => primary,
+        }
+    }
+}
+
+async fn transact(sessions: &Sessions, ctx: &WineContext, kind: TransactionKind) {
+    let op = sessions.begin(ctx).await.unwrap();
+    let supervisor = op.lease().supervisor_identity();
+    let _guard = OperationGuard::acquire("prefix", Path::new(&ctx.prefix)).unwrap();
+    let desired = crate::tools::prefix::desired_identity(ctx);
+    let mut work = RealWork {
+        ctx,
+        op: Some(op),
+        cleanup: None,
+    };
+    let committed = run_managed_transaction(
+        &ManagedPrefix::new(&ctx.location, Some(&desired)).unwrap(),
+        kind,
+        &desired,
+        &mut work,
+    )
+    .await
+    .unwrap();
+    committed.cleanup.unwrap();
+    assert!(!verify_process_identity(&supervisor));
+    assert!(find_prefix_processes(&ctx.prefix).is_empty());
+}
+
+/// Resolve again, require the committed v3 prefix, run the PE32 in it and return the evidence.
+async fn run_nonce(
+    sessions: &Sessions,
+    resolved: &ResolvedRunner,
+    location: &str,
+    stage: &str,
+) -> serde_json::Value {
+    println!("{stage}: begin");
+    let ctx = resolve_context(resolved);
+    assert_eq!(ctx.identity.status, PrefixIdentityStatus::V3Verified);
+    assert_eq!(ctx.prefix, location, "{stage} moved to another prefix");
+    let op = sessions.begin(&ctx).await.unwrap();
+    let supervisor = op.lease().supervisor_identity();
+    let guard = OperationGuard::acquire("prefix", Path::new(&ctx.prefix)).unwrap();
+    let nonce = uuid::Uuid::new_v4().to_string();
+    // Inside drive_c, so both runners have a DOS mapping for it.
+    let cwd = Path::new(&ctx.prefix).join(format!("drive_c/ro-qualification-{nonce}"));
+    std::fs::create_dir(&cwd).unwrap();
+    let pe = cwd.join("nonce.exe");
+    std::fs::copy(required(PE), &pe).unwrap();
+    let result = async {
+        let invocation = ctx.resolved.game_invocation(
+            &ctx.prefix,
+            pe.to_str().unwrap(),
+            [&nonce],
+            cwd.to_str().unwrap(),
+        )?;
+        tokio::time::timeout(COMMAND_TIMEOUT, op.run(invocation, "PE32 nonce"))
+            .await
+            .unwrap_or_else(|_| Err("the PE32 timed out".into()))
+    }
+    .await;
+    let cleanup = op.into_cleanup();
+    let quiesced = cleanup.quiesce().await;
+    let code = result
+        .map_err(|error| cleanup.annotate_failure(error))
+        .unwrap();
+    quiesced.unwrap();
+    assert!(!verify_process_identity(&supervisor));
+    assert!(find_prefix_processes(&ctx.prefix).is_empty());
+    assert_eq!(code, 42, "{stage}: controller exit code");
+    assert_eq!(
+        std::fs::read_to_string(cwd.join("nonce.txt")).unwrap(),
+        nonce
+    );
+    let registry = std::fs::read_to_string(Path::new(&ctx.prefix).join("system.reg")).unwrap();
+    // Production keeps the default win64 prefix; the PE32 runs through its WoW64 side.
+    assert!(registry.lines().any(|line| line == "#arch=win64"));
+    let manifest: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(Path::new(&ctx.prefix).join(".ro-launcher-prefix.json")).unwrap(),
+    )
+    .unwrap();
+    drop(guard);
+    println!("{stage}: exit={code}, quiesced");
+    serde_json::json!({
+        "stage": stage,
+        "exitCode": code,
+        "nonce": nonce,
+        "prefixArchitecture": "win64",
+        "prefixManifest": manifest,
+        // Checked by the PE itself, from inside the runner.
+        "absentInsideProcess": ["APPDIR", "PYTHONHOME", "PYTHONPATH", "LD_LIBRARY_PATH"],
+        "sessiond": {"pid": supervisor.pid, "startTime": supervisor.start_time},
+        "cleanup": "PASS",
+    })
+}
+
+/// SIGKILL a second launcher process in the middle of a real reset.
+fn interrupt_reset() {
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", CHILD_TEST, "--ignored", "--nocapture"])
+        .env(INTERRUPT_RESET, "1")
+        .env(fault::CHECKPOINT_ENV, INTERRUPTION)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let expected = format!("{} {INTERRUPTION}", fault::REACHED);
+    let reached = std::io::BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .map_while(Result::ok)
+        .inspect(|line| println!("  [interrupted reset] {line}"))
+        .any(|line| line.contains(&expected));
+    // SAFETY: the child has not been waited for, so its pid cannot have been reused.
+    unsafe { libc::kill(child.id() as i32, libc::SIGKILL) };
+    let status = child.wait().unwrap();
+    assert!(reached, "the reset ended before {INTERRUPTION}: {status}");
+    assert_eq!(status.signal(), Some(libc::SIGKILL));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "child of the real runtime qualifications; requires their disposable HOME"]
+async fn real_runner_child() {
+    use sha2::{Digest, Sha256};
+
+    let sessions = Sessions::new();
+    if std::env::var_os(INTERRUPT_RESET).is_some() {
+        let (resolved, _) = resolve_leg().await;
+        transact(
+            &sessions,
+            &resolve_context(&resolved),
+            TransactionKind::Reset,
+        )
+        .await;
+        unreachable!("the parent kills this process before the commit");
+    }
+
+    let pe = std::fs::read(required(PE)).unwrap();
+    assert_eq!(pe_architecture(&pe), Some(PeArchitecture::I386));
+    assert!(!crate::utils::app_data_dir().exists());
+    let (resolved, artifact) = resolve_leg().await;
+    let descriptor = crate::tools::artifacts::catalog_descriptor(artifact).unwrap();
+
+    let fresh = resolve_context(&resolved);
+    let location = fresh.prefix.clone();
+    let sentinel = Path::new(&location).join(SENTINEL);
+    transact(&sessions, &fresh, TransactionKind::InitialSetup).await;
+    let mut stages = vec![run_nonce(&sessions, &resolved, &location, "create").await];
+    stages.push(run_nonce(&sessions, &resolved, &location, "reuse").await);
+
+    std::fs::write(&sentinel, "original prefix").unwrap();
+    interrupt_reset();
+    assert!(
+        !sentinel.exists(),
+        "the interrupted replacement is in place"
+    );
+    assert!(find_prefix_processes(&location).is_empty());
+    // The next launcher stays on the interrupted location, restores it and asks to start over.
+    let pending = resolve_context(&resolved);
+    assert_eq!(pending.prefix, location);
+    assert_eq!(
+        sessions.begin(&pending).await.err().as_deref(),
+        Some(crate::tools::prefix::RECOVERED_RETRY_MSG)
+    );
+    assert_eq!(
+        std::fs::read_to_string(&sentinel).unwrap(),
+        "original prefix"
+    );
+    stages.push(run_nonce(&sessions, &resolved, &location, "recovered").await);
+
+    transact(
+        &sessions,
+        &resolve_context(&resolved),
+        TransactionKind::Reset,
+    )
+    .await;
+    assert!(!sentinel.exists(), "a completed reset replaces the prefix");
+    stages.push(run_nonce(&sessions, &resolved, &location, "reset").await);
+
+    assert!(sessions.registry.shutdown_all().await.is_empty());
+    let record = serde_json::json!({
+        "commit": std::env::var(COMMIT).unwrap(),
+        "runner": artifact,
+        "runnerDigest": crate::tools::artifacts::expected_digest_hex(descriptor.digest),
+        "runnerVersion": resolved.reported_version(),
+        "peDigest": format!("{:x}", Sha256::digest(&pe)),
+        "testDllOverrides": "mscoree,mshtml=",
+        "interruption": INTERRUPTION,
+        "stages": stages,
+        "cleanup": "PASS",
+    });
     std::fs::write(
-        std::env::var_os("RO_WINE716_EVIDENCE").unwrap(),
+        required(EVIDENCE),
         serde_json::to_vec_pretty(&record).unwrap(),
     )
     .unwrap();

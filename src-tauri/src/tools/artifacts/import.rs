@@ -31,6 +31,13 @@ pub(crate) async fn import_managed_runtime_archive(path: &Path) -> Result<PathBu
     .map_err(|error| format!("Falló la tarea de importación: {error}"))?
 }
 
+/// Seed UMU from its pinned archive through the same verified transaction as a download.
+#[cfg(all(test, feature = "real-runtime"))]
+pub(crate) fn import_umu_archive_for_test(path: &Path) -> Result<PathBuf, String> {
+    let descriptor = catalog_descriptor(super::descriptor::UMU_ID).expect("UMU descriptor");
+    import_archive_at(descriptor, path, &runtime_dir())
+}
+
 fn known_runtime_descriptor(path: &Path) -> Result<ArtifactDescriptor, String> {
     let metadata = path
         .symlink_metadata()
@@ -651,7 +658,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires RO_LAUNCHER_TEST_WINE716_ARCHIVE and multilib; real-runtime also requires RO_WINE716_TEST_PE32"]
+    #[ignore = "requires RO_LAUNCHER_TEST_WINE716_ARCHIVE and multilib; real-runtime also requires RO_RUNTIME_TEST_PE32"]
     async fn wine716_real_archive_is_reusable_and_keeps_legacy_sync_and_layout() {
         use crate::utils::pe::{pe_architecture, pe_headers, PeArchitecture};
         use crate::utils::{resolve_runner, WineSyncMode};
@@ -751,6 +758,6 @@ mod tests {
         fetch::verify_archive_file(&source, descriptor.expected_size, descriptor.digest).unwrap();
         assert_eq!(std::fs::read(installed.join(MARKER_FILE)).unwrap(), marker);
         #[cfg(feature = "real-runtime")]
-        crate::tools::prefix::qualify_wine716_pe32(&installed).await;
+        crate::tools::prefix::qualify_wine716(&installed).await;
     }
 }
