@@ -4,6 +4,14 @@
 //! It presses the same buttons a user would (check, install, relaunch) through the production
 //! lease and backend, and appends what it saw to `RO_UPDATER_E2E_STATUS`.
 
+// A release-profile binary with this driver needs explicit consent from the fixture script, so a
+// stray `--features` cannot produce one.
+#[cfg(not(debug_assertions))]
+const _: () = assert!(
+    option_env!("RO_UPDATER_E2E_FIXTURE").is_some(),
+    "updater-e2e is only for scripts/updater-e2e.mjs"
+);
+
 use std::io::Write;
 use std::sync::Arc;
 
@@ -29,12 +37,21 @@ fn record(app: &AppHandle, event: &str, detail: serde_json::Value) {
     writeln!(file, "{line}").expect("write the e2e status file");
 }
 
+/// Called after the service shutdown of `RunEvent::Exit`.
+pub(crate) fn stopped(app: &AppHandle) {
+    if std::env::var_os("RO_UPDATER_E2E_STATUS").is_some() {
+        record(app, "stopped", serde_json::Value::Null);
+    }
+}
+
 pub(crate) fn start(app: AppHandle) {
     if std::env::var_os("RO_UPDATER_E2E_STATUS").is_none() {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        record(&app, "started", serde_json::Value::Null);
+        // What the interface shows, next to the package version every event carries.
+        let shown = app.state::<UpdateLease>().snapshot().await.current_version;
+        record(&app, "started", shown.into());
         let code = match drive(&app).await {
             Ok(()) => 0,
             Err(error) => {

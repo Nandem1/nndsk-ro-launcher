@@ -47,7 +47,12 @@ const check = (condition, message) => {
   if (!condition) throw new Error(`updater-e2e: ${message}`)
 }
 // Own target directory: a fixture binary must never sit where a release build looks.
-const buildEnv = { ...process.env, CARGO_TARGET_DIR: target, NO_STRIP: 'true' }
+const buildEnv = {
+  ...process.env,
+  CARGO_TARGET_DIR: target,
+  NO_STRIP: 'true',
+  RO_UPDATER_E2E_FIXTURE: '1',
+}
 for (const key of Object.keys(buildEnv))
   if (key.startsWith('TAURI_SIGNING_')) delete buildEnv[key]
 const run = (program, args) =>
@@ -85,7 +90,9 @@ const server = createServer(
   (request, response) => {
     requests.push(request.url)
     const body = files.get(request.url)
-    response.writeHead(body ? 200 : 404, { 'content-length': body?.length ?? 0 })
+    response.writeHead(body ? 200 : 404, {
+      'content-length': body?.length ?? 0,
+    })
     response.end(body)
   },
 )
@@ -93,7 +100,10 @@ await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const origin = `https://localhost:${server.address().port}`
 
 try {
-  run('cargo', 'build --release --locked -p ro-inputd -p ro-sessiond'.split(' '))
+  run(
+    'cargo',
+    'build --release --locked -p ro-inputd -p ro-sessiond'.split(' '),
+  )
   const images = versions.map((version) => {
     writeFileSync(
       at('overlay.json'),
@@ -166,7 +176,10 @@ try {
   mkdirSync(path.dirname(installed))
   copyFileSync(previous, installed)
   chmodSync(installed, 0o755)
-  const settings = { defaultRunner: '/sentinel/wine', richPresenceEnabled: false }
+  const settings = {
+    defaultRunner: '/sentinel/wine',
+    richPresenceEnabled: false,
+  }
   writeFileSync(path.join(data, 'settings.json'), JSON.stringify(settings))
 
   const status = at('status.jsonl')
@@ -197,7 +210,7 @@ try {
     events().find(
       (e) =>
         e.event === 'failed' ||
-        (e.event === 'checked' && e.packageVersion === versions[1]),
+        (e.event === 'stopped' && e.packageVersion === versions[1]),
     )
   // The successor is not a child of this process, so its own status decides when it is done.
   const deadline = Date.now() + 180_000
@@ -207,24 +220,36 @@ try {
 
   const seen = events()
   console.log(JSON.stringify(seen, null, 2))
-  const summary = seen.map((e) => [e.event, e.packageVersion, e.detail?.kind])
+  const summary = seen.map((e) => [
+    e.event,
+    e.packageVersion,
+    e.detail?.kind ?? e.detail,
+  ])
   check(
     JSON.stringify(summary) ===
       JSON.stringify([
-        ['started', versions[0], undefined],
+        ['started', versions[0], versions[0]],
         ['checked', versions[0], 'available'],
         ['installed', versions[0], 'readyToRestart'],
-        ['started', versions[1], undefined],
+        ['stopped', versions[0], null],
+        ['started', versions[1], versions[1]],
         ['checked', versions[1], 'current'],
+        ['stopped', versions[1], null],
       ]),
     `unexpected sequence ${JSON.stringify(summary)}`,
   )
-  check(seen[0].pid !== seen[3].pid, 'the relaunch must be a new process')
-  // The successor exits by itself after its check.
-  const alive = () => existsSync(`/proc/${seen[3].pid}`)
+  check(seen[0].pid !== seen[4].pid, 'the relaunch must be a new process')
+  // Each version records `stopped` after its orderly shutdown; the process must then end.
+  const alive = () => existsSync(`/proc/${seen[4].pid}`)
   while (alive() && Date.now() < deadline)
     await new Promise((resolve) => setTimeout(resolve, 100))
   check(!alive(), 'the updated launcher did not exit')
+  while (launcher.exitCode === null && Date.now() < deadline)
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  check(
+    launcher.exitCode === 0,
+    `the old launcher ended with ${launcher.exitCode}`,
+  )
   check(sha256(installed) === sha256(next), 'installed bytes are not release N')
   check((statSync(installed).mode & 0o777) === 0o755, 'mode changed')
   check(

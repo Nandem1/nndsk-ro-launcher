@@ -212,6 +212,10 @@ const fixtureErrors = updaterFixtureErrors({
   tauriConf,
   packageJson,
   releaseYaml,
+  // Tauri merges platform files such as tauri.linux.conf.json on its own.
+  tauriConfigs: readdirSync(join(root, 'src-tauri')).filter((file) =>
+    /^tauri\..*(json5?|toml)$/i.test(file),
+  ),
 })
 if (fixtureErrors.length > 0) fail(fixtureErrors.join('; '))
 const releaseErrors = releaseWorkflowErrors(releaseYaml)

@@ -203,9 +203,16 @@ fn failure(phase: UpdatePhase) -> UpdateFailureClass {
 }
 
 async fn qualify(root: &Path) {
-    let target = PathBuf::from(std::env::var_os("APPIMAGE").unwrap());
-    let install_dir = target.parent().unwrap().to_path_buf();
-    let root_file = PathBuf::from(std::env::var_os("SSL_CERT_FILE").unwrap());
+    // Only ever write inside the empty fixture this run's parent created.
+    let install_dir = root.join("installed");
+    let target = install_dir.join("RO Launcher.AppImage");
+    let root_file = root.join("root.pem");
+    let inherited = |key: &str| PathBuf::from(std::env::var_os(key).unwrap());
+    assert!(root.starts_with(std::env::temp_dir()));
+    assert_eq!(inherited("APPIMAGE"), target);
+    assert_eq!(inherited("SSL_CERT_FILE"), root_file);
+    assert_eq!(fs::read_dir(&install_dir).unwrap().count(), 0);
+    assert!(!root_file.exists());
     let old = appimage(0x31);
     let next = appimage(0x72);
     let signer = Signer::new();

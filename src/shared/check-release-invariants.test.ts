@@ -109,6 +109,7 @@ describe('updaterFixtureErrors', () => {
       join(root, '.github/workflows/release.yml'),
       'utf8',
     ),
+    tauriConfigs: ['tauri.conf.json'],
   })
 
   it('accepts the current tree', () => {
@@ -141,6 +142,25 @@ describe('updaterFixtureErrors', () => {
           'tauri build --all-features --bundles',
         ),
       },
+      {
+        cargoToml: base.cargoToml.replace(
+          '[features]\n',
+          '[features]\ndefault = [\n  "updater-e2e",\n]\n',
+        ),
+      },
+      {
+        releaseYaml: base.releaseYaml.replace(
+          '{"bundle":{"createUpdaterArtifacts":false}}',
+          '{"bundle":{"createUpdaterArtifacts":false},"plugins":{"updater":{"pubkey":"x"}}}',
+        ),
+      },
+      {
+        releaseYaml: base.releaseYaml.replace(
+          "NO_STRIP: 'true'",
+          'TAURI_CONFIG: \'{"plugins":{}}\'',
+        ),
+      },
+      { tauriConfigs: ['tauri.conf.json', 'tauri.linux.conf.json'] },
     ]) {
       expect(updaterFixtureErrors({ ...base, ...change })).toHaveLength(1)
     }
