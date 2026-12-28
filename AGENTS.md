@@ -83,7 +83,8 @@ node scripts/check-release-invariants.mjs --tag vX.Y.Z
 The skill is the only description of the procedure, including the qualification record that goes with
 a draft. `release.yml` stops at a draft; publishing it is what reaches installed AppImages. Do not
 publish the draft. Do not run `npm version`. Do not bump sidecar crate versions. Do not move a
-published tag. Signing-key custody, loss and rotation are in `UPDATER.md`.
+published tag. `main` only accepts pull requests, and only the user approves the signing step.
+Signing-key custody, loss and rotation are in `UPDATER.md`.
 
 Quality CI (`.github/workflows/ci.yml`) runs on `main` and pull requests. It must not run on
 `v*.*.*` tags. `release.yml` does not repeat the unit and frontend suites: it refuses to run
@@ -328,11 +329,11 @@ git add <explicit-paths>
 git diff --cached --check
 git diff --cached --stat
 git commit -m "concise imperative summary"
-git push origin main
+git push origin <branch>   # main only accepts pull requests: open one and merge it when green
 git status --short --branch
 ```
 
-Do not report success until the push returns successfully and local `main` matches `origin/main`.
+Do not report success until the pull request is merged and local `main` matches `origin/main`.
 Summarize user-visible behavior, files changed, validation performed, and any remaining manual
 runtime test. A clean tree is an outcome, never a reason to erase work.
 

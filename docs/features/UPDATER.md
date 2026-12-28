@@ -30,15 +30,33 @@ rechazaría todos los updates.
 
 ## Secretos y variables de GitHub
 
-En el entorno `release` del repositorio:
-
 | Nombre | Tipo | Uso |
 | --- | --- | --- |
-| `TAURI_SIGNING_PRIVATE_KEY` | Secret | Contenido del `.key` privado |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Secret | Contraseña de la clave. Vacío solo si la clave se generó sin contraseña |
-| `RO_LAUNCHER_DISCORD_APPLICATION_ID` | Variable | Solo dígitos; se embebe en el binario de release |
+| `TAURI_SIGNING_PRIVATE_KEY` | Secret del entorno `release` | Contenido del `.key` privado |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Secret del entorno `release` | Contraseña de la clave. Vacío solo si la clave se generó sin contraseña |
+| `RO_LAUNCHER_DISCORD_APPLICATION_ID` | Variable del repositorio | Solo dígitos; se embebe en el binario de release |
 
 No subas el privado, la contraseña ni un Application Secret / bot token.
+
+## Protecciones de GitHub
+
+Se configuran una vez, en Settings. `node scripts/check-github-protection.mjs` comprueba antes de cada
+release que siguen puestas; solo lee.
+
+| Dónde | Configuración |
+| --- | --- |
+| Ruleset de la rama por defecto | PR obligatorio con 0 aprobaciones; checks `quality`, `npm-dependency-audit` y `rustsec-dependency-audit`; sin force-push ni borrado; sin bypass |
+| Ruleset de tags `v*.*.*` | Sin mover ni borrar; sin bypass |
+| Entorno `release` | Aprobación del mantenedor; solo tags `v*.*.*` |
+| Releases | Inmutables una vez publicadas |
+
+- Se piden 0 aprobaciones porque hay un solo mantenedor y GitHub no deja aprobar un PR propio.
+- La aprobación del entorno llega cuando el AppImage ya está compilado y probado. Es la autorización
+  para firmar: la da el mantenedor en la web, nunca un agente.
+- Un token de administrador puede quitar todo esto. Los agentes deberían usar uno limitado a este
+  repositorio, sin `Administration` ni `Deployments` de escritura. Con ese token el script no puede
+  leer la configuración y falla: lo ejecuta el mantenedor.
+- Si una regla impide una corrección urgente, el mantenedor la desactiva a mano y la repone después.
 
 ## Ciclo de release
 
@@ -55,15 +73,15 @@ la selección de herramientas, no garantizan builds idénticos byte a byte.
 
 `release.yml` tiene cuatro jobs y solo uno ve la clave privada:
 
-1. `release-config` lee la variable pública `RO_LAUNCHER_DISCORD_APPLICATION_ID` del entorno
-   `release`. No ejecuta código del repositorio ni referencia secretos.
+1. `release-config` lee la variable pública `RO_LAUNCHER_DISCORD_APPLICATION_ID` del
+   repositorio. No ejecuta código del repositorio ni referencia secretos.
 2. `build` (sin secretos) exige CI verde, corre los checks estáticos y la política de audit,
    compila un AppImage **sin firmar** (`createUpdaterArtifacts:false` vía `--config`; el codegen de
    Tauri no embebe ese campo, el binario es el mismo) y ejecuta
    `scripts/smoke-release-artifact.sh` sobre ese archivo: `ro-launcher` arranca por `AppRun`,
    `ro-inputd` responde su protocolo JSON y el `ro-sessiond` extraído pasa `orphan_reparent`
    (exige `ptrace_scope=1`). Sube el AppImage probado y publica su SHA-256 como output.
-3. `sign` (entorno `release`) instala el CLI fijado con `npm ci --ignore-scripts`, comprueba el
+3. `sign` (entorno `release`) espera la aprobación del mantenedor, instala el CLI fijado con `npm ci --ignore-scripts`, comprueba el
    SHA-256, y un único paso recibe la clave para ejecutar
    `tauri signer sign --app-version X.Y.Z`. Luego verifica la firma con el pubkey embebido.
 4. `publish` (`contents: write`, sin clave) vuelve a verificar hash y firma con

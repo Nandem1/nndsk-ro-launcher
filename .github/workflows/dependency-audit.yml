@@ -5,9 +5,8 @@ name: Dependency audit
 # criticals and every RustSec vulnerability fail the job. Other advisories are listed in the job
 # summary and as warning annotations. A crashed or unparseable audit fails the job; there is no
 # continue-on-error here on purpose.
-# Run on every PR so npm-dependency-audit and rustsec-dependency-audit can safely become
-# required checks later: path-filtered workflows leave required checks Pending on skipped PRs.
-# This prepares the checks; it does not enable branch protection or a ruleset.
+# Run on every PR so npm-dependency-audit and rustsec-dependency-audit stay
+# required checks of main: path-filtered workflows leave required checks Pending on skipped PRs.
 
 on:
   pull_request:
