@@ -26,9 +26,8 @@ use crate::tools::runtime::{
     build_runtime_plan_summary, host_clk_tck, host_uptime_seconds, inspect_subject,
     lookup_observation_for_identity, operational_session_anchor, probe_host_gpu,
     process_age_seconds, resolve_operational_plan_with_profile, runtime_benchmark_enabled,
-    runtime_graphics_plan_enabled, runtime_observe_enabled, server_path_token16,
-    session_anchor_unavailable, DgVoodooState, FingerprintEnvelopeIpc, ObservationProcessIpc,
-    OperationalRuntimeInput,
+    runtime_observe_enabled, server_path_token16, session_anchor_unavailable, DgVoodooState,
+    FingerprintEnvelopeIpc, ObservationProcessIpc, OperationalRuntimeInput,
 };
 use crate::tools::server_tools;
 use crate::utils::{required_game_dir, resolve_server_wine_context_with_runner, RunnerKind};
@@ -195,7 +194,8 @@ pub async fn start_runtime_benchmark_run(
             handoff_count: 0,
         },
         flags: BenchmarkFlagsIpc {
-            graphics_plan: runtime_graphics_plan_enabled(),
+            // Retired toggle; kept so runs stay comparable with recorded ones.
+            graphics_plan: true,
             supervisor: true,
             observe: runtime_observe_enabled(),
             benchmark: true,

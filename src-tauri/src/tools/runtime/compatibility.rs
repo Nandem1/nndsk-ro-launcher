@@ -230,22 +230,6 @@ fn preferred_record_by_hash<'a>(
         })
 }
 
-pub(crate) fn recommended_profile_to_gepard_runner(
-    profile: RecommendedProfileId,
-) -> GepardRunnerProfile {
-    match profile {
-        RecommendedProfileId::ManagedNndskRoProton
-        | RecommendedProfileId::ManagedProtonCachyos11 => GepardRunnerProfile::ModernProton,
-        RecommendedProfileId::Wine716OldWow64ManagedDxvk => GepardRunnerProfile::Wine716Legacy,
-    }
-}
-
-pub(crate) fn recommendation_to_gepard_profile(
-    recommendation: &RuntimeRecommendation,
-) -> GepardRunnerProfile {
-    recommended_profile_to_gepard_runner(recommendation.profile)
-}
-
 pub(crate) fn observed_runtime_spec(
     plan: &RuntimePlan,
     probe: &RunnerProbe,

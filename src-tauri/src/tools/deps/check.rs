@@ -12,12 +12,9 @@ use crate::tools::runners::{
 };
 use crate::tools::runtime::{
     assess_compatibility, build_runtime_plan_summary, compatibility_ipc, gepard_runtime_check,
-    inspect_subject, legacy_gepard_runner_check, observe_legacy_runtime,
-    operational_session_anchor, recommendation_to_gepard_profile,
+    inspect_subject, legacy_gepard_runner_check, operational_session_anchor,
     resolve_operational_plan_with_profile, resolve_prefix_binding_for_managed_descriptor_id,
-    runtime_compat_enabled, runtime_graphics_plan_enabled, runtime_shadow_enabled, AssessedRuntime,
-    DgVoodooObservation, DgVoodooState, LegacyRuntimeInput, OperationalRuntimeInput, RuntimePlan,
-    RuntimeProfile, ShadowOperation,
+    runtime_compat_enabled, AssessedRuntime, DgVoodooState, OperationalRuntimeInput,
 };
 use crate::tools::server_tools;
 use crate::utils::audio;
@@ -146,80 +143,29 @@ async fn check_runtime_dependencies(
         dgvoodoo: DgVoodooState::verified(dgvoodoo_configured),
         webview2_required,
     };
-    let mut operational_profile_plan: Option<(RuntimeProfile, RuntimePlan)> = None;
-    if runtime_graphics_plan_enabled() || runtime_compat_enabled() {
-        if let Ok(pair) = resolve_operational_plan_with_profile(operational_input) {
-            operational_profile_plan = Some(pair);
-        }
-    }
-    let (dxvk_provision, mut runtime_plan) = if runtime_graphics_plan_enabled() {
-        let (profile, plan) = operational_profile_plan
-            .as_ref()
-            .ok_or_else(|| "runtime-plan-resolution-failed".to_string())?;
-        let anchor = operational_session_anchor(&ctx, Some(plan));
-        let summary =
-            build_runtime_plan_summary(anchor.plan_id, profile, plan, dgvoodoo_configured);
-        (
-            plan.graphics().dxvk_provider().provision_kind(),
-            Some(summary),
-        )
-    } else {
-        (DxvkProvision::for_runner(&ctx.resolved), None)
-    };
+    let (profile, plan) = resolve_operational_plan_with_profile(operational_input)
+        .map_err(|error| error.code().to_string())?;
+    let anchor = operational_session_anchor(&ctx, Some(&plan));
+    let mut runtime_plan =
+        build_runtime_plan_summary(anchor.plan_id, &profile, &plan, dgvoodoo_configured);
+    let dxvk_provision = plan.graphics().dxvk_provider().provision_kind();
     let game_dir = server
         .as_ref()
         .and_then(|server| Path::new(&server.executable_path).parent());
     let compatibility_subject = inspect_subject(game_dir);
-    let compatibility_snapshot = {
-        let assessed = operational_profile_plan
-            .as_ref()
-            .map(|(_, plan)| AssessedRuntime {
-                plan,
-                probe: &ctx.probe,
-            });
-        assess_compatibility(&compatibility_subject, assessed.as_ref())
-    };
+    let compatibility_snapshot = assess_compatibility(
+        &compatibility_subject,
+        Some(&AssessedRuntime {
+            plan: &plan,
+            probe: &ctx.probe,
+        }),
+    );
     let compatibility_status = if runtime_compat_enabled() {
         Some(compatibility_ipc(&compatibility_snapshot))
     } else {
         None
     };
-    if let Some(summary) = runtime_plan.as_mut() {
-        summary.compatibility = compatibility_status.clone();
-    }
-    let legacy_recommendation = if runtime_compat_enabled() {
-        compatibility_snapshot
-            .recommendation
-            .as_ref()
-            .map(recommendation_to_gepard_profile)
-    } else {
-        server
-            .as_ref()
-            .and_then(server_tools::recommended_gepard_build)
-            .map(|build| build.runner)
-    };
-    if runtime_shadow_enabled() {
-        let dgvoodoo = match server.as_ref() {
-            Some(server) => match server_tools::scan_dgvoodoo_status(app, server) {
-                Ok(status) => DgVoodooObservation::verified(status.configured),
-                Err(_) => DgVoodooObservation::Unavailable,
-            },
-            None => DgVoodooObservation::verified(false),
-        };
-        observe_legacy_runtime(
-            Some(app),
-            ShadowOperation::DependencyCheck,
-            LegacyRuntimeInput {
-                server_runner: server.as_ref().and_then(|server| server.runner.as_deref()),
-                default_runner: runner.as_deref(),
-                context: &ctx,
-                dxvk: dxvk_provision,
-                dgvoodoo,
-                webview2_required,
-                recommendation: legacy_recommendation,
-            },
-        );
-    }
+    runtime_plan.compatibility = compatibility_status.clone();
     let manifest_has_component = |component: &str| {
         health.manifest.as_ref().is_some_and(|manifest| {
             manifest
@@ -478,7 +424,7 @@ async fn check_runtime_dependencies(
             && ensure_managed_reset_allowed(&ctx.location).is_ok(),
         checks,
         environment: None,
-        runtime_plan,
+        runtime_plan: Some(runtime_plan),
         compatibility: compatibility_status,
     })
 }

@@ -38,7 +38,7 @@ struct RuntimeObservationExportBundle {
 use crate::models::observation::RuntimeObservationSummaryIpc;
 use crate::utils::{app_data_dir, replace_json};
 
-use super::apply::{build_runtime_plan_summary, runtime_graphics_plan_enabled};
+use super::apply::build_runtime_plan_summary;
 use super::compatibility::runtime_compat_enabled;
 use super::encode::{server_path_token16, sha256_hex};
 use super::fingerprint::RuntimeFingerprint;
@@ -52,7 +52,6 @@ use super::observation::{
     RecordState, RunOutcome, RuntimeObservationV1, VisualCheckStatus,
     RUNTIME_OBSERVATION_SCHEMA_VERSION,
 };
-use super::shadow::runtime_shadow_enabled;
 use super::RuntimeProfile;
 use crate::utils::RunnerKind;
 
@@ -257,9 +256,10 @@ fn build_started_record(
         },
         flags: ObservationFlagsIpc {
             observe: runtime_observe_enabled(),
-            graphics: runtime_graphics_plan_enabled(),
+            // Retired toggles stay in schema v1 so existing records remain readable.
+            graphics: true,
             compat: runtime_compat_enabled(),
-            shadow: runtime_shadow_enabled(),
+            shadow: false,
             prefix_v3: prefix_v3_write_enabled(),
             session_supervisor: true,
         },

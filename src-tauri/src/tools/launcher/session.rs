@@ -16,7 +16,7 @@ use crate::tools::autobuff::AutobuffHandle;
 use crate::tools::autopot::{load_profiles, resolve_profile, AutopotHandle};
 use crate::tools::input::InputGateway;
 use crate::tools::memory_sessions::{MemoryAncestor, MemorySessionRegistry};
-use crate::tools::prefix::{DxvkProvision, MANAGED_DXVK_COMPONENT};
+use crate::tools::prefix::MANAGED_DXVK_COMPONENT;
 use crate::tools::presence::{overrides_from_autopot, PresenceHandle};
 use crate::tools::runner_sessions::{
     path_log_token, prefix_log_token, ClientRuntimeGuard, RunnerOperation, RunnerSessionRegistry,
@@ -25,13 +25,11 @@ use crate::tools::runner_sessions::{
 use crate::tools::runners::ensure_selected_runtime;
 use crate::tools::runtime::{
     apply_graphics_environment_to_invocation, classify_run_outcome, enqueue_persist_finished,
-    enqueue_persist_started, enqueue_persist_unreached, new_observation_id, observe_legacy_runtime,
-    operational_session_anchor, resolve_operational_plan_with_profile, runtime_benchmark_enabled,
-    runtime_graphics_plan_enabled, runtime_observe_enabled, runtime_shadow_enabled,
-    DgVoodooObservation, DgVoodooState, InvocationPlan, InvocationTarget, LegacyRuntimeInput,
-    ObservationFinishedPayload, ObservationStartedPayload, OperationalRuntimeInput, OutcomeInput,
-    PlanAvailability, RunOutcome, RuntimePlan, RuntimeProfile, ShadowOperation,
-    StartupFailureClass,
+    enqueue_persist_started, enqueue_persist_unreached, new_observation_id,
+    operational_session_anchor, resolve_operational_plan_with_profile, runtime_observe_enabled,
+    DgVoodooState, InvocationPlan, InvocationTarget, ObservationFinishedPayload,
+    ObservationStartedPayload, OperationalRuntimeInput, OutcomeInput, PlanAvailability, RunOutcome,
+    RuntimePlan, RuntimeProfile, StartupFailureClass,
 };
 use crate::tools::server_tools;
 use crate::tools::spammer::SpammerHandle;
@@ -168,18 +166,10 @@ pub async fn launch_game(
         dgvoodoo: DgVoodooState::verified(dgvoodoo_configured),
         webview2_required,
     };
-    let operational_profile_plan = if runtime_graphics_plan_enabled()
-        || runtime_observe_enabled()
-        || runtime_benchmark_enabled()
-    {
-        resolve_operational_plan_with_profile(operational_input).ok()
-    } else {
-        None
-    };
-    let anchor = operational_session_anchor(
-        &ctx,
-        operational_profile_plan.as_ref().map(|(_, plan)| plan),
-    );
+    let profile_plan = resolve_operational_plan_with_profile(operational_input)
+        .map_err(|error| error.code().to_string())?;
+    let operational_plan = &profile_plan.1;
+    let anchor = operational_session_anchor(&ctx, Some(operational_plan));
     let observation_id = if runtime_observe_enabled() {
         Some(new_observation_id())
     } else {
@@ -209,72 +199,28 @@ pub async fn launch_game(
             .iter()
             .any(|component| component == MANAGED_DXVK_COMPONENT)
     });
-    if runtime_shadow_enabled() {
-        let dxvk = if ctx.resolved.is_proton() {
-            DxvkProvision::Runner
-        } else if wine_7_16 {
-            DxvkProvision::Managed
-        } else {
-            DxvkProvision::Winetricks
-        };
-        observe_legacy_runtime(
-            Some(&app),
-            ShadowOperation::Launch,
-            LegacyRuntimeInput {
-                server_runner: server.runner.as_deref(),
-                default_runner: default_runner.as_deref(),
-                context: &ctx,
-                dxvk,
-                dgvoodoo: tools_status
-                    .as_ref()
-                    .map(|status| DgVoodooObservation::verified(status.dgvoodoo.configured))
-                    .unwrap_or(DgVoodooObservation::Unavailable),
-                webview2_required,
-                recommendation: None,
-            },
-        );
-    }
     let graphics_target = if is_patcher {
         InvocationTarget::LaunchPatcher
     } else {
         InvocationTarget::Game
     };
-    let operational_plan = if runtime_graphics_plan_enabled() {
-        let plan = operational_profile_plan
-            .as_ref()
-            .map(|(_, plan)| plan)
-            .ok_or_else(|| "runtime-plan-resolution-failed".to_string())?;
-        if plan.graphics().dxvk_provider().is_managed_prefix() && !manifest_has_managed_dxvk {
+    if operational_plan
+        .graphics()
+        .dxvk_provider()
+        .is_managed_prefix()
+    {
+        if !manifest_has_managed_dxvk {
             return Err(
                 "El entorno Wine 7.16 no registra DXVK 2.6.2; rearma este entorno antes de jugar"
                     .to_string(),
             );
         }
-        if plan.graphics().dxvk_provider().is_managed_prefix() {
-            let prefix_token = prefix_log_token(std::path::Path::new(&ctx.prefix));
-            emit_tool_log_opt(
-                Some(&app),
-                format!("[Graphics] Wine 7.16 old WoW64 + DXVK 2.6.2 | prefix={prefix_token}"),
-            );
-        }
-        Some(plan)
-    } else {
-        let use_managed_dxvk = wine_7_16 && manifest_has_managed_dxvk;
-        if wine_7_16 && !use_managed_dxvk {
-            return Err(
-                "El entorno Wine 7.16 no registra DXVK 2.6.2; rearma este entorno antes de jugar"
-                    .to_string(),
-            );
-        }
-        if use_managed_dxvk {
-            let prefix_token = prefix_log_token(std::path::Path::new(&ctx.prefix));
-            emit_tool_log_opt(
-                Some(&app),
-                format!("[Graphics] Wine 7.16 old WoW64 + DXVK 2.6.2 | prefix={prefix_token}"),
-            );
-        }
-        None
-    };
+        let prefix_token = prefix_log_token(std::path::Path::new(&ctx.prefix));
+        emit_tool_log_opt(
+            Some(&app),
+            format!("[Graphics] Wine 7.16 old WoW64 + DXVK 2.6.2 | prefix={prefix_token}"),
+        );
+    }
     if wine_7_16 {
         emit_tool_log_opt(
             Some(&app),
@@ -298,28 +244,14 @@ pub async fn launch_game(
     let mut invocation =
         ctx.resolved
             .game_invocation(&ctx.prefix, &launch_exe, rendered_args.iter(), &work_dir)?;
-    if let Some(plan) = &operational_plan {
-        let graphics = InvocationPlan {
-            target: graphics_target,
-            plan,
-        }
-        .environment()
-        .map_err(graphics_environment_error_message)?;
-        apply_graphics_environment_to_invocation(&mut invocation, &graphics)
-            .map_err(graphics_environment_error_message)?;
-    } else {
-        let use_dgvoodoo = dgvoodoo_configured;
-        let use_managed_dxvk = wine_7_16 && manifest_has_managed_dxvk;
-        {
-            #[allow(deprecated)]
-            crate::utils::apply_game_env(
-                &mut invocation,
-                use_dgvoodoo,
-                use_managed_dxvk,
-                &ctx.prefix,
-            );
-        }
+    let graphics = InvocationPlan {
+        target: graphics_target,
+        plan: operational_plan,
     }
+    .environment()
+    .map_err(graphics_environment_error_message)?;
+    apply_graphics_environment_to_invocation(&mut invocation, &graphics)
+        .map_err(graphics_environment_error_message)?;
 
     let mut spawned = op.spawn(invocation, &redaction_values).await?;
     let controller_pid = spawned.controller_pid();
@@ -362,7 +294,7 @@ pub async fn launch_game(
             let startup_timeout = error.contains("dentro de");
             enqueue_unreached_observation(
                 observation_id.clone(),
-                operational_profile_plan.as_ref(),
+                &profile_plan,
                 &server,
                 &client_id,
                 is_patcher,
@@ -467,9 +399,8 @@ pub async fn launch_game(
 
     let mut launch_snapshot = snapshot;
     launch_snapshot.profile_memory = profile_memory;
-    let observation_started_task = if let (Some(observation_id), Some((profile, plan))) =
-        (observation_id.as_ref(), operational_profile_plan.as_ref())
-    {
+    let observation_started_task = if let Some(observation_id) = observation_id.as_ref() {
+        let (profile, plan) = &profile_plan;
         enqueue_persist_started(ObservationStartedPayload {
             observation_id: observation_id.clone(),
             client_id: client_id.clone(),
@@ -494,11 +425,7 @@ pub async fn launch_game(
             game_identity: Some(identity),
             controller_identity: Some(controller_identity),
             supervisor_identity: Some(supervisor_identity),
-            plan_availability: if operational_profile_plan.is_some() {
-                PlanAvailability::Resolved
-            } else {
-                PlanAvailability::Unresolved
-            },
+            plan_availability: PlanAvailability::Resolved,
         })
     } else {
         None
@@ -535,7 +462,7 @@ pub async fn launch_game(
 #[allow(clippy::too_many_arguments)]
 fn enqueue_unreached_observation(
     observation_id: Option<String>,
-    plan_pair: Option<&(RuntimeProfile, RuntimePlan)>,
+    (profile, plan): &(RuntimeProfile, RuntimePlan),
     server: &ServerConfig,
     client_id: &str,
     is_patcher: bool,
@@ -547,7 +474,7 @@ fn enqueue_unreached_observation(
     supervisor_identity: Option<ProcessIdentity>,
     outcome: RunOutcome,
 ) {
-    let (Some(observation_id), Some((profile, plan))) = (observation_id, plan_pair) else {
+    let Some(observation_id) = observation_id else {
         return;
     };
     enqueue_persist_unreached(

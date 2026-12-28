@@ -254,16 +254,20 @@ Véase [ADR-006](adr/ADR-006-runtime-benchmark-protocol.md).
 
 Todos estos flags están activos por defecto y sólo el valor exacto `0` desactiva su path:
 
-| Variable                         | Efecto con `=0`                                                   |
-| -------------------------------- | ----------------------------------------------------------------- |
-| `RO_LAUNCHER_RUNTIME_SHADOW`     | omite comparación diagnóstica legacy/nuevo                        |
-| `RO_LAUNCHER_RUNTIME_GRAPHICS`   | vuelve al builder gráfico legacy                                  |
-| `RO_LAUNCHER_PREFIX_V3`          | evita nuevas escrituras v3 y conserva resolución legacy           |
-| `RO_LAUNCHER_RUNTIME_COMPAT`     | usa el check Gepard legacy y omite assessment estructurado        |
-| `RO_LAUNCHER_RUNTIME_OBSERVE`    | deja de escribir nuevas observaciones                             |
-| `RO_LAUNCHER_RUNTIME_BENCHMARK`  | bloquea mutaciones del harness; lectura/export siguen disponibles |
+| Variable                        | Efecto con `=0`                                                   |
+| ------------------------------- | ----------------------------------------------------------------- |
+| `RO_LAUNCHER_PREFIX_V3`         | evita nuevas escrituras v3 y conserva resolución legacy           |
+| `RO_LAUNCHER_RUNTIME_COMPAT`    | usa el check Gepard legacy y omite assessment estructurado        |
+| `RO_LAUNCHER_RUNTIME_OBSERVE`   | deja de escribir nuevas observaciones                             |
+| `RO_LAUNCHER_RUNTIME_BENCHMARK` | bloquea mutaciones del harness; lectura/export siguen disponibles |
 
 Ningún flag autoriza reinterpretar, mover o borrar datos existentes.
+
+El builder gráfico legacy y su comparador se retiraron tras cumplir la ventana prevista. El plan
+resuelto es la única fuente del entorno gráfico y, si no puede resolverse, la operación falla antes
+de iniciar Wine. Los registros de observación conservan sus campos `graphics` y `shadow` con valor
+constante para que los datos existentes sigan siendo legibles. Volver atrás exige instalar la
+AppImage anterior.
 
 ## 12. Persistencia y ownership
 

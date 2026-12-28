@@ -7,11 +7,7 @@ use crate::state::{GameProcessHandle, GameState};
 use crate::tools::prefix;
 use crate::tools::runner_sessions::RunnerSessionRegistry;
 use crate::tools::runners::ensure_selected_runtime_for_preparation;
-use crate::tools::runtime::{
-    observe_legacy_runtime, resolve_operational_plan, runtime_graphics_plan_enabled,
-    runtime_shadow_enabled, DgVoodooObservation, DgVoodooState, LegacyRuntimeInput,
-    OperationalRuntimeInput, ShadowOperation,
-};
+use crate::tools::runtime::{resolve_operational_plan, DgVoodooState, OperationalRuntimeInput};
 use crate::tools::server_tools;
 use crate::utils::{
     ensure_custom_setup_allowed, ensure_managed_path_safe, ensure_managed_reset_allowed,
@@ -52,14 +48,6 @@ async fn setup_prefix_owned(
     .await?;
     let ctx = resolve_recovered_context(server.as_ref(), runner.clone()).await?;
     let requirements = runtime_requirements(server.as_ref(), &ctx, runner.as_deref())?;
-    observe_prefix_shadow(
-        &app,
-        ShadowOperation::PrefixSetup,
-        server.as_ref(),
-        runner.as_deref(),
-        &ctx,
-        requirements,
-    );
     validate_requirement_support(&ctx, requirements)?;
     ensure_managed_path_safe(&ctx.location)?;
     ensure_custom_setup_allowed(&ctx.location)?;
@@ -173,50 +161,9 @@ async fn reset_prefix_owned(
     .await?;
     let ctx = resolve_recovered_context(server.as_ref(), runner.clone()).await?;
     let requirements = runtime_requirements(server.as_ref(), &ctx, runner.as_deref())?;
-    observe_prefix_shadow(
-        &app,
-        ShadowOperation::PrefixReset,
-        server.as_ref(),
-        runner.as_deref(),
-        &ctx,
-        requirements,
-    );
     validate_requirement_support(&ctx, requirements)?;
     ensure_managed_reset_allowed(&ctx.location)?;
     prefix::reset_runtime_prefix(&app, &game, &sessions, &ctx, requirements).await
-}
-
-fn observe_prefix_shadow(
-    app: &AppHandle,
-    operation: ShadowOperation,
-    server: Option<&ServerConfig>,
-    default_runner: Option<&str>,
-    ctx: &WineContext,
-    requirements: prefix::RuntimeRequirements,
-) {
-    if !runtime_shadow_enabled() {
-        return;
-    }
-    let dgvoodoo = match server {
-        Some(server) => match server_tools::scan_dgvoodoo_status(app, server) {
-            Ok(status) => DgVoodooObservation::verified(status.configured),
-            Err(_) => DgVoodooObservation::Unavailable,
-        },
-        None => DgVoodooObservation::verified(false),
-    };
-    observe_legacy_runtime(
-        Some(app),
-        operation,
-        LegacyRuntimeInput {
-            server_runner: server.and_then(|server| server.runner.as_deref()),
-            default_runner,
-            context: ctx,
-            dxvk: requirements.dxvk,
-            dgvoodoo,
-            webview2_required: requirements.webview2,
-            recommendation: None,
-        },
-    );
 }
 
 fn runtime_requirements(
@@ -225,19 +172,15 @@ fn runtime_requirements(
     default_runner: Option<&str>,
 ) -> Result<prefix::RuntimeRequirements, String> {
     let webview2 = server.is_some_and(server_tools::requires_webview2);
-    let dxvk = if runtime_graphics_plan_enabled() {
-        let plan = resolve_operational_plan(OperationalRuntimeInput {
-            server_runner: server.and_then(|server| server.runner.as_deref()),
-            default_runner,
-            context: ctx,
-            dgvoodoo: DgVoodooState::verified(false),
-            webview2_required: webview2,
-        })
-        .map_err(|error| error.code().to_string())?;
-        plan.graphics().dxvk_provider().provision_kind()
-    } else {
-        prefix::DxvkProvision::for_runner(&ctx.resolved)
-    };
+    let plan = resolve_operational_plan(OperationalRuntimeInput {
+        server_runner: server.and_then(|server| server.runner.as_deref()),
+        default_runner,
+        context: ctx,
+        dgvoodoo: DgVoodooState::verified(false),
+        webview2_required: webview2,
+    })
+    .map_err(|error| error.code().to_string())?;
+    let dxvk = plan.graphics().dxvk_provider().provision_kind();
     Ok(prefix::RuntimeRequirements { webview2, dxvk })
 }
 

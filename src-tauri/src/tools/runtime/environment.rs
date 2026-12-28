@@ -9,10 +9,8 @@ use super::model::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum OwnershipDomain {
-    Runner,
     Prefix,
     GameDirOverlay,
-    HostExternal,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -27,14 +25,6 @@ impl ComponentOwner {
             domain,
             component_id,
         }
-    }
-
-    pub(super) fn domain(&self) -> OwnershipDomain {
-        self.domain
-    }
-
-    pub(super) fn component_id(&self) -> &str {
-        self.component_id.as_str()
     }
 }
 
@@ -117,10 +107,6 @@ impl DllOverrideSet {
             self.claim(claim.name.as_str(), claim.load_order, claim.owner.clone())?;
         }
         Ok(())
-    }
-
-    pub(super) fn claims(&self) -> &BTreeMap<DllName, DllClaim> {
-        &self.claims
     }
 
     pub(crate) fn render_wine(&self) -> String {
@@ -390,7 +376,7 @@ mod tests {
             .claim(
                 "d3d9",
                 DllLoadOrder::NativeThenBuiltin,
-                owner(OwnershipDomain::Runner, "runner/dxvk"),
+                owner(OwnershipDomain::GameDirOverlay, "game-dir/dxvk"),
             )
             .unwrap();
         let conflict = overrides
