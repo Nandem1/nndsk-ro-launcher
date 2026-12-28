@@ -1,0 +1,46 @@
+name: Updater qualification
+
+# Two fixture AppImages of this commit, built with a disposable key and a loopback endpoint.
+# Uses no secret and never touches a release. See docs/features/UPDATER.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: updater-e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install repository Rust toolchain
+        run: rustup self update && rustup toolchain install --no-self-update
+
+      - uses: ./.github/actions/linux-build-deps
+
+      - name: Install the AppImage runtime and a headless display
+        run: sudo apt-get update && sudo apt-get install -y libfuse2t64 xvfb xauth
+
+      - run: npm ci
+
+      - name: Update N-1 to N and relaunch
+        run: xvfb-run -a node scripts/updater-e2e.mjs --evidence="$RUNNER_TEMP/updater-e2e.json"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: updater-e2e-evidence-${{ github.sha }}
+          path: ${{ runner.temp }}/updater-e2e.json
+          if-no-files-found: error

@@ -1,5 +1,7 @@
 mod activate;
 mod backend;
+#[cfg(feature = "updater-e2e")]
+pub(crate) mod e2e;
 mod policy;
 mod session;
 

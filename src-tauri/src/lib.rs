@@ -103,6 +103,8 @@ fn run_desktop() {
             if let Some(window) = app.get_webview_window("main") {
                 utils::hide_native_titlebar(&window);
             }
+            #[cfg(feature = "updater-e2e")]
+            tools::updater::e2e::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

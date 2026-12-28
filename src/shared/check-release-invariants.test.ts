@@ -10,6 +10,7 @@ import {
   releaseWorkflowErrors,
   unpinnedActionErrors,
   workflowJobs,
+  updaterFixtureErrors,
 } from '../../scripts/release-workflow-policy.mjs'
 
 const root = process.cwd()
@@ -94,6 +95,55 @@ describe('releaseWorkflowErrors', () => {
     const errors = releaseWorkflowErrors(untested).join('\n')
     expect(errors).toMatch(/smoke-test/)
     expect(errors).toMatch(/re-check the tested AppImage SHA-256/)
+  })
+})
+
+describe('updaterFixtureErrors', () => {
+  const inputs = () => ({
+    cargoToml: readFileSync(join(root, 'src-tauri/Cargo.toml'), 'utf8'),
+    tauriConf: JSON.parse(
+      readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8'),
+    ),
+    packageJson: JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')),
+    releaseYaml: readFileSync(
+      join(root, '.github/workflows/release.yml'),
+      'utf8',
+    ),
+  })
+
+  it('accepts the current tree', () => {
+    expect(updaterFixtureErrors(inputs())).toEqual([])
+  })
+
+  it('rejects every way a release could build the self-updating fixture', () => {
+    const base = inputs()
+    for (const change of [
+      {
+        cargoToml: base.cargoToml.replace(
+          '[features]\n',
+          '[features]\ndefault = ["updater-e2e"]\n',
+        ),
+      },
+      {
+        tauriConf: {
+          ...base.tauriConf,
+          build: { ...base.tauriConf.build, features: ['updater-e2e'] },
+        },
+      },
+      {
+        packageJson: {
+          scripts: { build: 'tauri build --features updater-e2e' },
+        },
+      },
+      {
+        releaseYaml: base.releaseYaml.replace(
+          'tauri build --bundles',
+          'tauri build --all-features --bundles',
+        ),
+      },
+    ]) {
+      expect(updaterFixtureErrors({ ...base, ...change })).toHaveLength(1)
+    }
   })
 })
 

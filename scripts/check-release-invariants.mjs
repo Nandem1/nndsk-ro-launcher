@@ -10,11 +10,17 @@ import {
   hiddenFailureErrors,
   releaseWorkflowErrors,
   unpinnedActionErrors,
+  updaterFixtureErrors,
 } from './release-workflow-policy.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const EXPECTED_ENDPOINT =
   'https://github.com/Nandem1/nndsk-ro-launcher/releases/latest/download/latest.json'
+
+// Installed launchers only trust this key. Replacing it strands every one of them, so a change
+// here must be the deliberate rotation described in docs/features/UPDATER.md.
+const EXPECTED_PUBKEY =
+  'dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJFODc3OTI5NTEzN0NBMzQKUldRMHlqZFJLWG1ITGdzcGpoNXhLM2FsbU1WcWgrTllVRHJZMEJzS2dJcDBJL2U1ZUQ0aDJudTMK'
 
 function fail(message) {
   console.error(`check-release-invariants: ${message}`)
@@ -136,6 +142,10 @@ if (
   fail('plugins.updater.pubkey looks like a path; paste key contents')
 }
 
+if (pubkey !== EXPECTED_PUBKEY) {
+  fail('plugins.updater.pubkey is not the production updater key')
+}
+
 const deps = {
   ...(packageJson.dependencies ?? {}),
   ...(packageJson.devDependencies ?? {}),
@@ -197,6 +207,13 @@ const releaseYaml = readFileSync(
 )
 const sidecarError = sidecarOrderError(releaseYaml)
 if (sidecarError) fail(sidecarError)
+const fixtureErrors = updaterFixtureErrors({
+  cargoToml,
+  tauriConf,
+  packageJson,
+  releaseYaml,
+})
+if (fixtureErrors.length > 0) fail(fixtureErrors.join('; '))
 const releaseErrors = releaseWorkflowErrors(releaseYaml)
 if (releaseErrors.length > 0) fail(releaseErrors.join('; '))
 

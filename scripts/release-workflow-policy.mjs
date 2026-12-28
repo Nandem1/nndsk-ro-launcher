@@ -33,6 +33,44 @@ function stepContaining(jobText, needle) {
   return steps.find((step) => step.includes(needle)) ?? null
 }
 
+export const FIXTURE_FEATURE = 'updater-e2e'
+
+/**
+ * The self-updating fixture must be unreachable from a release: not a default feature, not
+ * requested by the Tauri config, an npm script or the release and CI build jobs.
+ */
+export function updaterFixtureErrors({
+  cargoToml,
+  tauriConf,
+  packageJson,
+  releaseYaml,
+}) {
+  const errors = []
+  const features = cargoToml.match(/^\[features\]\n([\s\S]*?)(?=^\[|$(?![\s\S]))/m)
+  const enabledBy = (features?.[1] ?? '')
+    .split('\n')
+    .filter((line) => !line.trim().startsWith('#'))
+    .filter((line) => line.split('=')[1]?.includes(FIXTURE_FEATURE))
+  if (enabledBy.length > 0)
+    errors.push(`Cargo.toml: no feature may enable ${FIXTURE_FEATURE}`)
+  if (tauriConf.build?.features !== undefined)
+    errors.push('tauri.conf.json: build.features must stay unset')
+  for (const [name, command] of Object.entries(packageJson.scripts ?? {})) {
+    if (command.includes(FIXTURE_FEATURE) || command.includes('--all-features'))
+      errors.push(`package.json scripts.${name}: must not build the fixture`)
+  }
+  // The release may lint every feature, but only a plain build may produce the binary.
+  for (const line of releaseYaml.split('\n')) {
+    const builds = /tauri build|cargo build/.test(line)
+    if (
+      line.includes(FIXTURE_FEATURE) ||
+      (builds && /--all-features|--features|\s-f\s/.test(line))
+    )
+      errors.push(`release.yml: fixture features in a release step: ${line.trim()}`)
+  }
+  return errors
+}
+
 /** Every remote action must be pinned to a full commit SHA. */
 export function unpinnedActionErrors(files) {
   const errors = []

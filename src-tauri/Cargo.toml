@@ -17,6 +17,8 @@ tauri-build = { version = "2", features = [] }
 [features]
 # Explicit ignored qualification only; never downloads or executes Wine in the ordinary suite.
 real-runtime = []
+# Self-driving fixture for scripts/updater-e2e.mjs. Release checks reject it.
+updater-e2e = []
 
 [dependencies]
 tauri = { version = "2.12.4", features = [] }
