@@ -399,7 +399,7 @@ async fn configure_ui_font_fallback(app: &AppHandle, op: &RunnerOperation) -> Re
     Ok(())
 }
 
-fn write_runtime_manifest(
+pub(super) fn write_runtime_manifest(
     ctx: &WineContext,
     requirements: RuntimeRequirements,
 ) -> Result<(), ManifestCommitError> {

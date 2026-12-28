@@ -2185,6 +2185,25 @@ fn existing_prefixes_scenario() {
         reused.location.path == v2
     ));
 
+    // A repair commits the manifest through production code: it must stay v2 and stay selected.
+    super::super::setup::write_runtime_manifest(
+        &fp_context(&ctx, reused),
+        super::super::RuntimeRequirements {
+            webview2: false,
+            dxvk: super::super::DxvkProvision::Managed,
+        },
+    )
+    .unwrap();
+    let written: serde_json::Value =
+        serde_json::from_slice(&fs::read(Path::new(&v2).join(PREFIX_MARKER)).unwrap()).unwrap();
+    let repaired = fp_resolve(&ctx).unwrap();
+    child_print(format!(
+        "repaired-v2 {:?} {} {}",
+        repaired.status,
+        repaired.location.path == v2,
+        written["schemaVersion"]
+    ));
+
     let foreign = |label: &str| {
         let before = snapshot(Path::new(&v2));
         let binding = fp_resolve(&ctx).unwrap();
@@ -2239,6 +2258,7 @@ fn prefixes_from_earlier_versions_keep_their_binding() {
         home.run("existing-prefixes"),
         [
             "matching-v2 LegacyV2RunnerMatched true",
+            "repaired-v2 LegacyV2RunnerMatched true 2",
             "other-server-v2 Unknown true true",
             "other-runner-v2 Unknown true true",
             "saved-custom Unknown true true",

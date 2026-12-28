@@ -281,6 +281,7 @@ async fn run_nonce(
     sessions: &Sessions,
     resolved: &ResolvedRunner,
     location: &str,
+    pe_bytes: &[u8],
     stage: &str,
 ) -> serde_json::Value {
     println!("{stage}: begin");
@@ -295,7 +296,8 @@ async fn run_nonce(
     let cwd = Path::new(&ctx.prefix).join(format!("drive_c/ro-qualification-{nonce}"));
     std::fs::create_dir(&cwd).unwrap();
     let pe = cwd.join("nonce.exe");
-    std::fs::copy(required(PE), &pe).unwrap();
+    // The bytes whose digest goes into the evidence, not whatever the source path holds now.
+    std::fs::write(&pe, pe_bytes).unwrap();
     let result = async {
         let invocation = ctx.resolved.game_invocation(
             &ctx.prefix,
@@ -393,8 +395,8 @@ async fn real_runner_child() {
     let location = fresh.prefix.clone();
     let sentinel = Path::new(&location).join(SENTINEL);
     transact(&sessions, &fresh, TransactionKind::InitialSetup).await;
-    let mut stages = vec![run_nonce(&sessions, &resolved, &location, "create").await];
-    stages.push(run_nonce(&sessions, &resolved, &location, "reuse").await);
+    let mut stages = vec![run_nonce(&sessions, &resolved, &location, &pe, "create").await];
+    stages.push(run_nonce(&sessions, &resolved, &location, &pe, "reuse").await);
 
     std::fs::write(&sentinel, "original prefix").unwrap();
     interrupt_reset();
@@ -414,7 +416,7 @@ async fn real_runner_child() {
         std::fs::read_to_string(&sentinel).unwrap(),
         "original prefix"
     );
-    stages.push(run_nonce(&sessions, &resolved, &location, "recovered").await);
+    stages.push(run_nonce(&sessions, &resolved, &location, &pe, "recovered").await);
 
     transact(
         &sessions,
@@ -423,7 +425,7 @@ async fn real_runner_child() {
     )
     .await;
     assert!(!sentinel.exists(), "a completed reset replaces the prefix");
-    stages.push(run_nonce(&sessions, &resolved, &location, "reset").await);
+    stages.push(run_nonce(&sessions, &resolved, &location, &pe, "reset").await);
 
     assert!(sessions.registry.shutdown_all().await.is_empty());
     let record = serde_json::json!({

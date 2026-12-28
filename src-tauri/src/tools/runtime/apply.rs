@@ -350,6 +350,14 @@ mod tests {
                         .map(|dll| (dll.to_string(), "n,b".to_string()))
                         .collect();
                     assert_eq!(wine_override_claims(&capture), expected_claims, "{label}");
+                    if expected_claims.is_empty() {
+                        // Explicitly removed, so an inherited value cannot reach the runner.
+                        assert_eq!(
+                            capture.values.get("WINEDLLOVERRIDES"),
+                            Some(&None),
+                            "{label}"
+                        );
+                    }
 
                     let variables: BTreeMap<_, _> = capture
                         .values
