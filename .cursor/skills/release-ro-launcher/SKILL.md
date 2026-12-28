@@ -81,9 +81,37 @@ git push origin vX.Y.Z
 
 7. Watch `.github/workflows/release.yml` on that tag. Environment `release` must supply `RO_LAUNCHER_DISCORD_APPLICATION_ID` and `TAURI_SIGNING_PRIVATE_KEY`. The `build` job fails closed unless `ci.yml` (both `quality` and `release-cache`) is green on `main` for the tagged commit, so wait for that whole run before tagging. It reruns static checks and the dependency audit policy, builds an unsigned AppImage and smoke-tests those exact bytes. Only the `sign` job sees the key; `publish` verifies the signature and creates the draft.
 8. Open the **draft** GitHub Release. Check AppImage, `.sig`, `latest.json`, `release-smoke.txt`, SHA-256 evidence. Fill user-facing notes before asking the user to publish. Empty `notes` in `latest.json` is what the in-app updater shows as detail.
-9. Stop. The user publishes the draft.
+9. Fill in the qualification record below and show it to the user.
+10. Stop. The user publishes the draft.
 
 If `publish` fails after creating the draft, ask the user before deleting that draft and rerunning the job. If `release.yml` fails before GitHub creates a draft, delete the unused remote tag after the user agrees, fix the tree, and tag the same X.Y.Z again. If a draft or published release already exists for that tag, bump instead.
+
+## Qualification record
+
+A green pipeline proves the build, not that games start. Before the user decides whether to publish,
+give them this record for the exact AppImage in the draft. Any rebuild changes the digest and voids
+the record. There are no RC tags and no waiting period.
+
+```text
+Version / tag / commit:
+Draft AppImage SHA-256 (from the draft's .sha256 asset):
+runtime.yml, wine716 job:    <run URL>  PASS | FAIL | NOT RUN
+runtime.yml, proton job:     <run URL or attached host evidence>  PASS | FAIL | NOT RUN
+updater-e2e.yml:             <run URL>  PASS | FAIL | NOT RUN
+SakuraRO on Wine 7.16:       date, host, runner hash, Gepard hash, result
+HoneyRO on nndsk-ro-proton:  date, host, runner hash, Gepard hash, result
+Not exercised:
+```
+
+- The three workflow runs must be on the tagged commit. They test rebuilds or development builds of
+  that commit, so say so; only the smoke test in `release.yml` and the manual checks run the draft's
+  own bytes.
+- The manual checks use the AppImage downloaded from the draft, after comparing its SHA-256. For each
+  server: launch, stop, two clients, and closing the launcher, with `ptrace_scope=1`.
+- `NOT RUN` is a valid entry. A guess, or a result from another digest, is not.
+- Always list as not exercised, unless it was: power loss during activation, and the update started
+  by the release that users have today. That update runs the older launcher's own installer, which
+  neither the tests nor `updater-e2e.yml` execute. Launchers up to 0.3.3 replace the file in place.
 
 ## Stop
 
