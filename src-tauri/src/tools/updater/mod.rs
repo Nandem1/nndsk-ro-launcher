@@ -35,3 +35,5 @@ pub async fn shutdown_launcher_services(state: &GameState) {
 
 #[cfg(test)]
 mod lifecycle_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod qualification_tests;
