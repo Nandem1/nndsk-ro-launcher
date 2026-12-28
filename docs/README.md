@@ -10,7 +10,9 @@ La documentación se divide por autoridad, no por la fase en que se implementó:
   `ro-sessiond`, memoria y lifecycle supervisado.
 - [`features/DISCORD_RICH_PRESENCE_PLAN.md`](features/DISCORD_RICH_PRESENCE_PLAN.md): diseño de la
   integración Discord Rich Presence.
-- [`features/UPDATER.md`](features/UPDATER.md): cómo firmar y publicar actualizaciones del AppImage.
+- [`FINAL_HARDENING_PLAN.md`](FINAL_HARDENING_PLAN.md): origen de los identificadores `F-xx`. Se
+  retira cuando se cierren sus pendientes externos (§12 y §14).
+- [`features/UPDATER.md`](features/UPDATER.md): firma, custodia de la clave y calificación del updater.
   El corte de versión lo hace `npm run version:bump` y el skill `release-ro-launcher`.
 - [`adr/`](adr/): decisiones arquitectónicas y su justificación.
 

@@ -33,6 +33,60 @@ function stepContaining(jobText, needle) {
   return steps.find((step) => step.includes(needle)) ?? null
 }
 
+export const FIXTURE_FEATURE = 'updater-e2e'
+const RELEASE_BUILD =
+  'run: npx --no-install tauri build --bundles appimage --config \'{"bundle":{"createUpdaterArtifacts":false}}\''
+
+/**
+ * The self-updating fixture must be unreachable from a release: not a default feature, not
+ * requested by the Tauri config, an npm script or the release and CI build jobs.
+ */
+export function updaterFixtureErrors({
+  cargoToml,
+  tauriConf,
+  packageJson,
+  releaseYaml,
+  tauriConfigs,
+}) {
+  const errors = []
+  // Compared whole: TOML allows arrays over several lines, so a line-based search can be evaded.
+  const features = cargoToml.match(/^\[features\]\n([\s\S]*?)(?=^\[|$(?![\s\S]))/m)
+  const declared = (features?.[1] ?? '')
+    .replace(/#.*$/gm, '')
+    .replace(/\s+/g, '')
+  if (declared !== 'real-runtime=[]updater-e2e=[]')
+    errors.push(
+      `Cargo.toml: features must be exactly the two empty test features; nothing may enable ${FIXTURE_FEATURE}`,
+    )
+  if (tauriConf.build?.features !== undefined)
+    errors.push('tauri.conf.json: build.features must stay unset')
+  for (const [name, command] of Object.entries(packageJson.scripts ?? {})) {
+    if (command.includes(FIXTURE_FEATURE) || command.includes('--all-features'))
+      errors.push(`package.json scripts.${name}: must not build the fixture`)
+  }
+  // The release may lint every feature, but only this exact command may produce the binary. An
+  // extra --config could replace the trusted key or endpoint without touching tauri.conf.json.
+  const lines = releaseYaml
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => !line.startsWith('#'))
+  const builds = lines.filter((line) => /\btauri\b.*\bbuild\b/.test(line))
+  if (builds.length !== 1 || builds[0] !== RELEASE_BUILD)
+    errors.push(`release.yml: the only app build must be exactly: ${RELEASE_BUILD}`)
+  for (const line of lines) {
+    if (
+      line.includes(FIXTURE_FEATURE) ||
+      /RO_UPDATER_E2E|TAURI_CONFIG/.test(line) ||
+      (/cargo build/.test(line) && /--all-features|--features|\s-F\s/.test(line))
+    )
+      errors.push(`release.yml: not allowed in a release: ${line}`)
+  }
+  for (const file of tauriConfigs)
+    if (file !== 'tauri.conf.json')
+      errors.push(`src-tauri/${file}: would override tauri.conf.json in a release`)
+  return errors
+}
+
 /** Every remote action must be pinned to a full commit SHA. */
 export function unpinnedActionErrors(files) {
   const errors = []

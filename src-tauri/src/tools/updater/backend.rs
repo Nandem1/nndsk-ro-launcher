@@ -1,6 +1,6 @@
 use async_trait::async_trait;
 use std::sync::Arc;
-use tauri::AppHandle;
+use tauri::{AppHandle, Runtime, Wry};
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::models::update::{truncate_release_notes, ReleaseSummary};
@@ -43,15 +43,25 @@ pub trait UpdateBackend: Send + Sync {
     fn clear_pending(&self);
 }
 
-#[derive(Clone)]
-pub struct OfficialUpdaterBackend {
-    app: AppHandle,
+/// Generic only so the qualification suite can host this exact code on the mock runtime.
+pub struct OfficialUpdaterBackend<R: Runtime = Wry> {
+    app: AppHandle<R>,
     slot: Arc<std::sync::Mutex<Option<tauri_plugin_updater::Update>>>,
 }
 
-impl OfficialUpdaterBackend {
+// Not derived: `derive(Clone)` would require the runtime itself to be `Clone`.
+impl<R: Runtime> Clone for OfficialUpdaterBackend<R> {
+    fn clone(&self) -> Self {
+        Self {
+            app: self.app.clone(),
+            slot: self.slot.clone(),
+        }
+    }
+}
+
+impl<R: Runtime> OfficialUpdaterBackend<R> {
     /// Production constructor. Reads endpoint + pubkey from tauri.conf via the plugin.
-    pub fn new(app: AppHandle) -> Self {
+    pub fn new(app: AppHandle<R>) -> Self {
         Self {
             app,
             slot: Arc::new(std::sync::Mutex::new(None)),
@@ -64,7 +74,7 @@ impl OfficialUpdaterBackend {
 }
 
 #[async_trait]
-impl UpdateBackend for OfficialUpdaterBackend {
+impl<R: Runtime> UpdateBackend for OfficialUpdaterBackend<R> {
     async fn check(&self) -> Result<CheckOutcome, BackendError> {
         let updater = self.builder().build().map_err(classify_plugin_error)?;
         let found = updater.check().await.map_err(classify_plugin_error)?;
@@ -114,14 +124,14 @@ fn release_summary(update: &tauri_plugin_updater::Update) -> ReleaseSummary {
     }
 }
 
-struct OfficialCandidate {
+struct OfficialCandidate<R: Runtime> {
     update: tauri_plugin_updater::Update,
     slot: Arc<std::sync::Mutex<Option<tauri_plugin_updater::Update>>>,
-    app: AppHandle,
+    app: AppHandle<R>,
 }
 
 #[async_trait]
-impl UpdateCandidate for OfficialCandidate {
+impl<R: Runtime> UpdateCandidate for OfficialCandidate<R> {
     fn release(&self) -> ReleaseSummary {
         release_summary(&self.update)
     }

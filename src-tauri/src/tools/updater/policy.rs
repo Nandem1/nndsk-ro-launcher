@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Manager, Runtime};
 
 use crate::models::update::{UpdateFailureClass, UpdateUnavailableReason};
 use crate::tools::updater::backend::BackendError;
@@ -18,7 +18,9 @@ impl IdleClients {
     }
 }
 
-pub fn packaged_appimage(app: &AppHandle) -> Result<std::path::PathBuf, UpdateUnavailableReason> {
+pub fn packaged_appimage<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<std::path::PathBuf, UpdateUnavailableReason> {
     #[cfg(any(
         target_os = "linux",
         target_os = "dragonfly",

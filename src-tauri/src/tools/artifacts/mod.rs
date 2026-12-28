@@ -29,6 +29,8 @@ pub(crate) use fetch::{
 };
 pub(crate) use import::download_managed_runtime;
 pub(crate) use import::import_managed_runtime_archive;
+#[cfg(all(test, feature = "real-runtime"))]
+pub(crate) use import::import_umu_archive_for_test;
 
 const RUNTIME_DIR: &str = "runtime";
 

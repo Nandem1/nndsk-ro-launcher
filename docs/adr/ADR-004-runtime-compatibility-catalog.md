@@ -35,9 +35,9 @@ usa ese digest para matching: su contrato es una especificación legible de runt
 9. **Catálogo shipped = constantes Rust + golden JSON.** `LocalObservation` no promueve a curated.
 10. **Un solo almacén de hashes Gepard** en el módulo de catálogo; `gepard.rs` delega.
 11. **Launch no consulta assessment** para `ready_to_launch`.
-12. **Flag** `RO_LAUNCHER_RUNTIME_COMPAT`: ON si `env != "0"`; default ON.
+12. **Sin flag.** El check legacy y su variable de entorno se retiraron; el catálogo es la única vía.
 13. **Sin locks nuevos** para lectura de `gepard.dll`; sin cache entre operaciones.
-14. **Labels Validated** no usan `stack_label()` legacy (`DXVK 3.0.1`); describen el record curated.
+14. **Labels Validated** describen el record curated.
 
 ## 3. Taxonomía
 
@@ -76,8 +76,8 @@ alimenta el resolver productivo ni `shipped_compatibility_records`.
 
 ## 6. Rollback
 
-`RO_LAUNCHER_RUNTIME_COMPAT=0` restaura el check `gepard-runner` legacy (`is_proton` /
-`is_wine_7_16`) y omite `DependencyStatus.compatibility`. No reescribe datos en disco.
+No hay rollback en caliente: volver atrás exige instalar la AppImage anterior. El catálogo no
+reescribe datos en disco, así que no requiere migración inversa.
 
 ## 7. Fuera de alcance
 
@@ -87,6 +87,5 @@ launch, modificación de Gepard/GameGuard, match por `servers.json` labels.
 ## 8. Consecuencias
 
 - UI y deps pueden citar `evidence_id` exacto en Validated.
-- Shadow puede mapear recommendation a `GepardRunnerProfile` sin ampliar predicados de Validated.
 - El catálogo v1 conserva `CompatibilityRuntimeSpec` como match key por decisión, no por ausencia
   del `RuntimeFingerprint`.

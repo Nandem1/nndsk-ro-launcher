@@ -76,6 +76,9 @@ pub fn run() {
 fn run_desktop() {
     configure_linux_webview_env();
 
+    let context = tauri::generate_context!();
+    // Same source the updater plugin compares against.
+    let version = context.package_info().version.to_string();
     let memory = tools::memory_sessions::MemorySessionRegistry::new();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -95,7 +98,7 @@ fn run_desktop() {
         .manage(ServerRepository::default())
         .manage(SettingsRepository)
         .manage(StorageNotices::default())
-        .manage(UpdateLease::new(env!("CARGO_PKG_VERSION")))
+        .manage(UpdateLease::new(version))
         .setup(|app| {
             utils::init_diagnostics(app.handle());
             app.manage(OfficialUpdaterBackend::new(app.handle().clone()));
@@ -103,6 +106,8 @@ fn run_desktop() {
             if let Some(window) = app.get_webview_window("main") {
                 utils::hide_native_titlebar(&window);
             }
+            #[cfg(feature = "updater-e2e")]
+            tools::updater::e2e::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -170,7 +175,7 @@ fn run_desktop() {
             install_checked_update,
             relaunch_updated_app,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error al iniciar la aplicación")
         .run(|app, event| {
             if let RunEvent::Exit = event {
@@ -179,6 +184,8 @@ fn run_desktop() {
                         tools::updater::shutdown_launcher_services(&state).await;
                     });
                 }
+                #[cfg(feature = "updater-e2e")]
+                tools::updater::e2e::stopped(app);
             }
         });
 }

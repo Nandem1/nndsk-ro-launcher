@@ -1540,6 +1540,7 @@ async fn child_scenario(scenario: &str) {
         }
         "binding" => binding_scenario(),
         "collision" => collision_scenario(),
+        "existing-prefixes" => existing_prefixes_scenario(),
         "fp-reset" => fingerprint_reset_scenario().await,
         "fp-resolve" => fingerprint_resolve_scenario().await,
         "fp-resolve-blocked" => fingerprint_blocked_scenario().await,
@@ -2163,6 +2164,104 @@ fn binding_stays_on_an_interrupted_transaction_instead_of_switching_prefix() {
             "recovered RestoreBackup",
             "after V3Verified true",
             "foreign-digest true",
+        ]
+    );
+}
+
+/// Prefixes created by earlier versions keep the binding they had: a matching v2 prefix is reused
+/// in place, a v2 directory that belongs to someone else is never adopted nor modified, and a saved
+/// custom path still resolves to the managed isolated prefix without touching that directory.
+fn existing_prefixes_scenario() {
+    let ctx = inert_runner_context(&shared_location());
+    let v2 = make_v2_sibling(&ctx);
+    let reused = fp_resolve(&ctx).unwrap();
+    let v3 = crate::utils::isolated_prefix_path_v3(
+        "srv",
+        &reused.desired_fingerprint.digest.hex_digest(),
+    );
+    child_print(format!(
+        "matching-v2 {:?} {}",
+        reused.status,
+        reused.location.path == v2
+    ));
+
+    // A repair commits the manifest through production code: it must stay v2 and stay selected.
+    super::super::setup::write_runtime_manifest(
+        &fp_context(&ctx, reused),
+        super::super::RuntimeRequirements {
+            webview2: false,
+            dxvk: super::super::DxvkProvision::Managed,
+        },
+    )
+    .unwrap();
+    let written: serde_json::Value =
+        serde_json::from_slice(&fs::read(Path::new(&v2).join(PREFIX_MARKER)).unwrap()).unwrap();
+    let repaired = fp_resolve(&ctx).unwrap();
+    child_print(format!(
+        "repaired-v2 {:?} {} {}",
+        repaired.status,
+        repaired.location.path == v2,
+        written["schemaVersion"]
+    ));
+
+    let foreign = |label: &str| {
+        let before = snapshot(Path::new(&v2));
+        let binding = fp_resolve(&ctx).unwrap();
+        child_print(format!(
+            "{label} {:?} {} {}",
+            binding.status,
+            binding.location.path == v3,
+            snapshot(Path::new(&v2)) == before && !Path::new(&v3).exists()
+        ));
+    };
+    let manifest = |server: &str, runner: &str| PrefixManifest {
+        schema_version: PREFIX_SCHEMA_VERSION,
+        scope: PrefixScope::Isolated,
+        server_id: Some(server.into()),
+        runner_kind: ctx.resolved.kind_label().into(),
+        runner_path: runner.into(),
+        components: vec![],
+    };
+    let runner = fs::canonicalize(ctx.resolved.runner_path()).unwrap();
+    write_prefix_manifest(&v2, &manifest("other", runner.to_str().unwrap())).unwrap();
+    foreign("other-server-v2");
+    write_prefix_manifest(&v2, &manifest("srv", "/opt/another/wine")).unwrap();
+    foreign("other-runner-v2");
+
+    let custom = PathBuf::from(std::env::var("HOME").unwrap()).join("my-prefix");
+    create_structure(&custom);
+    let before = snapshot(&custom);
+    let server: crate::models::server::ServerConfig = serde_json::from_value(serde_json::json!({
+        "id": "srv", "name": "srv", "executablePath": "/unused/game.exe",
+        "prefixMode": "custom", "winePrefix": custom
+    }))
+    .unwrap();
+    let binding = crate::tools::runtime::resolve_prefix_binding(
+        Some(&server),
+        &ctx.resolved,
+        &crate::tools::runtime::probe_runner(&ctx.resolved),
+        false,
+    )
+    .unwrap();
+    child_print(format!(
+        "saved-custom {:?} {} {}",
+        binding.status,
+        binding.location.path == v3 && binding.location.managed,
+        snapshot(&custom) == before
+    ));
+}
+
+#[test]
+fn prefixes_from_earlier_versions_keep_their_binding() {
+    let home = Home::new("existing-prefixes");
+    assert_eq!(
+        home.run("existing-prefixes"),
+        [
+            "matching-v2 LegacyV2RunnerMatched true",
+            "repaired-v2 LegacyV2RunnerMatched true 2",
+            "other-server-v2 Unknown true true",
+            "other-runner-v2 Unknown true true",
+            "saved-custom Unknown true true",
         ]
     );
 }

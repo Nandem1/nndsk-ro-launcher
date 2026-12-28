@@ -282,7 +282,7 @@ mod tests {
 
     fn prefix() -> PrefixLocation {
         PrefixLocation {
-            path: "/tmp/runtime-shadow-prefix".to_string(),
+            path: "/tmp/runtime-plan-prefix".to_string(),
             scope: PrefixScope::Isolated,
             managed: true,
             server_id: Some("test".to_string()),

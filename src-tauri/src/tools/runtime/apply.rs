@@ -12,18 +12,6 @@ use super::resolver::{
     RuntimeResolutionError, RuntimeResolutionInput,
 };
 
-pub(crate) fn runtime_graphics_plan_enabled() -> bool {
-    runtime_graphics_plan_enabled_from(
-        std::env::var("RO_LAUNCHER_RUNTIME_GRAPHICS")
-            .ok()
-            .as_deref(),
-    )
-}
-
-pub(crate) fn runtime_graphics_plan_enabled_from(value: Option<&str>) -> bool {
-    value != Some("0")
-}
-
 pub(crate) struct OperationalRuntimeInput<'a> {
     pub server_runner: Option<&'a str>,
     pub default_runner: Option<&'a str>,
@@ -201,17 +189,15 @@ fn invocation_env_value(invocation: &RunnerInvocation, key: &str) -> Option<OsSt
 
 #[cfg(test)]
 mod tests {
-    #![allow(deprecated)]
-
     use std::collections::BTreeMap;
 
     use super::*;
     use crate::tools::prefix::MANAGED_DXVK_COMPONENT;
     use crate::tools::runtime::model::{
         ArtifactId, ComponentId, ComponentProvenance, DgVoodooOverlayPlan, DxvkProvider,
-        GraphicsPlan,
+        GraphicsPlan, LegacyUnpinned,
     };
-    use crate::utils::{apply_game_env, PrefixLocation, PrefixScope, RunnerInvocation};
+    use crate::utils::{PrefixLocation, PrefixScope, RunnerInvocation};
 
     #[derive(Default)]
     struct EnvCapture {
@@ -241,18 +227,21 @@ mod tests {
         }
     }
 
-    fn managed_dgvoodoo_plan() -> GraphicsPlan {
-        GraphicsPlan::dgvoodoo_dxvk(
-            DgVoodooOverlayPlan {
-                provenance: ComponentProvenance::BundledResource {
-                    resource_id: "bundled/dgvoodoo".to_string(),
-                },
-                component_id: ComponentId::new("game-dir/dgvoodoo").unwrap(),
+    fn overlay() -> DgVoodooOverlayPlan {
+        DgVoodooOverlayPlan {
+            provenance: ComponentProvenance::BundledResource {
+                resource_id: "bundled/dgvoodoo".to_string(),
             },
-            DxvkProvider::managed_prefix(
-                ArtifactId::new(MANAGED_DXVK_COMPONENT).expect("artifact id"),
-            ),
-        )
+            component_id: ComponentId::new("game-dir/dgvoodoo").unwrap(),
+        }
+    }
+
+    fn managed_dxvk() -> DxvkProvider {
+        DxvkProvider::managed_prefix(ArtifactId::new(MANAGED_DXVK_COMPONENT).expect("artifact id"))
+    }
+
+    fn managed_dgvoodoo_plan() -> GraphicsPlan {
+        GraphicsPlan::dgvoodoo_dxvk(overlay(), managed_dxvk())
     }
 
     fn wine_override_claims(capture: &EnvCapture) -> BTreeMap<String, String> {
@@ -274,13 +263,6 @@ mod tests {
                 (name.to_string(), order.to_string())
             })
             .collect()
-    }
-
-    #[test]
-    fn runtime_graphics_flag_defaults_to_enabled() {
-        assert!(runtime_graphics_plan_enabled_from(None));
-        assert!(!runtime_graphics_plan_enabled_from(Some("0")));
-        assert!(runtime_graphics_plan_enabled_from(Some("1")));
     }
 
     #[test]
@@ -317,37 +299,98 @@ mod tests {
         }
     }
 
+    /// Exact environment of every target and DXVK provider. These literals were produced by the
+    /// retired builder, so they pin the behavior validated with real clients.
     #[test]
-    fn structured_env_matches_legacy_matrix_for_managed_dxvk() {
+    fn every_target_keeps_the_validated_environment() {
+        const DXVK: [&str; 5] = ["d3d10core", "d3d11", "d3d8", "d3d9", "dxgi"];
+        const OVERLAY: [&str; 2] = ["d3dimm", "ddraw"];
         let prefix = prefix_location("/tmp/prefix");
-        let plan = managed_dgvoodoo_plan();
-        let cases = [
-            (InvocationTarget::Game, true),
-            (InvocationTarget::LaunchPatcher, true),
-            (InvocationTarget::MaintenancePatcher, false),
-            (InvocationTarget::OpenSetup, true),
-            (InvocationTarget::GraphicsControlPanel, true),
-        ];
-        for (target, use_dgvoodoo) in cases {
-            let structured = plan
-                .environment_for(target, &prefix)
-                .expect("structured environment");
-            let mut structured_capture = EnvCapture::default();
-            apply_graphics_environment(&mut structured_capture, &structured);
+        let runner_dxvk = || DxvkProvider::runner_owned(ComponentId::new("runner/dxvk").unwrap());
+        let winetricks_dxvk = || {
+            DxvkProvider::winetricks_prefix(ComponentProvenance::LegacyUnpinned(LegacyUnpinned {
+                recipe_id: "winetricks/dxvk-legacy-unpinned".to_string(),
+            }))
+        };
+        for (provider, managed) in [
+            (managed_dxvk(), true),
+            (runner_dxvk(), false),
+            (winetricks_dxvk(), false),
+        ] {
+            for with_overlay in [true, false] {
+                let plan = if with_overlay {
+                    GraphicsPlan::dgvoodoo_dxvk(overlay(), provider.clone())
+                } else {
+                    GraphicsPlan::dxvk(provider.clone())
+                };
+                for (target, accepts_overlay) in [
+                    (InvocationTarget::Game, true),
+                    (InvocationTarget::LaunchPatcher, true),
+                    (InvocationTarget::MaintenancePatcher, false),
+                    (InvocationTarget::OpenSetup, true),
+                    (InvocationTarget::GraphicsControlPanel, true),
+                    (InvocationTarget::Installer, false),
+                ] {
+                    let label = format!("{provider:?} overlay={with_overlay} {target:?}");
+                    let mut capture = EnvCapture::default();
+                    apply_graphics_environment(
+                        &mut capture,
+                        &plan.environment_for(target, &prefix).expect("environment"),
+                    );
 
-            let mut legacy_capture = EnvCapture::default();
-            apply_game_env(&mut legacy_capture, use_dgvoodoo, true, &prefix.path);
+                    let mut dlls: Vec<&str> = Vec::new();
+                    if managed {
+                        dlls.extend(DXVK);
+                    }
+                    if with_overlay && accepts_overlay {
+                        dlls.extend(OVERLAY);
+                    }
+                    let expected_claims: BTreeMap<_, _> = dlls
+                        .into_iter()
+                        .map(|dll| (dll.to_string(), "n,b".to_string()))
+                        .collect();
+                    assert_eq!(wine_override_claims(&capture), expected_claims, "{label}");
+                    if expected_claims.is_empty() {
+                        // Explicitly removed, so an inherited value cannot reach the runner.
+                        assert_eq!(
+                            capture.values.get("WINEDLLOVERRIDES"),
+                            Some(&None),
+                            "{label}"
+                        );
+                    }
 
-            assert_eq!(
-                wine_override_claims(&structured_capture),
-                wine_override_claims(&legacy_capture),
-                "target {:?}",
-                target
-            );
-            assert_eq!(
-                structured_capture.values.get("WINE_LARGE_ADDRESS_AWARE"),
-                legacy_capture.values.get("WINE_LARGE_ADDRESS_AWARE")
-            );
+                    let variables: BTreeMap<_, _> = capture
+                        .values
+                        .iter()
+                        .filter(|(key, _)| *key != "WINEDLLOVERRIDES")
+                        .map(|(key, value)| {
+                            let value = value
+                                .as_ref()
+                                .map(|value| value.to_string_lossy().to_string());
+                            (key.as_str(), value)
+                        })
+                        .collect();
+                    let mut expected = BTreeMap::from([("WINE_LARGE_ADDRESS_AWARE", "1")]);
+                    if managed {
+                        expected.extend([
+                            (
+                                "DXVK_CONFIG_FILE",
+                                "/tmp/prefix/.ro-launcher-dxvk/dxvk.conf",
+                            ),
+                            ("DXVK_LOG_PATH", "/tmp/prefix/.ro-launcher-dxvk/logs"),
+                            (
+                                "DXVK_STATE_CACHE_PATH",
+                                "/tmp/prefix/.ro-launcher-dxvk/cache",
+                            ),
+                        ]);
+                    }
+                    let expected: BTreeMap<_, _> = expected
+                        .into_iter()
+                        .map(|(key, value)| (key, Some(value.to_string())))
+                        .collect();
+                    assert_eq!(variables, expected, "{label}");
+                }
+            }
         }
     }
 

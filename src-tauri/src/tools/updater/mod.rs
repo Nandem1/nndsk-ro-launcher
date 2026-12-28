@@ -1,5 +1,7 @@
 mod activate;
 mod backend;
+#[cfg(feature = "updater-e2e")]
+pub(crate) mod e2e;
 mod policy;
 mod session;
 
@@ -35,3 +37,5 @@ pub async fn shutdown_launcher_services(state: &GameState) {
 
 #[cfg(test)]
 mod lifecycle_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod qualification_tests;

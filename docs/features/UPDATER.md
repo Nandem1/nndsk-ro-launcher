@@ -4,11 +4,15 @@ Cómo firmar, publicar y rotar la clave del updater oficial de RO-Launcher.
 
 ## Generar el par de claves
 
-Ejecuta fuera del repositorio (el privado nunca entra en git):
+Ejecuta el CLI del repositorio con una ruta de salida **fuera** de él: el privado nunca entra en git.
+En una rotación usa otro nombre de fichero para no pisar la clave anterior:
 
 ```bash
-npm run tauri signer generate -- -w ~/.tauri/nndsk-ro-launcher.key --ci -p ''
+npm run tauri signer generate -- -w "$HOME/.tauri/nndsk-ro-launcher.key"
 ```
+
+La CLI pide la contraseña de forma interactiva. Usa una real y no la pases con `-p`: quedaría
+en el historial del shell y visible en la lista de procesos.
 
 La CLI escribe:
 
@@ -31,30 +35,18 @@ En el entorno `release` del repositorio:
 | Nombre | Tipo | Uso |
 | --- | --- | --- |
 | `TAURI_SIGNING_PRIVATE_KEY` | Secret | Contenido del `.key` privado |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Secret | Puede quedar vacío si la clave no tiene contraseña |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Secret | Contraseña de la clave. Vacío solo si la clave se generó sin contraseña |
 | `RO_LAUNCHER_DISCORD_APPLICATION_ID` | Variable | Solo dígitos; se embebe en el binario de release |
 
 No subas el privado, la contraseña ni un Application Secret / bot token.
 
 ## Ciclo de release
 
-La versión de la app es un solo `X.Y.Z`. El skill [release-ro-launcher](../../.cursor/skills/release-ro-launcher/SKILL.md) y `npm run version:bump` la escriben en los cinco ficheros. No la edites a mano.
-Si el usuario no fija versión, el modelo debe elegir y justificar major/minor/patch
-según el delta completo desde el último tag publicado del launcher. El criterio
-vive en la skill; preparar una versión no autoriza todavía el bump ni publicar.
-
-`v0.1.0` ya está publicado. El siguiente corte es un bump. No muevas ese tag.
-
-Cortes siguientes:
-
-1. Elegir y justificar el bump con la skill, verificar su dry-run y, una vez autorizado, ejecutar `npm run version:bump -- <bump>` (o el `X.Y.Z` explícito del usuario).
-2. Commit del bump.
-3. Push de `main` y CI verde completo (`quality` y `release-cache`). `ci.yml` no corre en tags `v*.*.*`; `release.yml` se niega a firmar un commit sin ese CI verde.
-4. Tag `vX.Y.Z` (debe coincidir con `npm run version:show`).
-5. Push del tag. Actions corre `.github/workflows/release.yml`.
-6. Revisa el GitHub Release en borrador (`latest.json`, AppImage, `.sig`, `release-smoke.txt`).
-7. Escribe las notas que verá el updater en `latest.json` (`notes`).
-8. El usuario publica el release cuando el draft esté bien; el agente no lo publica.
+El procedimiento (elegir versión, bump, tag, revisar el borrador y registrar la calificación) vive
+solo en la skill [release-ro-launcher](../../.cursor/skills/release-ro-launcher/SKILL.md). El agente
+prepara el borrador; publicarlo es decisión del usuario. Publicar es lo que hace visible
+`https://github.com/Nandem1/nndsk-ro-launcher/releases/latest/download/latest.json`
+para los AppImage instalados.
 
 Los jobs de CI, release-cache, release y audit consumen `rust-toolchain.toml` y `.nvmrc`.
 Node usa su npm incluido; el CLI Tauri viene de `package-lock.json`. El gate
@@ -94,17 +86,77 @@ git ls-remote https://github.com/actions/checkout 'refs/tags/v4^{}' 'refs/tags/v
 ```
 
 Usa el commit pelado (`^{}`) cuando el tag es anotado. Sustituye SHA y comentario en
-`ci.yml`, `release.yml`, `dependency-audit.yml` y `.github/actions/*` a la vez, y ejecuta
+todos los ficheros de `.github/workflows/` y `.github/actions/` a la vez, y ejecuta
 `node scripts/check-release-invariants.mjs`.
-Publicar el draft es lo que hace visible
-`https://github.com/Nandem1/nndsk-ro-launcher/releases/latest/download/latest.json`
-para los AppImage instalados.
 
-## Rotación de pubkey
+## Clave de firma: custodia, pérdida y rotación
 
-Si cambias `plugins.updater.pubkey`, los clientes que aún llevan el pubkey antiguo
-rechazarán firmas nuevas como no auténticas. Planifica un release firmado con la clave
-vieja que ya embeba el pubkey nuevo, o pide reinstalar el AppImage una vez.
+Los AppImage instalados solo aceptan la clave pública con la que se compilaron. No existe
+revocación remota: cambiar la clave en el repositorio no afecta a quien ya tiene el launcher.
+
+`check-release-invariants.mjs` fija la clave pública de producción. Una rotación cambia
+`tauri.conf.json` y esa constante en el mismo commit; cualquier otro cambio de clave falla en CI.
+
+**Custodia.** El secreto del entorno `release` no se puede leer de vuelta. Guarda una copia cifrada
+del `.key` fuera de GitHub y de este equipo, y la contraseña en otro sitio. Comprueba la copia
+restaurada con una firma de verdad, sobre un fichero desechable:
+
+```bash
+echo prueba > /tmp/firma.bin
+npm run tauri signer sign -- -f /ruta/a/la/copia.key --app-version 0.0.0 /tmp/firma.bin
+node scripts/updater-release.mjs verify --file /tmp/firma.bin --sig /tmp/firma.bin.sig --version 0.0.0
+```
+
+**Rotación planificada** (la clave vieja sigue siendo tuya y de nadie más):
+
+1. Genera el par nuevo.
+2. Publica una versión puente que embeba la clave pública **nueva** pero se firme con la privada
+   **vieja**. Los clientes actuales la aceptan y desde entonces confían en la nueva. `release.yml`
+   verifica tres veces contra la clave embebida (en `sign`, en `publish` y al escribir `latest.json`)
+   y rechazaría esta versión: hace falta un cambio revisado, solo para ese tag, que pase
+   `--pubkey <clave pública vieja>` a esas tres llamadas de `updater-release.mjs`.
+3. A partir de la siguiente versión firma con la nueva y sustituye los secretos de `release`.
+4. Quien se salte la versión puente debe reinstalar a mano: `latest.json` solo anuncia la última.
+   Mantén la puente como última el tiempo que consideres razonable.
+
+**Clave perdida** (nadie más la tiene). No hay versión puente posible. Genera otra clave, publica una
+versión nueva y pide a los usuarios que descarguen e instalen el AppImage una vez. Sus datos en
+`~/.local/share/ro-launcher` no dependen de la clave. El launcher instalado mostrará un error de
+firma al intentar actualizar; no debe saltárselo.
+
+**Clave comprometida** (otra persona pudo copiarla). La clave sola no basta para llegar a los
+usuarios: también hay que poder publicar en GitHub Releases. En este orden:
+
+1. Congela el canal: revoca sesiones y tokens de GitHub con permiso de escritura, borra
+   `TAURI_SIGNING_PRIVATE_KEY` y su contraseña del entorno `release` y no publiques nada.
+2. Comprueba la última versión publicada contra la copia de su registro de calificación guardada
+   fuera de GitHub: SHA-256 del AppImage y de `latest.json`, y que la versión, la URL y la firma del
+   manifiesto apuntan a ese AppImage. Una firma válida no basta, porque la clave está expuesta. Si
+   algo no coincide, o no hay registro, retira esa release.
+3. Genera otra clave y publica una versión que la embeba. No uses una versión puente: cualquiera con
+   la clave vieja podría firmar una equivalente. Los usuarios reinstalan a mano.
+4. Avisa en el README y en las notas de la release: qué versiones confían en la clave vieja, que no
+   deben aceptar más actualizaciones desde ellas y el SHA-256 de la versión limpia.
+
+## Calificación del updater (F-11)
+
+Hay dos niveles y ninguno usa la clave de producción.
+
+- **L1, en cada `cargo test`** (`tools/updater/qualification_tests.rs`): el plugin real contra un
+  servidor HTTPS local, con claves desechables. Cubre la actualización válida, firmas y versiones
+  que deben rechazarse y la activación del fichero.
+- **L2, manual** (`updater-e2e.yml` o `node scripts/updater-e2e.mjs --evidence=/ruta/absoluta.json`
+  en Linux con pantalla o `xvfb-run`): compila dos AppImage de prueba, instala el antiguo en un HOME
+  desechable y deja que se actualice y se reinicie solo. Comprueba la secuencia de versiones, que el
+  fichero final es exactamente el nuevo y que los ajustes del usuario siguen ahí.
+
+La feature `updater-e2e` solo existe para esos AppImage. Los scripts de invariantes rechazan que
+entre en otras features o en `release.yml`, y un binario optimizado con ella no compila sin la
+autorización explícita del script.
+
+L2 no califica los bytes de una release publicada ni una actualización iniciada por una versión
+anterior: la transición 0.3.3 → 0.4.0 ejecuta el instalador de 0.3.3, que sustituye el fichero en su
+sitio. Esa transición solo se puede comprobar con el canal real, en un equipo aislado.
 
 ## AppImageLauncher
 
@@ -125,14 +177,15 @@ Los fallos de limpieza se registran en `diagnostics.log`.
 En Tauri 2.11.2 `AppHandle::restart() -> !` no retorna: desde el worker del comando
 solicita la salida al event loop, que entrega `RunEvent::Exit` antes de relanzar.
 Si falla esa solicitud, Tauri usa su reinicio directo; esa ruta de emergencia no
-garantiza el callback de salida. No se ha calificado todavía el flujo completo
-con AppImages firmados.
+garantiza el callback de salida. El flujo completo con dos AppImages firmados lo
+ejecuta [`updater-e2e.yml`](#calificación-del-updater-f-11).
 
 Límite del hardening F-02: estas reservas cubren clientes y ejecución de instalaciones
 guiadas. Preparación/reset de prefixes, importación de artefactos y herramientas de
 servidor conservan sus propios contratos; aún pueden entrar antes de que el cierre
-de sesiones de salida los rechace. Según `FINAL_HARDENING_PLAN.md`, F-02 puede
-integrarse primero, pero no debe publicarse una estable sin la recuperación F-05/F-06.
+de sesiones de salida los rechace. Una interrupción ahí la cubre la recuperación de
+prefixes (F-05) y de artefactos (F-06) del
+[plan de hardening](../FINAL_HARDENING_PLAN.md).
 F-04 impide un segundo desktop sobre la misma raíz de datos; los guards por recurso
 siguen coordinando la CLI de importación.
 
@@ -206,7 +259,7 @@ padre**, conserva bytes y modo nuevos. También se prueba un short write real co
 `RLIMIT_FSIZE` en un hijo desechable. Los hooks solo existen en el binario de tests.
 Esto califica interrupción de proceso/SIGKILL en directorios desechables, **no**
 pérdida de alimentación: el orden de fsync está implementado pero no calificado
-contra power-loss. No es una calificación E2E de AppImages firmados N-1 → N.
+contra power-loss. La actualización N-1 → N se califica aparte, en F-11.
 La propiedad de instancia F-04 excluye dos desktops sobre la misma raíz de datos
 antes de que cualquiera pueda competir por este temporal; no se añade otro mutex
 para AppImage.
@@ -247,7 +300,7 @@ lock, no termina al dueño ni agrega IPC para enfocar su ventana.
 `--import-runtime /ruta/absoluta/archive.tar.zst` despacha antes de la entrada desktop
 y conserva únicamente sus guards runtime/artefactos. La nueva propiedad no cambia
 el gate/candidato de F-01, la reserva y limpieza de F-02 ni la activación de F-03.
-La recuperación de prefixes F-05 y de artefactos F-06 permanece pendiente.
+La recuperación de prefixes (F-05) y de artefactos (F-06) es independiente de este lock.
 
 El AppImage instalado y `npm run tauri:dev` sobre el mismo HOME deben entrar en
 conflicto. Para desarrollar en paralelo usa un HOME absoluto desechable, además de

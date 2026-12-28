@@ -80,12 +80,10 @@ npm run version:bump -- patch
 node scripts/check-release-invariants.mjs --tag vX.Y.Z
 ```
 
-`v0.1.0` is already published. A later cut bumps, commits only the five version files, waits for
-quality CI on `main`, tags `vX.Y.Z`, and watches `.github/workflows/release.yml`. That workflow
-creates a draft. Publishing the draft is the step that makes
-`https://github.com/Nandem1/nndsk-ro-launcher/releases/latest/download/latest.json` visible to
-installed AppImages. Do not publish the draft. Do not run `npm version`. Do not bump sidecar crate
-versions. Do not move a published tag.
+The skill is the only description of the procedure, including the qualification record that goes with
+a draft. `release.yml` stops at a draft; publishing it is what reaches installed AppImages. Do not
+publish the draft. Do not run `npm version`. Do not bump sidecar crate versions. Do not move a
+published tag. Signing-key custody, loss and rotation are in `UPDATER.md`.
 
 Quality CI (`.github/workflows/ci.yml`) runs on `main` and pull requests. It must not run on
 `v*.*.*` tags. `release.yml` does not repeat the unit and frontend suites: it refuses to run
