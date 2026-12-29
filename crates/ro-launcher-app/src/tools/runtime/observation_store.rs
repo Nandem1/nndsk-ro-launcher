@@ -51,7 +51,7 @@ use super::observation::{
     RUNTIME_OBSERVATION_SCHEMA_VERSION,
 };
 use super::RuntimeProfile;
-use crate::utils::RunnerKind;
+use crate::tools::runners::RunnerKind;
 
 pub(crate) static OBSERVATIONS_LOCK: Mutex<()> = Mutex::new(());
 
@@ -616,11 +616,12 @@ mod tests {
             fs::write(&binary, "#!/bin/sh\nexit 0\n").unwrap();
             fs::set_permissions(binary, fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let resolved = crate::utils::resolve_runner(root.join("wine").to_str().unwrap()).unwrap();
+        let resolved =
+            crate::tools::runners::resolve_runner(root.join("wine").to_str().unwrap()).unwrap();
         let probe = super::super::probe_runner(&resolved);
         let identity =
             super::super::resolve_prefix_binding(None, &resolved, &probe, false).unwrap();
-        let ctx = crate::utils::WineContext {
+        let ctx = crate::tools::runtime::WineContext {
             prefix: identity.location.path.clone(),
             location: identity.location.clone(),
             resolved,

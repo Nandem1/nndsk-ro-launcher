@@ -13,8 +13,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use crate::utils::test_hooks::ManifestFault;
-use crate::utils::{
+use crate::tools::prefix_store::test_hooks::ManifestFault;
+use crate::tools::prefix_store::{
     write_prefix_manifest, ManifestCommitError, PrefixManifest, PREFIX_SCHEMA_VERSION,
 };
 
@@ -1057,7 +1057,7 @@ impl ProvisioningWork for FileWork {
 
     fn commit(&mut self) -> Result<(), ManifestCommitError> {
         if let Some(fault) = self.manifest_fault {
-            crate::utils::test_hooks::arm(fault);
+            crate::tools::prefix_store::test_hooks::arm(fault);
         }
         let location = self.location.as_ref().unwrap();
         let result = match &self.v3_digest {
@@ -1084,16 +1084,16 @@ fn write_v3_manifest(
     digest: &str,
     tag: &str,
 ) -> Result<(), ManifestCommitError> {
-    crate::utils::write_prefix_manifest_v3(
+    crate::tools::prefix_store::write_prefix_manifest_v3(
         dir,
-        &crate::utils::PrefixManifestV3 {
-            schema_version: crate::utils::PREFIX_SCHEMA_V3,
+        &crate::tools::prefix_store::PrefixManifestV3 {
+            schema_version: crate::tools::prefix_store::PREFIX_SCHEMA_V3,
             scope: location.scope,
             server_id: location.server_id.clone(),
             runner_kind: "wine".into(),
             runner_path: "/opt/fake/bin/wine".into(),
             components: vec![tag.to_string()],
-            prefix_fingerprint: crate::utils::PrefixFingerprintEnvelope {
+            prefix_fingerprint: crate::tools::prefix_store::PrefixFingerprintEnvelope {
                 schema_version: 1,
                 algorithm: "sha256".into(),
                 digest: digest.to_string(),
@@ -1240,7 +1240,7 @@ fn reset_backup_name_is_fixed_and_sibling() {
 
 const CHILD_ENV: &str = "RO_F05_CHILD";
 const SCENARIO_ENV: &str = "RO_F05_SCENARIO";
-const CHILD_TEST: &str = "tools::prefix::recovery::tests::f05_child_entry";
+const CHILD_TEST: &str = "tools::prefix_store::recovery::tests::f05_child_entry";
 const RESULT: &str = "F05-RESULT";
 
 struct Home {
@@ -1454,7 +1454,7 @@ fn f05_child_entry() {
 
 async fn child_scenario(scenario: &str) {
     let location = PrefixLocation {
-        path: crate::utils::prefix_path(),
+        path: crate::tools::prefix_store::prefix_path(),
         scope: PrefixScope::Shared,
         managed: true,
         server_id: None,
@@ -1764,7 +1764,7 @@ fn concurrent_recovery_is_serialized_by_the_prefix_guard() {
 // Real supervised fixture: ro-sessiond + inert runner, killed mid-provisioning
 
 struct SupervisedWork<'a> {
-    ctx: &'a crate::utils::WineContext,
+    ctx: &'a crate::tools::runtime::WineContext,
     op: Option<crate::tools::runner_sessions::RunnerOperation>,
     cleanup: Option<crate::tools::runner_sessions::RunnerCleanup>,
     /// The supervised child stays alive (exec sleep) while the launcher is killed.
@@ -1841,8 +1841,8 @@ impl ProvisioningWork for SupervisedWork<'_> {
     }
 }
 
-fn sh_invocation(prefix: &str, script: &str) -> crate::utils::RunnerInvocation {
-    crate::utils::RunnerInvocation {
+fn sh_invocation(prefix: &str, script: &str) -> crate::tools::runners::RunnerInvocation {
+    crate::tools::runners::RunnerInvocation {
         program: PathBuf::from("/bin/sh"),
         args: vec!["-c".into(), script.into()],
         cwd: PathBuf::from(prefix),
@@ -1850,13 +1850,16 @@ fn sh_invocation(prefix: &str, script: &str) -> crate::utils::RunnerInvocation {
     }
 }
 
-fn inert_runner_context(location: &PrefixLocation) -> crate::utils::WineContext {
+fn inert_runner_context(location: &PrefixLocation) -> crate::tools::runtime::WineContext {
     inert_runner_context_with(location, b"#!/bin/sh\nexit 0\n")
 }
 
 /// Inert runner at a fixed path. A different `wine` body is the same runner path with different
 /// observed material, so the desired prefix fingerprint changes (an in-place runner update).
-fn inert_runner_context_with(location: &PrefixLocation, wine: &[u8]) -> crate::utils::WineContext {
+fn inert_runner_context_with(
+    location: &PrefixLocation,
+    wine: &[u8],
+) -> crate::tools::runtime::WineContext {
     let runner_dir = PathBuf::from(std::env::var("HOME").unwrap()).join("fake-runner/bin");
     fs::create_dir_all(&runner_dir).unwrap();
     for (name, body) in [
@@ -1867,7 +1870,8 @@ fn inert_runner_context_with(location: &PrefixLocation, wine: &[u8]) -> crate::u
         fs::write(&path, body).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
     }
-    let resolved = crate::utils::resolve_runner(runner_dir.join("wine").to_str().unwrap()).unwrap();
+    let resolved =
+        crate::tools::runners::resolve_runner(runner_dir.join("wine").to_str().unwrap()).unwrap();
     let probe = crate::tools::runtime::probe_runner(&resolved);
     let identity =
         crate::tools::runtime::resolve_prefix_binding(None, &resolved, &probe, false).unwrap();
@@ -1875,7 +1879,7 @@ fn inert_runner_context_with(location: &PrefixLocation, wine: &[u8]) -> crate::u
         identity.location, *location,
         "shared binding must be the managed path"
     );
-    crate::utils::WineContext {
+    crate::tools::runtime::WineContext {
         prefix: location.path.clone(),
         location: location.clone(),
         resolved,
@@ -1890,7 +1894,7 @@ async fn supervised_scenario(scenario: &str, location: &PrefixLocation) {
     let sidecar = crate::tools::runner_sessions::workspace_debug_sessiond()
         .expect("build ro-sessiond first (cargo build -p ro-sessiond)");
     let sessions = RunnerSessionRegistry::with_sidecar_for_test(sidecar);
-    let game = crate::state::GameProcessHandle::new();
+    let game = crate::tools::runner_sessions::GameProcessHandle::new();
     let anchor = crate::tools::runtime::session_anchor_from_context(&ctx);
     if scenario.starts_with("supervised-reset") {
         // Production order: session first (bootstrap recovery gate), then the exclusive guard.
@@ -2057,12 +2061,12 @@ fn strip_runtime(snapshot: BTreeMap<String, String>) -> BTreeMap<String, String>
 // Binding resolution must not walk away from an interrupted transaction
 
 fn binding_scenario() {
-    use crate::tools::runtime::{probe_runner, resolve_prefix_binding};
-    use crate::utils::{
+    use crate::tools::prefix_store::{
         write_prefix_manifest_v3, PrefixFingerprintEnvelope, PrefixManifestV3, PREFIX_SCHEMA_V3,
     };
+    use crate::tools::runtime::{probe_runner, resolve_prefix_binding};
     let location = PrefixLocation {
-        path: crate::utils::prefix_path(),
+        path: crate::tools::prefix_store::prefix_path(),
         scope: PrefixScope::Shared,
         managed: true,
         server_id: None,
@@ -2083,7 +2087,7 @@ fn binding_scenario() {
     };
     let fresh = resolve();
     let digest = fresh.desired_fingerprint.digest.hex_digest();
-    let v3 = crate::utils::isolated_prefix_path_v3("srv", &digest);
+    let v3 = crate::tools::prefix_store::isolated_prefix_path_v3("srv", &digest);
     assert_eq!(fresh.location.path, v3);
     let v3_location = fresh.location.clone();
     // A committed v3 prefix (OLD) and, for the same runner, a matching legacy v2 prefix.
@@ -2104,7 +2108,10 @@ fn binding_scenario() {
     };
     write_prefix_manifest_v3(&v3, &v3_manifest(&digest)).unwrap();
     let runner = fs::canonicalize(ctx.resolved.runner_path()).unwrap();
-    let v2 = crate::utils::isolated_prefix_path_for_runner("srv", runner.to_str().unwrap());
+    let v2 = crate::tools::prefix_store::isolated_prefix_path_for_runner(
+        "srv",
+        runner.to_str().unwrap(),
+    );
     create_structure(Path::new(&v2));
     write_prefix_manifest(
         &v2,
@@ -2175,7 +2182,7 @@ fn existing_prefixes_scenario() {
     let ctx = inert_runner_context(&shared_location());
     let v2 = make_v2_sibling(&ctx);
     let reused = fp_resolve(&ctx).unwrap();
-    let v3 = crate::utils::isolated_prefix_path_v3(
+    let v3 = crate::tools::prefix_store::isolated_prefix_path_v3(
         "srv",
         &reused.desired_fingerprint.digest.hex_digest(),
     );
@@ -2186,11 +2193,11 @@ fn existing_prefixes_scenario() {
     ));
 
     // A repair commits the manifest through production code: it must stay v2 and stay selected.
-    super::super::setup::write_runtime_manifest(
+    crate::tools::prefix::write_runtime_manifest(
         &fp_context(&ctx, reused),
-        super::super::RuntimeRequirements {
+        crate::tools::prefix::RuntimeRequirements {
             webview2: false,
-            dxvk: super::super::DxvkProvision::Managed,
+            dxvk: crate::tools::runtime::DxvkProvision::Managed,
         },
     )
     .unwrap();
@@ -2276,12 +2283,12 @@ fn path_safety_scenario(location: &PrefixLocation) {
     let error = super::super::recover_interrupted_prefix(location, None).unwrap_err();
     child_print(format!("root-symlink {}", error.contains("symlink")));
     // Symlinked isolated prefixes root: no isolated recovery at all.
-    let isolated_root = crate::utils::isolated_prefix_root();
+    let isolated_root = crate::tools::prefix_store::isolated_prefix_root();
     let real = isolated_root.parent().unwrap().join("real-prefixes");
     fs::create_dir_all(&real).unwrap();
     std::os::unix::fs::symlink(&real, &isolated_root).unwrap();
     let isolated = PrefixLocation {
-        path: crate::utils::isolated_prefix_path("srv"),
+        path: crate::tools::prefix_store::isolated_prefix_path("srv"),
         scope: PrefixScope::Isolated,
         managed: true,
         server_id: Some("srv".into()),
@@ -2459,7 +2466,7 @@ fn manifest_writer_reports_its_commit_stage() {
     for (fault, renamed) in cases {
         let fixture = Fixture::new("commit-stage");
         make_commit_pending(&fixture, "NEW");
-        crate::utils::test_hooks::arm(fault);
+        crate::tools::prefix_store::test_hooks::arm(fault);
         let error = write_prefix_manifest(
             &fixture.location.path,
             &manifest_for(&fixture.location, Some("srv"), "NEW"),
@@ -3052,13 +3059,16 @@ const DIGEST_A: &str = "a23f2a940a9cb8e5110b0e454ad68a35a22af760c005bcd0ebdf47ab
 const DIGEST_B: &str = "a23f2a940a9cb8e5110b0e45ffffffffffffffffffffffffffffffffffffffff";
 
 fn collision_scenario() {
-    assert!(crate::utils::digests_share_v3_path_suffix(
+    assert!(crate::tools::prefix_store::digests_share_v3_path_suffix(
         DIGEST_A, DIGEST_B
     ));
     assert_ne!(DIGEST_A, DIGEST_B);
-    let path = crate::utils::isolated_prefix_path_v3("srv", DIGEST_A);
-    assert_eq!(path, crate::utils::isolated_prefix_path_v3("srv", DIGEST_B));
-    fs::create_dir_all(crate::utils::isolated_prefix_root()).unwrap();
+    let path = crate::tools::prefix_store::isolated_prefix_path_v3("srv", DIGEST_A);
+    assert_eq!(
+        path,
+        crate::tools::prefix_store::isolated_prefix_path_v3("srv", DIGEST_B)
+    );
+    fs::create_dir_all(crate::tools::prefix_store::isolated_prefix_root()).unwrap();
     let location = PrefixLocation {
         path: path.clone(),
         scope: PrefixScope::Isolated,
@@ -3227,7 +3237,7 @@ fn fp_server() -> crate::models::server::ServerConfig {
 }
 
 fn fp_resolve(
-    ctx: &crate::utils::WineContext,
+    ctx: &crate::tools::runtime::WineContext,
 ) -> Result<crate::tools::runtime::PrefixBinding, String> {
     crate::tools::runtime::resolve_prefix_binding(
         Some(&fp_server()),
@@ -3238,10 +3248,10 @@ fn fp_resolve(
 }
 
 fn fp_context(
-    base: &crate::utils::WineContext,
+    base: &crate::tools::runtime::WineContext,
     binding: crate::tools::runtime::PrefixBinding,
-) -> crate::utils::WineContext {
-    crate::utils::WineContext {
+) -> crate::tools::runtime::WineContext {
+    crate::tools::runtime::WineContext {
         prefix: binding.location.path.clone(),
         location: binding.location.clone(),
         resolved: base.resolved.clone(),
@@ -3252,7 +3262,7 @@ fn fp_context(
 
 fn shared_location() -> PrefixLocation {
     PrefixLocation {
-        path: crate::utils::prefix_path(),
+        path: crate::tools::prefix_store::prefix_path(),
         scope: PrefixScope::Shared,
         managed: true,
         server_id: None,
@@ -3260,9 +3270,12 @@ fn shared_location() -> PrefixLocation {
 }
 
 /// A valid v2 sibling for the same server and runner path: the candidate the defect selected.
-fn make_v2_sibling(ctx: &crate::utils::WineContext) -> String {
+fn make_v2_sibling(ctx: &crate::tools::runtime::WineContext) -> String {
     let runner = fs::canonicalize(ctx.resolved.runner_path()).unwrap();
-    let v2 = crate::utils::isolated_prefix_path_for_runner("srv", runner.to_str().unwrap());
+    let v2 = crate::tools::prefix_store::isolated_prefix_path_for_runner(
+        "srv",
+        runner.to_str().unwrap(),
+    );
     create_structure(Path::new(&v2));
     fs::write(Path::new(&v2).join("payload.txt"), "V2").unwrap();
     write_prefix_manifest(
@@ -3287,7 +3300,10 @@ async fn fingerprint_reset_scenario() {
     let fresh = fp_resolve(&ctx).unwrap();
     let digest = fresh.desired_fingerprint.digest.hex_digest();
     let v3 = fresh.location.path.clone();
-    assert_eq!(v3, crate::utils::isolated_prefix_path_v3("srv", &digest));
+    assert_eq!(
+        v3,
+        crate::tools::prefix_store::isolated_prefix_path_v3("srv", &digest)
+    );
     create_structure(Path::new(&v3));
     fs::write(Path::new(&v3).join("payload.txt"), "OLD").unwrap();
     fs::write(Path::new(&v3).join("save.bin"), b"\x01OLD-SAVE\xfe").unwrap();
@@ -3343,7 +3359,7 @@ async fn fingerprint_resolve_scenario() {
         let sidecar = crate::tools::runner_sessions::workspace_debug_sessiond()
             .expect("build ro-sessiond first (cargo build -p ro-sessiond)");
         let sessions = RunnerSessionRegistry::with_sidecar_for_test(sidecar);
-        let game = crate::state::GameProcessHandle::new();
+        let game = crate::tools::runner_sessions::GameProcessHandle::new();
         let ctx = fp_context(&base, steered);
         let anchor = crate::tools::runtime::session_anchor_from_context(&ctx);
         let error = RunnerOperation::begin(None, &sessions, &game, &ctx, &anchor)
@@ -3428,14 +3444,14 @@ const INVALID_COMMIT_RECORDS: [&str; 6] = [
 /// Raw bytes of a syntactically valid v3 manifest. Written directly, because the real writer
 /// (correctly) refuses a root that still holds `P`.
 fn raw_v3_manifest(server: &str, digest: &str) -> Vec<u8> {
-    serde_json::to_vec_pretty(&crate::utils::PrefixManifestV3 {
-        schema_version: crate::utils::PREFIX_SCHEMA_V3,
+    serde_json::to_vec_pretty(&crate::tools::prefix_store::PrefixManifestV3 {
+        schema_version: crate::tools::prefix_store::PREFIX_SCHEMA_V3,
         scope: PrefixScope::Isolated,
         server_id: Some(server.into()),
         runner_kind: "wine".into(),
         runner_path: "/opt/fake/bin/wine".into(),
         components: vec![],
-        prefix_fingerprint: crate::utils::PrefixFingerprintEnvelope {
+        prefix_fingerprint: crate::tools::prefix_store::PrefixFingerprintEnvelope {
             schema_version: 1,
             algorithm: "sha256".into(),
             digest: digest.to_string(),
@@ -3449,7 +3465,7 @@ fn conflicting_digest(digest: &str) -> String {
     let last = if digest.ends_with('0') { '1' } else { '0' };
     let conflict = format!("{}{last}", &digest[..63]);
     assert_ne!(conflict, digest);
-    assert!(crate::utils::digests_share_v3_path_suffix(
+    assert!(crate::tools::prefix_store::digests_share_v3_path_suffix(
         digest, &conflict
     ));
     conflict
@@ -3492,7 +3508,7 @@ async fn fingerprint_blocked_scenario() {
         lines.next().unwrap().to_string(),
         lines.next().unwrap().to_string(),
     );
-    let isolated = crate::utils::isolated_prefix_root();
+    let isolated = crate::tools::prefix_store::isolated_prefix_root();
     let before = snapshot(&isolated);
     let base = inert_runner_context_with(&shared_location(), UPDATED_WINE);
     let steered = fp_resolve(&base).unwrap();
@@ -3509,7 +3525,7 @@ async fn fingerprint_blocked_scenario() {
     let sidecar = crate::tools::runner_sessions::workspace_debug_sessiond()
         .expect("build ro-sessiond first (cargo build -p ro-sessiond)");
     let sessions = RunnerSessionRegistry::with_sidecar_for_test(sidecar);
-    let game = crate::state::GameProcessHandle::new();
+    let game = crate::tools::runner_sessions::GameProcessHandle::new();
     let ctx = fp_context(&base, steered);
     let anchor = crate::tools::runtime::session_anchor_from_context(&ctx);
     let error = RunnerOperation::begin(None, &sessions, &game, &ctx, &anchor)
@@ -3726,7 +3742,7 @@ fn multiple_pending_scenario() {
         .desired_fingerprint
         .digest
         .hex_digest();
-    let v3 = crate::utils::isolated_prefix_path_v3("srv", &digest);
+    let v3 = crate::tools::prefix_store::isolated_prefix_path_v3("srv", &digest);
     let v2 = make_v2_sibling(&ctx);
     let data_root = PathBuf::from(std::env::var("HOME").unwrap()).join(".local/share/ro-launcher");
     let unchanged = |label: &str| {
@@ -3754,11 +3770,11 @@ fn multiple_pending_scenario() {
     )
     .unwrap();
     // Names outside the managed contract, and other servers' transactions, are never counted.
-    let isolated = crate::utils::isolated_prefix_root();
+    let isolated = crate::tools::prefix_store::isolated_prefix_root();
     fs::create_dir_all(isolated.join(".not-a-prefix-v3-zz.reset-backup")).unwrap();
     fs::write(isolated.join(".not-a-prefix-v3-zz.reset-backup/x"), "x").unwrap();
     let other_digest = "0".repeat(64);
-    let other = crate::utils::isolated_prefix_path_v3("other", &other_digest);
+    let other = crate::tools::prefix_store::isolated_prefix_path_v3("other", &other_digest);
     let other_backup = reset_backup_path(Path::new(&other)).unwrap();
     create_structure(&other_backup);
     let resolved = fp_resolve(&ctx).unwrap();
@@ -3768,8 +3784,11 @@ fn multiple_pending_scenario() {
     let first = if digest.starts_with('d') { 'e' } else { 'd' };
     let digest_d = format!("{first}{}", &digest[1..]);
     assert_ne!(digest, digest_d);
-    assert_ne!(crate::utils::isolated_prefix_path_v3("srv", &digest_d), v3);
-    let v3_d = crate::utils::isolated_prefix_path_v3("srv", &digest_d);
+    assert_ne!(
+        crate::tools::prefix_store::isolated_prefix_path_v3("srv", &digest_d),
+        v3
+    );
+    let v3_d = crate::tools::prefix_store::isolated_prefix_path_v3("srv", &digest_d);
     let location_d = PrefixLocation {
         path: v3_d.clone(),
         scope: PrefixScope::Isolated,

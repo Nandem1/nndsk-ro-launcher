@@ -4,7 +4,7 @@ use ro_launcher_app::models::server_tools::{
     InstallDgVoodooResult, ServerToolsStatus, UninstallDgVoodooResult,
 };
 use ro_launcher_app::models::tool_kind::ToolKind;
-use ro_launcher_app::state::GameState;
+use ro_launcher_app::Application;
 use tauri::{AppHandle, State};
 
 use crate::host::host;
@@ -36,7 +36,7 @@ pub async fn uninstall_dgvoodoo(
 #[tauri::command]
 pub async fn launch_server_tool(
     app: AppHandle,
-    state: State<'_, GameState>,
+    state: State<'_, Application>,
     server: ServerConfig,
     tool: ToolKind,
     runner: Option<String>,

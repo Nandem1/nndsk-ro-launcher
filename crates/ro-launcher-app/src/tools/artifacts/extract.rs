@@ -227,7 +227,7 @@ mod tests {
         catalog_descriptor, ArchiveLayout, ArtifactDescriptor, ArtifactKind, ArtifactSource,
         ExpectedDigest, PayloadValidatorId,
     };
-    use crate::tools::runtime::ArtifactArchitecture;
+    use crate::tools::artifacts::ArtifactArchitecture;
     use tar::Builder;
 
     fn test_descriptor(root: &'static str) -> ArtifactDescriptor {

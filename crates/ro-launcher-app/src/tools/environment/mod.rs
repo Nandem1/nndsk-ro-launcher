@@ -3,8 +3,10 @@
 mod assessment;
 mod guidance;
 pub(crate) mod host;
+mod preparation;
 
 pub(crate) use assessment::{assess, preparation_only};
+pub(crate) use preparation::{ensure_selected_runtime, ensure_selected_runtime_for_preparation};
 
 pub(crate) async fn preflight_preparation(
     server_runner: Option<&str>,

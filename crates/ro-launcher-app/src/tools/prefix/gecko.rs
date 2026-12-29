@@ -146,7 +146,7 @@ async fn ensure_cached_gecko_msis(app: &AppHost) -> Result<Vec<PathBuf>, String>
                 spec.id
             ));
         }
-        emit_log(app, format!("Descargando Wine Gecko ({file_name})..."))?;
+        emit_log(app, format!("Descargando Wine Gecko ({file_name})..."));
         if let Err(error) = download_pinned_https(spec, &dest).await {
             let _ = std::fs::remove_file(&dest);
             return Err(error);
@@ -176,7 +176,7 @@ pub async fn install_gecko_for_runner(app: &AppHost, op: &RunnerOperation) -> Re
 
     let msis = ensure_cached_gecko_msis(app).await?;
 
-    emit_log(app, "Instalando Wine Gecko en el prefix...")?;
+    emit_log(app, "Instalando Wine Gecko en el prefix...");
 
     for spec in GECKO_MSIS {
         let msi = msis

@@ -1,6 +1,7 @@
 //! Connects the backend to this Tauri process. Event names and payloads are the contract with the
 //! WebView: `src/` listens to these exact strings.
 
+use std::io::Write;
 use std::path::PathBuf;
 
 use ro_launcher_app::host::{AppEvent, AppHost, HostAdapter};
@@ -26,9 +27,9 @@ pub fn host<R: Runtime>(app: AppHandle<R>) -> AppHost {
 }
 
 impl<R: Runtime> HostAdapter for TauriAdapter<R> {
-    fn emit(&self, event: AppEvent) -> Result<(), String> {
+    fn emit(&self, event: AppEvent) {
         let app = &self.0;
-        match event {
+        let sent = match event {
             AppEvent::Log(payload) => app.emit(EVENT_LOG, payload),
             AppEvent::ToolLog(payload) => app.emit(EVENT_TOOL_LOG, payload),
             AppEvent::Progress(payload) => app.emit(EVENT_PROGRESS, payload),
@@ -38,8 +39,15 @@ impl<R: Runtime> HostAdapter for TauriAdapter<R> {
             AppEvent::AutobuffStatus(payload) => app.emit(EVENT_AUTOBUFF_STATUS, payload),
             AppEvent::SpammerStatus(payload) => app.emit(EVENT_SPAMMER_STATUS, payload),
             AppEvent::Update(payload) => app.emit(EVENT_UPDATE, payload),
+        };
+        // Not `report`: it mirrors to the UI and would come straight back here. Not `eprintln!`: it
+        // panics when stderr is closed, in the middle of whatever operation was reporting.
+        if let Err(error) = sent {
+            let _ = writeln!(
+                std::io::stderr(),
+                "[ro-launcher] [host] event not delivered: {error}"
+            );
         }
-        .map_err(|error| error.to_string())
     }
 
     fn resource_dirs(&self) -> Vec<PathBuf> {
@@ -86,9 +94,7 @@ mod tests {
             app.listen(name, move |event| {
                 send.send(event.payload().to_string()).unwrap()
             });
-            TauriAdapter(app.handle().clone())
-                .emit(event(payload.clone()))
-                .unwrap();
+            TauriAdapter(app.handle().clone()).emit(event(payload.clone()));
             let received = receive
                 .try_recv()
                 .unwrap_or_else(|_| panic!("{name} not received"));

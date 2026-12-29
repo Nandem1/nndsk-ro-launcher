@@ -1,97 +1,19 @@
-mod game_process;
+//! Persisted user configuration. Only [`crate::application::Application`] owns these repositories,
+//! so one process never holds two locks over the same file.
 
-use std::{
-    path::PathBuf,
-    sync::{Arc, Mutex},
+mod settings_document;
+
+use std::{path::PathBuf, sync::Mutex};
+
+use settings_document::{load_settings_document, save_settings_document, SettingsDocumentOrigin};
+
+use crate::models::{
+    server::{validate_servers, ServerConfig},
+    settings::AppSettings,
+    storage::{StorageNotice, StorageNoticeKind, StorageNoticeSource},
 };
-use tokio::sync::Mutex as AsyncMutex;
-
-pub(crate) use game_process::GameLaunchAdmission;
-pub(crate) use game_process::{GameProcessHandle, LaunchReservation};
-
-use crate::tools::autobuff::AutobuffHandle;
-use crate::tools::autopot::AutopotHandle;
-use crate::tools::input::InputGateway;
-use crate::tools::memory_sessions::MemorySessionRegistry;
-use crate::tools::presence::PresenceHandle;
-use crate::tools::runner_sessions::RunnerSessionRegistry;
 use crate::tools::runners::managed_proton_path;
-use crate::tools::spammer::SpammerHandle;
-use crate::{
-    models::{
-        server::{validate_servers, ServerConfig},
-        settings::AppSettings,
-        storage::{StorageNotice, StorageNoticeKind, StorageNoticeSource},
-    },
-    utils::{
-        load_json_recovering, load_settings_document, save_settings_document, servers_path,
-        JsonLoadStatus, SettingsDocumentOrigin,
-    },
-};
-
-/// Estado compartido de la app entre operaciones (juego, tools, input).
-pub struct GameState {
-    pub(crate) game: GameProcessHandle,
-    pub(crate) tool_lifecycle: Arc<AsyncMutex<()>>,
-    pub(crate) autopot: AutopotHandle,
-    pub(crate) autobuff: AutobuffHandle,
-    pub(crate) spammer: SpammerHandle,
-    pub(crate) input: InputGateway,
-    pub(crate) presence: PresenceHandle,
-    pub(crate) sessions: RunnerSessionRegistry,
-    pub(crate) memory: MemorySessionRegistry,
-    pub(crate) installations: crate::tools::installations::InstallationManager,
-}
-
-impl GameState {
-    /// Clients launching or running. Updates refuse to install while this is not zero.
-    pub fn active_clients(&self) -> Result<usize, String> {
-        self.game.active_count()
-    }
-}
-
-impl Default for GameState {
-    fn default() -> Self {
-        let memory = MemorySessionRegistry::new();
-        Self {
-            game: GameProcessHandle::new(),
-            tool_lifecycle: Arc::new(AsyncMutex::new(())),
-            autopot: AutopotHandle::new(memory.clone()),
-            autobuff: AutobuffHandle::new(memory.clone()),
-            spammer: SpammerHandle::new(),
-            input: InputGateway::new(),
-            presence: PresenceHandle::new(memory.clone()),
-            sessions: RunnerSessionRegistry::new(),
-            memory,
-            installations: crate::tools::installations::InstallationManager::default(),
-        }
-    }
-}
-
-/// Actual service shutdown belongs only to the host's exit event.
-pub async fn shutdown_launcher_services(state: &GameState) {
-    state.installations.request_shutdown();
-    state.presence.shutdown();
-    let (autopot, autobuff, spammer) = tokio::join!(
-        state.autopot.stop(),
-        state.autobuff.stop(),
-        state.spammer.stop()
-    );
-    for (scope, result) in [
-        ("exit/autopot", autopot),
-        ("exit/autobuff", autobuff),
-        ("exit/spammer", spammer),
-    ] {
-        if let Err(error) = result {
-            crate::utils::report(scope, error);
-        }
-    }
-    for error in state.sessions.shutdown_all().await {
-        crate::utils::report("exit/sessions", error);
-    }
-    state.installations.wait_for_shutdown().await;
-    state.input.shutdown();
-}
+use crate::utils::{data_file, load_json_recovering, JsonLoadStatus};
 
 pub struct ServerRepository {
     lock: Mutex<()>,
@@ -102,7 +24,7 @@ impl Default for ServerRepository {
     fn default() -> Self {
         Self {
             lock: Mutex::new(()),
-            path: servers_path(),
+            path: data_file("servers.json"),
         }
     }
 }

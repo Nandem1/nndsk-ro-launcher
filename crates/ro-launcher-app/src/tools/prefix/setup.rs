@@ -5,30 +5,36 @@ use std::path::Path;
 pub(super) mod qualification;
 
 use crate::host::AppHost;
+use crate::tools::prefix_store::{
+    recover_interrupted_prefix, recover_with_guard_held, RECOVERED_RETRY_MSG,
+};
+use crate::tools::runtime::{desired_identity, DxvkProvision};
 use ro_tools_linux::find_prefix_processes;
 
-use super::recovery::{
+use crate::tools::prefix::audio;
+use crate::tools::prefix::gecko::install_gecko_for_runner;
+use crate::tools::prefix_store::{
+    ensure_custom_setup_allowed, ensure_managed_reset_allowed, inspect_prefix,
+    is_v3_managed_prefix_path, write_prefix_manifest, write_prefix_manifest_v3,
+    ManifestCommitError, PrefixFingerprintEnvelope, PrefixManifest, PrefixManifestV3, PrefixScope,
+    PREFIX_SCHEMA_V3, PREFIX_SCHEMA_VERSION,
+};
+use crate::tools::prefix_store::{
     run_managed_transaction, CommittedTransaction, ManagedPrefix, ProvisioningWork, TransactionKind,
 };
-use crate::state::GameProcessHandle;
+use crate::tools::runner_sessions::GameProcessHandle;
 use crate::tools::runner_sessions::RunnerSessionRegistry;
 use crate::tools::runner_sessions::{RunnerCleanup, RunnerOperation};
+use crate::tools::runners::{
+    dxvk_cache_path, dxvk_config_path, dxvk_log_path, resolve_runner, WineSyncMode,
+};
 use crate::tools::runners::{ensure_managed_dxvk, managed_dxvk_ready, managed_dxvk_root};
+use crate::tools::runtime::WineContext;
 use crate::tools::runtime::{
     operational_session_anchor, resolve_operational_plan, DgVoodooState, OperationalRuntimeInput,
 };
-use crate::utils::audio;
-use crate::utils::gecko::install_gecko_for_runner;
-use crate::utils::{
-    dxvk_cache_path, dxvk_config_path, dxvk_log_path, emit_log, emit_log_opt, emit_progress,
-    ensure_custom_setup_allowed, ensure_managed_reset_allowed, inspect_prefix,
-    is_v3_managed_prefix_path, resolve_runner, write_prefix_manifest, write_prefix_manifest_v3,
-    ManifestCommitError, OperationGuard, PrefixFingerprintEnvelope, PrefixManifest,
-    PrefixManifestV3, PrefixScope, ResolvedRunner, WineContext, WineSyncMode, PREFIX_SCHEMA_V3,
-    PREFIX_SCHEMA_VERSION,
-};
+use crate::utils::{emit_log, emit_log_opt, emit_progress, OperationGuard};
 
-pub const MANAGED_DXVK_COMPONENT: &str = "dxvk-2.6.2";
 const MANAGED_DXVK_DLLS: [&str; 5] = [
     "d3d8.dll",
     "d3d9.dll",
@@ -36,32 +42,6 @@ const MANAGED_DXVK_DLLS: [&str; 5] = [
     "d3d11.dll",
     "dxgi.dll",
 ];
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DxvkProvision {
-    Runner,
-    Winetricks,
-    Managed,
-}
-
-impl DxvkProvision {
-    pub fn for_runner(runner: &ResolvedRunner) -> Self {
-        if runner.is_proton() {
-            Self::Runner
-        } else if runner.is_wine_7_16() {
-            Self::Managed
-        } else {
-            Self::Winetricks
-        }
-    }
-
-    pub fn manifest_component(self) -> &'static str {
-        match self {
-            Self::Managed => MANAGED_DXVK_COMPONENT,
-            Self::Runner | Self::Winetricks => "dxvk",
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy)]
 pub struct RuntimeRequirements {
@@ -81,9 +61,9 @@ pub async fn setup_runtime_prefix(
     // invalidates the caller's setup/rebuild decision, so the caller must re-evaluate it.
     // Any replacement, including a discarded partial root, may also have been a transaction the
     // binding steered to (another fingerprint's path): the caller must resolve again.
-    let desired = super::desired_identity(ctx);
-    if super::recover_interrupted_prefix(&ctx.location, Some(&desired))?.root_replaced() {
-        return Err(super::RECOVERED_RETRY_MSG.to_string());
+    let desired = desired_identity(ctx);
+    if recover_interrupted_prefix(&ctx.location, Some(&desired))?.root_replaced() {
+        return Err(RECOVERED_RETRY_MSG.to_string());
     }
     let operational_plan = resolve_operational_plan(OperationalRuntimeInput {
         server_runner: None,
@@ -116,7 +96,7 @@ pub async fn setup_runtime_prefix(
         )
         .await?;
         report_post_commit_cleanup(app, committed);
-        emit_progress(app, "¡Listo!", 100)?;
+        emit_progress(app, "¡Listo!", 100);
         return Ok(());
     }
 
@@ -139,7 +119,7 @@ pub async fn setup_runtime_prefix(
             Err(error) => format!("{primary}\nLimpieza pendiente: {error}; el entorno se conservó"),
         });
     }
-    emit_progress(app, "¡Listo!", 100)?;
+    emit_progress(app, "¡Listo!", 100);
     Ok(())
 }
 
@@ -150,12 +130,12 @@ pub async fn reset_runtime_prefix(
     ctx: &WineContext,
     requirements: RuntimeRequirements,
 ) -> Result<(), String> {
-    crate::utils::ensure_installation_rebuild_allowed(Path::new(&ctx.prefix))?;
-    emit_progress(app, "Preparando reconstrucción del entorno...", 40)?;
+    crate::tools::prefix_store::ensure_installation_rebuild_allowed(Path::new(&ctx.prefix))?;
+    emit_progress(app, "Preparando reconstrucción del entorno...", 40);
     // F-05: an interrupted reset is reconciled first. Restoring the old prefix is compatible with
     // the requested reset, whose preconditions are re-checked under the guard below.
-    let desired = super::desired_identity(ctx);
-    super::recover_interrupted_prefix(&ctx.location, Some(&desired))?;
+    let desired = desired_identity(ctx);
+    recover_interrupted_prefix(&ctx.location, Some(&desired))?;
 
     let operational_plan = resolve_operational_plan(OperationalRuntimeInput {
         server_runner: None,
@@ -169,7 +149,7 @@ pub async fn reset_runtime_prefix(
     let op = RunnerOperation::begin(Some(app), sessions, game, ctx, &anchor).await?;
     let _operation = OperationGuard::acquire("prefix", Path::new(&ctx.prefix))?;
     ensure_managed_reset_allowed(&ctx.location)?;
-    crate::utils::ensure_installation_rebuild_allowed(Path::new(&ctx.prefix))?;
+    crate::tools::prefix_store::ensure_installation_rebuild_allowed(Path::new(&ctx.prefix))?;
     ensure_recovered_under_guard(ctx)?;
 
     shutdown_existing_prefix_for_reset(app, &op, ctx).await?;
@@ -182,22 +162,22 @@ pub async fn reset_runtime_prefix(
                 "Preservando entorno anterior en {}...",
                 prefix.backup().display()
             ),
-        )?;
+        );
     }
     let mut work = RunnerWork::new(app, op, ctx, requirements);
     let committed =
         run_managed_transaction(&prefix, TransactionKind::Reset, &desired, &mut work).await?;
     report_post_commit_cleanup(app, committed);
-    emit_progress(app, "¡Listo!", 100)?;
+    emit_progress(app, "¡Listo!", 100);
     Ok(())
 }
 
 /// Under the exclusive guard no other launcher writer can create residue, so anything recovery
 /// would still replace here means the state changed after the caller validated it.
 fn ensure_recovered_under_guard(ctx: &WineContext) -> Result<(), String> {
-    let desired = super::desired_identity(ctx);
-    if super::recover_with_guard_held(&ctx.location, Some(&desired))?.root_replaced() {
-        return Err(super::RECOVERED_RETRY_MSG.to_string());
+    let desired = desired_identity(ctx);
+    if recover_with_guard_held(&ctx.location, Some(&desired))?.root_replaced() {
+        return Err(RECOVERED_RETRY_MSG.to_string());
     }
     Ok(())
 }
@@ -209,7 +189,7 @@ fn report_post_commit_cleanup(app: &AppHost, committed: CommittedTransaction) {
         let message =
             format!("El entorno nuevo está listo; la limpieza pendiente se reintentará: {error}");
         crate::utils::report("prefix-recovery", &message);
-        let _ = emit_log(app, message);
+        emit_log(app, message);
     }
 }
 
@@ -279,7 +259,7 @@ async fn setup_resolved_prefix(
     let prefix = &ctx.prefix;
     let resolved = &ctx.resolved;
 
-    emit_progress(app, "Creando entorno aislado...", 40)?;
+    emit_progress(app, "Creando entorno aislado...", 40);
 
     if prefix_has_state(prefix) && !find_prefix_processes(prefix).is_empty() {
         let invocation = resolved.shutdown_invocation(prefix)?;
@@ -288,15 +268,15 @@ async fn setup_resolved_prefix(
     }
     std::fs::create_dir_all(prefix).map_err(|e| e.to_string())?;
 
-    emit_progress(app, "Inicializando entorno...", 45)?;
+    emit_progress(app, "Inicializando entorno...", 45);
     initialize_prefix(op).await?;
 
-    emit_progress(app, "Preparando Wine Gecko...", 50)?;
+    emit_progress(app, "Preparando Wine Gecko...", 50);
     install_gecko_for_runner(app, op).await?;
 
-    emit_progress(app, "Preparando gráficos...", 55)?;
+    emit_progress(app, "Preparando gráficos...", 55);
     match requirements.dxvk {
-        DxvkProvision::Runner => emit_log(app, "DXVK administrado por Proton/UMU.")?,
+        DxvkProvision::Runner => emit_log(app, "DXVK administrado por Proton/UMU."),
         DxvkProvision::Winetricks => run_winetricks(app, op, &["dxvk"]).await?,
         DxvkProvision::Managed => {
             ensure_managed_dxvk(app).await?;
@@ -304,10 +284,10 @@ async fn setup_resolved_prefix(
         }
     }
 
-    emit_progress(app, "Instalando vcredist_2019...", 65)?;
+    emit_progress(app, "Instalando vcredist_2019...", 65);
     run_winetricks(app, op, &["vcrun2019"]).await?;
 
-    emit_progress(app, "Instalando d3dx9...", 75)?;
+    emit_progress(app, "Instalando d3dx9...", 75);
     run_winetricks(app, op, &["d3dx9"]).await?;
 
     if requirements.webview2 {
@@ -317,19 +297,19 @@ async fn setup_resolved_prefix(
                     .to_string(),
             );
         }
-        emit_progress(app, "Instalando Microsoft Edge WebView2...", 82)?;
+        emit_progress(app, "Instalando Microsoft Edge WebView2...", 82);
         install_webview2(app, op).await?;
     }
 
-    emit_progress(app, "Instalando corefonts...", 88)?;
+    emit_progress(app, "Instalando corefonts...", 88);
     run_winetricks(app, op, &["corefonts"]).await?;
 
     configure_ui_font_fallback(app, op).await?;
 
-    emit_progress(app, "Configurando audio...", 96)?;
+    emit_progress(app, "Configurando audio...", 96);
     audio::ensure_audio_driver(Some(app), op).await?;
 
-    emit_progress(app, "Cerrando los procesos de preparación...", 98)?;
+    emit_progress(app, "Cerrando los procesos de preparación...", 98);
     Ok(())
 }
 
@@ -374,7 +354,7 @@ fn validate_prefix_initialization(prefix: &str, proton: bool, code: i32) -> Resu
 
 async fn configure_ui_font_fallback(app: &AppHost, op: &RunnerOperation) -> Result<(), String> {
     let ctx = op.ctx();
-    emit_progress(app, "Configurando fuentes de interfaz...", 93)?;
+    emit_progress(app, "Configurando fuentes de interfaz...", 93);
     for family in ["Segoe UI", "Segoe UI Semibold"] {
         op.run_ok(
             ctx.resolved.builtin_invocation(
@@ -399,7 +379,7 @@ async fn configure_ui_font_fallback(app: &AppHost, op: &RunnerOperation) -> Resu
     Ok(())
 }
 
-pub(super) fn write_runtime_manifest(
+pub(crate) fn write_runtime_manifest(
     ctx: &WineContext,
     requirements: RuntimeRequirements,
 ) -> Result<(), ManifestCommitError> {
@@ -437,7 +417,7 @@ pub(super) fn write_runtime_manifest(
         write_prefix_manifest(
             &ctx.prefix,
             &PrefixManifest {
-                schema_version: crate::utils::PREFIX_SCHEMA_VERSION,
+                schema_version: crate::tools::prefix_store::PREFIX_SCHEMA_VERSION,
                 scope: ctx.location.scope,
                 server_id: ctx.location.server_id.clone(),
                 runner_kind: ctx.resolved.kind_label().to_string(),
@@ -525,7 +505,8 @@ fn install_managed_dxvk(app: &AppHost, prefix: &str) -> Result<(), String> {
     emit_log(
         app,
         format!("DXVK 2.6.2 instalado para {prefix_arch}; Vulkan moderno y old WoW64 preservado."),
-    )
+    );
+    Ok(())
 }
 
 fn install_runtime_file(source: &Path, destination: &Path) -> Result<(), String> {
@@ -618,7 +599,7 @@ async fn install_webview2(app: &AppHost, op: &RunnerOperation) -> Result<(), Str
     emit_log(
         app,
         "WebView2: usando Windows 7 temporal para instalar la rama 109 compatible con Wine 7.16.",
-    )?;
+    );
     set_windows_version(app, op, "win7").await?;
 
     let install_result = run_winetricks(app, op, &["webview2"]).await;
@@ -655,7 +636,7 @@ async fn shutdown_existing_prefix_for_reset(
         emit_log(
             app,
             "El entorno ya estaba detenido; se puede rearmar sin invocar su runner anterior.",
-        )?;
+        );
         return Ok(());
     }
 
@@ -698,7 +679,7 @@ async fn shutdown_existing_prefix_for_reset(
                     "Deteniendo el entorno con su runner original: {}",
                     manifest.runner_path()
                 ),
-            )?;
+            );
             let runner = resolve_runner(manifest.runner_path())?;
             op.run_shutdown_ok(runner.shutdown_invocation(&ctx.prefix)?, "apagado del entorno")
                 .await?;
@@ -722,7 +703,7 @@ async fn shutdown_existing_prefix_for_reset(
             emit_log(
                 app,
                 "El runner original ya no existe y no hay procesos activos; se omitió su apagado.",
-            )?;
+            );
             Ok(())
         }
         ResetShutdownDecision::LegacyActive { count } => Err(format!(
@@ -782,6 +763,7 @@ fn plan_reset_shutdown(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::runners::ResolvedRunner;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -930,16 +912,16 @@ mod tests {
         // then provision and commit cleanly at the same location.
         for attempt in 0..2 {
             assert_eq!(
-                crate::tools::prefix::recover_interrupted_prefix(
+                crate::tools::prefix_store::recover_interrupted_prefix(
                     &ctx.location,
-                    Some(&crate::tools::prefix::desired_identity(&ctx)),
+                    Some(&crate::tools::runtime::desired_identity(&ctx)),
                 )
                 .unwrap()
                 .action,
                 if attempt == 0 {
-                    crate::tools::prefix::RecoveryAction::None
+                    crate::tools::prefix_store::RecoveryAction::None
                 } else {
-                    crate::tools::prefix::RecoveryAction::DiscardPartial
+                    crate::tools::prefix_store::RecoveryAction::DiscardPartial
                 }
             );
             let op = RunnerOperation::begin(None, &sessions, &game, &ctx, &anchor)
@@ -950,11 +932,11 @@ mod tests {
             ensure_managed_reset_allowed(&ctx.location).unwrap();
             let managed = ManagedPrefix::new(
                 &ctx.location,
-                Some(&crate::tools::prefix::desired_identity(&ctx)),
+                Some(&crate::tools::runtime::desired_identity(&ctx)),
             )
             .unwrap();
             managed
-                .begin_provisioning(&crate::tools::prefix::desired_identity(&ctx))
+                .begin_provisioning(&crate::tools::runtime::desired_identity(&ctx))
                 .unwrap();
             let result = initialize_prefix(&op).await;
             let op = op.into_cleanup();
@@ -994,13 +976,13 @@ mod tests {
             )
             .unwrap();
             assert!(matches!(
-                crate::tools::prefix::recover_with_guard_held(
+                crate::tools::prefix_store::recover_with_guard_held(
                     &ctx.location,
-                    Some(&crate::tools::prefix::desired_identity(&ctx)),
+                    Some(&crate::tools::runtime::desired_identity(&ctx)),
                 )
                 .unwrap()
                 .action,
-                crate::tools::prefix::RecoveryAction::CompleteCommit { .. }
+                crate::tools::prefix_store::RecoveryAction::CompleteCommit { .. }
             ));
             assert!(inspect_prefix(&ctx.prefix).configured);
         }

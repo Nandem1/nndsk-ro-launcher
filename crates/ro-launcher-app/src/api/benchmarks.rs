@@ -3,12 +3,14 @@ use std::path::PathBuf;
 use crate::host::AppHost;
 use ro_tools_linux::verify_process_identity;
 
+use crate::application::Application;
 use crate::models::benchmark::{
     BenchmarkComparisonIpc, BenchmarkExportResultIpc, BenchmarkRunSummaryIpc,
     CompareRuntimeBenchmarksIpc, StartRuntimeBenchmarkRunIpc,
 };
-use crate::state::GameState;
 use crate::tools::runner_sessions::prefix_log_token;
+use crate::tools::runners::RunnerKind;
+use crate::tools::runtime::resolve_server_wine_context_with_runner;
 use crate::tools::runtime::{
     attach_benchmark_run, begin_benchmark_capture,
     benchmark::{
@@ -30,7 +32,7 @@ use crate::tools::runtime::{
     FingerprintEnvelopeIpc, ObservationProcessIpc, OperationalRuntimeInput,
 };
 use crate::tools::server_tools;
-use crate::utils::{required_game_dir, resolve_server_wine_context_with_runner, RunnerKind};
+use crate::utils::required_game_dir;
 
 fn validate_session_plan(session_plan: Option<String>, plan_id: &str) -> Result<(), String> {
     let session_plan = session_plan.ok_or_else(|| "session-not-active".to_string())?;
@@ -42,7 +44,7 @@ fn validate_session_plan(session_plan: Option<String>, plan_id: &str) -> Result<
 
 pub async fn start_runtime_benchmark_run(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     input: StartRuntimeBenchmarkRunIpc,
 ) -> Result<BenchmarkRunSummaryIpc, String> {
     if !runtime_benchmark_enabled() {
@@ -191,7 +193,7 @@ pub async fn start_runtime_benchmark_run(
 }
 
 pub async fn begin_runtime_benchmark_capture(
-    state: &GameState,
+    state: &Application,
     run_id: String,
 ) -> Result<BenchmarkRunSummaryIpc, String> {
     if !runtime_benchmark_enabled() {
@@ -214,7 +216,7 @@ pub async fn begin_runtime_benchmark_capture(
 }
 
 pub async fn finish_runtime_benchmark_capture(
-    state: &GameState,
+    state: &Application,
     run_id: String,
 ) -> Result<BenchmarkRunSummaryIpc, String> {
     if !runtime_benchmark_enabled() {

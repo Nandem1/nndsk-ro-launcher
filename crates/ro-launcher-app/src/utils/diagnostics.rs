@@ -26,14 +26,18 @@ pub fn init_diagnostics(app: &AppHost) {
 /// Records a failure that would otherwise be discarded. `scope` names the subsystem.
 pub fn report(scope: &str, message: impl std::fmt::Display) {
     let line = format!("[{scope}] {message}");
-    eprintln!("[ro-launcher] {line}");
+    // `eprintln!` panics when stderr is closed, and this runs inside rollbacks and destructors.
+    let _ = writeln!(std::io::stderr(), "[ro-launcher] {line}");
     let timestamp = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     if let Err(error) = append_bounded(
         &diagnostics_dir(),
         &format!("{timestamp} {line}\n"),
         MAX_LOG_BYTES,
     ) {
-        eprintln!("[ro-launcher] [diagnostics] {LOG_FILE} not writable: {error}");
+        let _ = writeln!(
+            std::io::stderr(),
+            "[ro-launcher] [diagnostics] {LOG_FILE} not writable: {error}"
+        );
     }
     super::emit_log_opt(APP.get(), format!("[diagnóstico] {line}"));
 }

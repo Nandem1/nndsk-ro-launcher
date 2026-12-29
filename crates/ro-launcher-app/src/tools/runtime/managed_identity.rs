@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use crate::tools::artifacts::ArtifactArchitecture;
 use crate::tools::artifacts::{
     catalog_descriptor, decode_hex_digest, expected_digest_hex, ExpectedDigest,
 };
@@ -10,8 +11,7 @@ use crate::tools::runners::{managed_runtime_ready, MANAGED_RUNNER_ID};
 #[cfg(test)]
 use super::model::PayloadVerification;
 use super::model::{
-    ArtifactArchitecture, ArtifactId, ArtifactIdentity, DigestAlgorithm, SourceDigest,
-    ARTIFACT_IDENTITY_SCHEMA_VERSION,
+    ArtifactId, ArtifactIdentity, DigestAlgorithm, SourceDigest, ARTIFACT_IDENTITY_SCHEMA_VERSION,
 };
 
 #[cfg(test)]

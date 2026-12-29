@@ -1,13 +1,14 @@
 use std::path::Path;
 
 use crate::models::server::ServerConfig;
+use crate::tools::prefix_store::{
+    inspect_prefix, isolated_prefix_path_for_runner, isolated_prefix_path_v3, PrefixLocation,
+    PrefixScope, PREFIX_SCHEMA_V3,
+};
 #[cfg(test)]
 use crate::tools::runners::MANAGED_RUNNER_ID;
 use crate::tools::runners::{managed_proton_id_for_path, managed_proton_path_for_id};
-use crate::utils::{
-    inspect_prefix, isolated_prefix_path_for_runner, isolated_prefix_path_v3, PrefixLocation,
-    PrefixScope, ResolvedRunner, RunnerKind, PREFIX_SCHEMA_V3,
-};
+use crate::tools::runners::{ResolvedRunner, RunnerKind};
 
 use super::fingerprint::{
     compute_prefix_fingerprint, prefix_fingerprint_from_plan, prefix_owned_graphics_for_dxvk,
@@ -55,7 +56,7 @@ pub(crate) fn resolve_prefix_binding(
     wine_7_16: bool,
 ) -> Result<PrefixBinding, String> {
     let desired = desired_prefix_fingerprint(resolved, probe, wine_7_16)?;
-    let base_location = crate::utils::resolve_server_prefix_with_runner(
+    let base_location = crate::tools::prefix_store::resolve_server_prefix_with_runner(
         server,
         Some(
             std::fs::canonicalize(resolved.runner_path())
@@ -102,13 +103,13 @@ pub(crate) fn resolve_prefix_binding_for_managed_descriptor_id(
     let desired = compute_prefix_fingerprint(
         &super::fingerprint::managed_proton_prefix_fingerprint_input_for_id(id),
     );
-    let base = crate::utils::resolve_server_prefix_with_runner(
+    let base = crate::tools::prefix_store::resolve_server_prefix_with_runner(
         server,
         Some(runner_path.to_string_lossy().as_ref()),
     )?;
     resolve_prefix_binding_for_location(
         server,
-        &crate::utils::resolved_managed_proton_descriptor_for_path(runner_path),
+        &crate::tools::runners::resolved_managed_proton_descriptor_for_path(runner_path),
         &desired,
         base,
     )
@@ -156,8 +157,9 @@ fn resolve_prefix_binding_for_location(
     // again from scratch. Only a valid commit record clears transaction evidence: a corrupt,
     // nonregular or foreign manifest keeps the transaction blocking. Discovery is read-only and
     // never chooses between two transactions.
-    let mut pending = crate::tools::prefix::pending_v3_transactions(server_id)?;
-    if crate::tools::prefix::transaction_gate(server_id, Path::new(&v2_path)).blocks_resolution()
+    let mut pending = crate::tools::prefix_store::pending_v3_transactions(server_id)?;
+    if crate::tools::prefix_store::transaction_gate(server_id, Path::new(&v2_path))
+        .blocks_resolution()
         && !pending.contains(&v2_path)
     {
         pending.push(v2_path.clone());
@@ -267,10 +269,13 @@ fn v3_path_identity_conflict_at(
 }
 
 fn try_v3_verified(server_id: &str, desired: &PrefixFingerprint) -> Option<String> {
-    let path = crate::utils::isolated_prefix_path_v3(server_id, &desired.digest.hex_digest());
+    let path = crate::tools::prefix_store::isolated_prefix_path_v3(
+        server_id,
+        &desired.digest.hex_digest(),
+    );
     let health = inspect_prefix(&path);
     if health.manifest.as_ref().is_some_and(|manifest| {
-        manifest.schema_version() == crate::utils::PREFIX_SCHEMA_V3
+        manifest.schema_version() == crate::tools::prefix_store::PREFIX_SCHEMA_V3
             && manifest.prefix_fingerprint_digest() == Some(desired.digest.hex_digest().as_str())
             && manifest.server_id() == Some(server_id)
     }) {
@@ -288,7 +293,7 @@ fn try_legacy_v2_match(server_id: &str, resolved: &ResolvedRunner, v2_path: &str
     let Some(manifest) = health.manifest.as_ref() else {
         return false;
     };
-    if manifest.schema_version() != crate::utils::PREFIX_SCHEMA_VERSION {
+    if manifest.schema_version() != crate::tools::prefix_store::PREFIX_SCHEMA_VERSION {
         return false;
     }
     if manifest.server_id() != Some(server_id) {
@@ -298,7 +303,7 @@ fn try_legacy_v2_match(server_id: &str, resolved: &ResolvedRunner, v2_path: &str
         return false;
     }
     manifest.runner_kind() == resolved.kind_label()
-        && crate::utils::manifest_matches_runner(
+        && crate::tools::prefix_store::manifest_matches_runner(
             manifest.as_v2().expect("schema 2"),
             resolved.kind_label(),
             resolved.runner_path().to_string_lossy().as_ref(),
@@ -417,7 +422,7 @@ mod tests {
     fn v3_truncation_collision_rejects_mismatched_manifest_digest() {
         use std::sync::atomic::{AtomicU64, Ordering};
 
-        use crate::utils::{
+        use crate::tools::prefix_store::{
             write_prefix_manifest_v3, PrefixFingerprintEnvelope, PrefixManifestV3, PREFIX_SCHEMA_V3,
         };
 
@@ -464,7 +469,7 @@ mod tests {
 
         let desired =
             crate::tools::runtime::fingerprint::prefix_fingerprint_from_hex(DIGEST_DESIRED);
-        assert!(crate::utils::digests_share_v3_path_suffix(
+        assert!(crate::tools::prefix_store::digests_share_v3_path_suffix(
             DIGEST_ON_DISK,
             DIGEST_DESIRED
         ));
@@ -479,7 +484,9 @@ mod tests {
 
     #[test]
     fn v3_target_rejects_manifest_owned_by_another_server() {
-        use crate::utils::{write_prefix_manifest_v3, PrefixFingerprintEnvelope, PrefixManifestV3};
+        use crate::tools::prefix_store::{
+            write_prefix_manifest_v3, PrefixFingerprintEnvelope, PrefixManifestV3,
+        };
 
         const DIGEST: &str = "a23f2a940a9cb8e5110b0e454ad68a35a22af760c005bcd0ebdf47ab44330270";
         let root = std::env::temp_dir().join(format!(

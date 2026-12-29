@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use crate::tools::server_tools::inspect_gepard;
+use crate::tools::gepard::inspect_gepard;
 
 use super::compatibility::SubjectObservation;
 

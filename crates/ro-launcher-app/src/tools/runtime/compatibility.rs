@@ -2,12 +2,12 @@ use crate::models::dependency::{
     CompatibilityAssessmentIpc, CompatibilityRecommendationIpc, CompatibilityStatus, RuntimeCheck,
     RuntimeCheckSeverity,
 };
-use crate::tools::prefix::MANAGED_DXVK_COMPONENT;
+use crate::tools::gepard::{GepardInspection, GEPARD_HONEY_SHA256, GEPARD_SAKURA_SHA256};
 use crate::tools::runners::{
     managed_proton_id_for_path, LEGACY_MANAGED_RUNNER_ID, LOCAL_MANAGED_RUNNER_ID,
     PREVIOUS_MANAGED_RUNNER_ID,
 };
-use crate::tools::server_tools::{GepardInspection, GEPARD_HONEY_SHA256, GEPARD_SAKURA_SHA256};
+use crate::tools::runtime::MANAGED_DXVK_COMPONENT;
 
 use super::model::{ComponentProvenance, RuntimePlan};
 use super::probe::{probe_wine_716_old_wow64_layout, RunnerProbe};
@@ -497,13 +497,14 @@ mod tests {
     use std::fs;
     use std::path::PathBuf;
 
+    use crate::tools::prefix_store::{PrefixLocation, PrefixScope};
+    use crate::tools::runners::ResolvedRunner;
     use crate::tools::runners::{managed_proton_path, managed_proton_path_for_id};
     use crate::tools::runtime::probe::probe_runner;
     use crate::tools::runtime::resolver::{
         profile_from_legacy, resolve_runtime, DgVoodooState, LegacyProfileInput,
         RuntimeResolutionInput,
     };
-    use crate::utils::{PrefixLocation, PrefixScope, ResolvedRunner};
     use serde::Deserialize;
 
     use super::*;

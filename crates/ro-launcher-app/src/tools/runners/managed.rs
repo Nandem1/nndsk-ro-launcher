@@ -103,50 +103,8 @@ pub fn managed_dxvk_source_digest_bytes() -> Vec<u8> {
     decode_hex_digest(DXVK_SHA256)
 }
 
-/// Provision only the effective runner. A Wine 7.16 override must not depend on
-/// downloading or importing the product's Proton default.
-pub(crate) async fn ensure_selected_runtime(
-    app: &AppHost,
-    server_runner: Option<&str>,
-    default_runner: Option<&str>,
-) -> Result<(), String> {
-    let mut checks = crate::tools::environment::host::host_checks(
-        crate::tools::environment::host::selection_uses_proton(server_runner, default_runner),
-        false,
-    )
-    .await;
-    checks.extend(
-        crate::tools::environment::host::selected_wine716_loader_check(
-            crate::tools::environment::host::selection_uses_managed_wine716(
-                server_runner,
-                default_runner,
-            ),
-        ),
-    );
-    if let Some(error) = crate::tools::environment::host::host_blocker(&checks) {
-        return Err(error);
-    }
-    ensure_runtime_requirement(
-        app,
-        selected_runtime_requirement(server_runner, default_runner),
-    )
-    .await
-}
-
-pub(crate) async fn ensure_selected_runtime_for_preparation(
-    app: &AppHost,
-    server_runner: Option<&str>,
-    default_runner: Option<&str>,
-) -> Result<(), String> {
-    crate::tools::environment::preflight_preparation(server_runner, default_runner).await?;
-    ensure_runtime_requirement(
-        app,
-        selected_runtime_requirement(server_runner, default_runner),
-    )
-    .await
-}
-
-async fn ensure_runtime_requirement(
+/// Downloads whatever the selection needs. Callers check the host first (`environment`).
+pub(crate) async fn ensure_runtime_requirement(
     app: &AppHost,
     requirement: RuntimeRequirement,
 ) -> Result<(), String> {
@@ -159,14 +117,14 @@ async fn ensure_runtime_requirement(
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum RuntimeRequirement {
+pub(crate) enum RuntimeRequirement {
     Managed(&'static str),
     ManagedWine716,
     UmuOnly,
     None,
 }
 
-fn selected_runtime_requirement(
+pub(crate) fn selected_runtime_requirement(
     server_runner: Option<&str>,
     default_runner: Option<&str>,
 ) -> RuntimeRequirement {
@@ -216,7 +174,7 @@ async fn ensure_runtime_for_id(app: &AppHost, id: Option<&str>) -> Result<(), St
                 "Runtime Ragnarok listo: {}",
                 managed_runtime_dir().join(id).display()
             ),
-        )?;
+        );
     }
     Ok(())
 }

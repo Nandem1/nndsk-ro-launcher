@@ -20,7 +20,7 @@ use tokio_rustls::rustls;
 
 use super::OfficialUpdaterBackend;
 use ro_launcher_app::models::update::{UpdateFailureClass, UpdatePhase};
-use ro_launcher_app::updater::UpdateLease;
+use ro_launcher_app::{api, Application};
 
 const CHILD: &str = "RO_LAUNCHER_TEST_UPDATER_CHILD";
 const TEST: &str = "updater::qualification_tests::signed_update_replaces_the_installed_appimage";
@@ -187,12 +187,17 @@ fn host(server: &Server, pubkey: String) -> tauri::App<tauri::test::MockRuntime>
 async fn update(server: &Server, pubkey: String) -> UpdatePhase {
     let app = host(server, pubkey);
     let backend = Arc::new(OfficialUpdaterBackend::new(app.handle().clone()));
-    let lease = UpdateLease::new(INSTALLED);
-    let checked = lease.check(None, backend.clone()).await.phase;
+    let state = Application::new(INSTALLED);
+    let events = || crate::host::host(app.handle().clone());
+    let checked = api::check_for_update(events(), &state, backend.clone())
+        .await
+        .phase;
     if !matches!(checked, UpdatePhase::Available { .. }) {
         return checked;
     }
-    lease.install(None, backend, || Ok(0)).await.phase
+    api::install_checked_update(events(), &state, backend)
+        .await
+        .phase
 }
 
 fn failure(phase: UpdatePhase) -> UpdateFailureClass {

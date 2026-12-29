@@ -1,7 +1,8 @@
 use std::ffi::OsStr;
 use std::ffi::OsString;
 
-use crate::utils::{ProcessEnv, RunnerInvocation, WineContext};
+use crate::tools::runners::{ProcessEnv, RunnerInvocation};
+use crate::tools::runtime::WineContext;
 
 use super::environment::{EnvironmentChange, GraphicsEnvironment, GraphicsEnvironmentError};
 use super::model::{
@@ -192,12 +193,13 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::tools::prefix::MANAGED_DXVK_COMPONENT;
+    use crate::tools::prefix_store::{PrefixLocation, PrefixScope};
+    use crate::tools::runners::RunnerInvocation;
     use crate::tools::runtime::model::{
         ArtifactId, ComponentId, ComponentProvenance, DgVoodooOverlayPlan, DxvkProvider,
         GraphicsPlan, LegacyUnpinned,
     };
-    use crate::utils::{PrefixLocation, PrefixScope, RunnerInvocation};
+    use crate::tools::runtime::MANAGED_DXVK_COMPONENT;
 
     #[derive(Default)]
     struct EnvCapture {

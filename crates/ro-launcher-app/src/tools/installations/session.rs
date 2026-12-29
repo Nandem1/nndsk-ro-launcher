@@ -7,20 +7,19 @@ use crate::models::{
     installation::{validate_exe, InstallationBinding, InstallationDraft, InstallationStatus},
     server::{PrefixMode, ServerConfig},
 };
-use crate::state::{GameProcessHandle, ServerRepository, StorageNotices};
-use crate::tools::{
-    prefix::{setup_runtime_prefix, DxvkProvision, RuntimeRequirements},
-    runner_sessions::{RunnerOperation, RunnerSessionRegistry, SpawnedRunner},
-    runtime::{
-        apply_graphics_environment_to_invocation, operational_session_anchor,
-        resolve_operational_plan, DgVoodooState, InvocationPlan, InvocationTarget,
-        OperationalRuntimeInput,
-    },
+use crate::storage::{ServerRepository, StorageNotices};
+use crate::tools::prefix::{setup_runtime_prefix, RuntimeRequirements};
+use crate::tools::prefix_store::{ensure_managed_path_safe, INSTALLATION_MARKER};
+use crate::tools::runner_sessions::GameProcessHandle;
+use crate::tools::runner_sessions::{RunnerOperation, RunnerSessionRegistry, SpawnedRunner};
+use crate::tools::runtime::{
+    apply_graphics_environment_to_invocation, operational_session_anchor, resolve_operational_plan,
+    DgVoodooState, DxvkProvision, InvocationPlan, InvocationTarget, OperationalRuntimeInput,
 };
-use crate::utils::{
-    ensure_managed_path_safe, replace_json, resolve_installation_wine_context,
-    validate_installation_context, validate_runtime_prefix, OperationGuard, INSTALLATION_MARKER,
+use crate::tools::runtime::{
+    resolve_installation_wine_context, validate_installation_context, validate_runtime_prefix,
 };
+use crate::utils::{replace_json, OperationGuard};
 
 pub fn start(
     manager: InstallationManager,
@@ -97,8 +96,12 @@ async fn run(
     mut cancel: watch::Receiver<bool>,
 ) -> Result<(), String> {
     // Preparation is not dropped midway on cancellation: its transactional cleanup must finish.
-    crate::tools::runners::ensure_selected_runtime_for_preparation(app, Some(&draft.runner), None)
-        .await?;
+    crate::tools::environment::ensure_selected_runtime_for_preparation(
+        app,
+        Some(&draft.runner),
+        None,
+    )
+    .await?;
     if *cancel.borrow() {
         return interrupted(manager, &draft.id);
     }

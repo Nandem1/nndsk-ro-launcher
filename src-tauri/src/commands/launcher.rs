@@ -2,7 +2,7 @@ use ro_launcher_app::api;
 use ro_launcher_app::models::game_client::GameClientSnapshot;
 use ro_launcher_app::models::launch::LaunchValues;
 use ro_launcher_app::models::server::ServerConfig;
-use ro_launcher_app::state::GameState;
+use ro_launcher_app::Application;
 use tauri::{AppHandle, State};
 
 use crate::host::host;
@@ -10,7 +10,7 @@ use crate::host::host;
 #[tauri::command]
 pub async fn launch_game(
     app: AppHandle,
-    state: State<'_, GameState>,
+    state: State<'_, Application>,
     client_id: String,
     server: ServerConfig,
     runner: Option<String>,
@@ -20,16 +20,16 @@ pub async fn launch_game(
 }
 
 #[tauri::command]
-pub async fn stop_game(state: State<'_, GameState>, client_id: String) -> Result<(), String> {
+pub async fn stop_game(state: State<'_, Application>, client_id: String) -> Result<(), String> {
     api::stop_game(&state, client_id).await
 }
 
 #[tauri::command]
-pub async fn stop_all_games(state: State<'_, GameState>) -> Result<(), String> {
+pub async fn stop_all_games(state: State<'_, Application>) -> Result<(), String> {
     api::stop_all_games(&state).await
 }
 
 #[tauri::command]
-pub fn list_game_clients(state: State<'_, GameState>) -> Result<Vec<GameClientSnapshot>, String> {
+pub fn list_game_clients(state: State<'_, Application>) -> Result<Vec<GameClientSnapshot>, String> {
     api::list_game_clients(&state)
 }

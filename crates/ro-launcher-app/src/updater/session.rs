@@ -6,6 +6,8 @@ use std::sync::Arc;
 use crate::models::update::{
     UpdateFailureClass, UpdatePhase, UpdateSnapshot, UpdateUnavailableReason,
 };
+use crate::tools::installations::{InstallationAdmission, InstallationManager};
+use crate::tools::runner_sessions::{GameLaunchAdmission, GameProcessHandle};
 #[cfg(test)]
 use crate::updater::backend::BackendError;
 use crate::updater::backend::{CheckOutcome, UpdateBackend};
@@ -24,8 +26,8 @@ pub struct UpdateLease {
 
 /// Keep it alive until the process exits; dropping it reopens both admissions.
 pub struct RelaunchAdmission {
-    _game: crate::state::GameLaunchAdmission,
-    _installations: crate::tools::installations::InstallationAdmission,
+    _game: GameLaunchAdmission,
+    _installations: InstallationAdmission,
 }
 
 impl UpdateLease {
@@ -50,7 +52,7 @@ impl UpdateLease {
     async fn publish(&self, app: Option<&AppHost>, snapshot: UpdateSnapshot) -> UpdateSnapshot {
         if let Some(app) = app {
             // Best effort: host state remains authoritative if no webview is listening.
-            let _ = app.emit(AppEvent::Update(snapshot.clone()));
+            app.emit(AppEvent::Update(snapshot.clone()));
         }
         snapshot
     }
@@ -159,14 +161,6 @@ impl UpdateLease {
                 .await
         })
         .await
-    }
-
-    pub async fn check_packaged(
-        &self,
-        app: &AppHost,
-        backend: Arc<dyn UpdateBackend>,
-    ) -> UpdateSnapshot {
-        self.check(Some(app.clone()), backend).await
     }
 
     pub async fn install(
@@ -291,7 +285,7 @@ impl UpdateLease {
                     }
                     if let Some(app_handle) = app {
                         // Best effort: progress events do not own updater state.
-                        let _ = app_handle.emit(AppEvent::Update(UpdateSnapshot {
+                        app_handle.emit(AppEvent::Update(UpdateSnapshot {
                             current_version: current_version.clone(),
                             phase,
                         }));
@@ -370,7 +364,8 @@ impl UpdateLease {
 
     pub async fn reserve_relaunch(
         &self,
-        state: &crate::state::GameState,
+        game: &GameProcessHandle,
+        installations: &InstallationManager,
     ) -> Result<RelaunchAdmission, String> {
         if !matches!(
             self.inner.lock().await.phase,
@@ -380,22 +375,13 @@ impl UpdateLease {
         }
         // No await between closures: each owner checks idle and excludes admission
         // under its own mutex. If installations refuse, Drop reopens game admission.
-        let game = state.game.close_admission_if_idle()?;
-        let installations = state.installations.close_admission_if_idle()?;
+        let game = game.close_admission_if_idle()?;
+        let installations = installations.close_admission_if_idle()?;
         Ok(RelaunchAdmission {
             _game: game,
             _installations: installations,
         })
     }
-}
-
-/// Production packaging gate used by IPC: unpackaged never hits the backend.
-pub async fn check_for_packaged_update(
-    lease: &UpdateLease,
-    app: &AppHost,
-    backend: Arc<dyn UpdateBackend>,
-) -> UpdateSnapshot {
-    lease.check_packaged(app, backend).await
 }
 
 #[cfg(test)]

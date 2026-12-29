@@ -8,7 +8,8 @@ mod session;
 
 pub use activate::activate_appimage;
 pub use backend::{BackendError, CheckOutcome, UpdateBackend, UpdateCandidate};
-pub use session::{check_for_packaged_update, RelaunchAdmission, UpdateLease};
+pub use session::RelaunchAdmission;
+pub(crate) use session::UpdateLease;
 
 #[cfg(test)]
 mod lifecycle_tests;

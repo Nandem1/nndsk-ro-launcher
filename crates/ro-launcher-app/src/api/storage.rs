@@ -1,6 +1,6 @@
+use crate::application::Application;
 use crate::models::storage::StorageNotice;
-use crate::state::StorageNotices;
 
-pub fn take_storage_notices(notices: &StorageNotices) -> Result<Vec<StorageNotice>, String> {
-    notices.take()
+pub fn take_storage_notices(state: &Application) -> Result<Vec<StorageNotice>, String> {
+    state.notices.take()
 }

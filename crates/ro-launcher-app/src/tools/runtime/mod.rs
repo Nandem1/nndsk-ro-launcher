@@ -4,6 +4,7 @@ mod apply;
 pub(crate) mod benchmark;
 pub(crate) mod benchmark_store;
 mod compatibility;
+mod context;
 mod encode;
 mod environment;
 mod fingerprint;
@@ -32,16 +33,18 @@ pub(crate) use compatibility::{
     assess_compatibility, compatibility_ipc, gepard_runtime_check, gepard_subject_warnings,
     AssessedRuntime,
 };
+pub(crate) use context::*;
 pub(crate) use encode::server_path_token16;
 pub(crate) use environment::GraphicsEnvironmentError;
 pub(crate) use host_gpu::probe_host_gpu;
+#[cfg(test)]
 pub(crate) use identity::{
-    resolve_installation_prefix_binding, resolve_prefix_binding,
-    resolve_prefix_binding_for_managed_descriptor_id, PrefixBinding, PrefixIdentityStatus,
+    resolve_installation_prefix_binding, resolve_prefix_binding, PrefixBinding,
 };
+pub(crate) use identity::{resolve_prefix_binding_for_managed_descriptor_id, PrefixIdentityStatus};
 pub(crate) use inspection::inspect_subject;
 pub(crate) use model::InvocationTarget;
-pub(crate) use model::{ArtifactArchitecture, RuntimePlan, RuntimeProfile};
+pub(crate) use model::{DxvkProvision, RuntimePlan, RuntimeProfile, MANAGED_DXVK_COMPONENT};
 pub(crate) use observation::{
     classify_run_outcome, runtime_observe_enabled, OutcomeInput, PlanAvailability, RunOutcome,
     StartupFailureClass,
@@ -53,7 +56,8 @@ pub(crate) use observation_store::{
     enqueue_persist_unreached, export_observations, list_observations, new_observation_id,
     ObservationFinishedPayload, ObservationStartedPayload,
 };
-pub(crate) use probe::{probe_runner, RunnerProbe};
+#[cfg(test)]
+pub(crate) use probe::probe_runner;
 pub(crate) use resolver::DgVoodooState;
 pub(crate) use session_anchor::{
     runtime_anchor_for_operation, session_anchor_unavailable, SessionAnchorV2,
@@ -63,7 +67,7 @@ pub(crate) use session_anchor::{
 pub(crate) use session_anchor::session_anchor_from_context;
 
 pub(crate) fn operational_session_anchor(
-    ctx: &crate::utils::WineContext,
+    ctx: &crate::tools::runtime::WineContext,
     plan: Option<&model::RuntimePlan>,
 ) -> SessionAnchorV2 {
     // The plan already carries webview2_required, which the runtime fingerprint includes.

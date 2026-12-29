@@ -12,7 +12,8 @@ use std::time::Duration;
 use ro_tools_linux::{find_prefix_processes, verify_process_identity};
 
 use super::*;
-use crate::tools::prefix::fault;
+use crate::tools::prefix_store::fault;
+use crate::tools::runners::ResolvedRunner;
 use crate::tools::runtime::{resolve_prefix_binding, PrefixIdentityStatus};
 use crate::utils::pe::{pe_architecture, PeArchitecture};
 
@@ -257,7 +258,7 @@ async fn transact(sessions: &Sessions, ctx: &WineContext, kind: TransactionKind)
     let op = sessions.begin(ctx).await.unwrap();
     let supervisor = op.lease().supervisor_identity();
     let _guard = OperationGuard::acquire("prefix", Path::new(&ctx.prefix)).unwrap();
-    let desired = crate::tools::prefix::desired_identity(ctx);
+    let desired = crate::tools::runtime::desired_identity(ctx);
     let mut work = RealWork {
         ctx,
         op: Some(op),
@@ -410,7 +411,7 @@ async fn real_runner_child() {
     assert_eq!(pending.prefix, location);
     assert_eq!(
         sessions.begin(&pending).await.err().as_deref(),
-        Some(crate::tools::prefix::RECOVERED_RETRY_MSG)
+        Some(crate::tools::prefix_store::RECOVERED_RETRY_MSG)
     );
     assert_eq!(
         std::fs::read_to_string(&sentinel).unwrap(),

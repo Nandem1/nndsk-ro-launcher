@@ -1,8 +1,9 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use crate::tools::prefix::DxvkProvision;
-use crate::utils::{PrefixLocation, ResolvedRunner, RunnerKind};
+use crate::tools::artifacts::ArtifactArchitecture;
+use crate::tools::prefix_store::PrefixLocation;
+use crate::tools::runners::{ResolvedRunner, RunnerKind};
 
 pub(crate) const PREFIX_MATERIAL_RECIPE_REVISION: u64 = 1;
 pub(crate) const RUNTIME_PLAN_RECIPE_REVISION: u64 = 1;
@@ -134,12 +135,6 @@ pub(crate) struct ArtifactIdentity {
     pub(crate) platform: String,
     pub(crate) architectures: BTreeSet<ArtifactArchitecture>,
     pub(crate) install_recipe_revision: u64,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum ArtifactArchitecture {
-    X86,
-    X86_64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -478,6 +473,35 @@ impl RuntimePlan {
 
     pub(crate) fn webview2_required(&self) -> bool {
         self.webview2_required
+    }
+}
+
+/// Component name recorded in prefix manifests. The managed artifact shares its identifier.
+pub const MANAGED_DXVK_COMPONENT: &str = crate::tools::artifacts::MANAGED_DXVK_ID;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DxvkProvision {
+    Runner,
+    Winetricks,
+    Managed,
+}
+
+impl DxvkProvision {
+    pub fn for_runner(runner: &ResolvedRunner) -> Self {
+        if runner.is_proton() {
+            Self::Runner
+        } else if runner.is_wine_7_16() {
+            Self::Managed
+        } else {
+            Self::Winetricks
+        }
+    }
+
+    pub fn manifest_component(self) -> &'static str {
+        match self {
+            Self::Managed => MANAGED_DXVK_COMPONENT,
+            Self::Runner | Self::Winetricks => "dxvk",
+        }
     }
 }
 

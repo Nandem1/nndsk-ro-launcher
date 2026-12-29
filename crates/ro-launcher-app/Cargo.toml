@@ -28,4 +28,8 @@ uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
 
 [dev-dependencies]
+# tests/architecture.rs parses the crate to keep its layers apart.
+proc-macro2 = "1"
+syn = { version = "2", features = ["full", "visit"] }
+toml = "0.8"
 tokio = { version = "1", features = ["test-util"] }

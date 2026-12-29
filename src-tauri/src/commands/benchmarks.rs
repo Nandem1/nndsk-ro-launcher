@@ -3,7 +3,7 @@ use ro_launcher_app::models::benchmark::{
     BenchmarkComparisonIpc, BenchmarkExportResultIpc, BenchmarkRunSummaryIpc,
     CompareRuntimeBenchmarksIpc, StartRuntimeBenchmarkRunIpc,
 };
-use ro_launcher_app::state::GameState;
+use ro_launcher_app::Application;
 use tauri::{AppHandle, State};
 
 use crate::host::host;
@@ -11,7 +11,7 @@ use crate::host::host;
 #[tauri::command]
 pub async fn start_runtime_benchmark_run(
     app: AppHandle,
-    state: State<'_, GameState>,
+    state: State<'_, Application>,
     input: StartRuntimeBenchmarkRunIpc,
 ) -> Result<BenchmarkRunSummaryIpc, String> {
     api::start_runtime_benchmark_run(host(app), &state, input).await
@@ -19,7 +19,7 @@ pub async fn start_runtime_benchmark_run(
 
 #[tauri::command]
 pub async fn begin_runtime_benchmark_capture(
-    state: State<'_, GameState>,
+    state: State<'_, Application>,
     run_id: String,
 ) -> Result<BenchmarkRunSummaryIpc, String> {
     api::begin_runtime_benchmark_capture(&state, run_id).await
@@ -27,7 +27,7 @@ pub async fn begin_runtime_benchmark_capture(
 
 #[tauri::command]
 pub async fn finish_runtime_benchmark_capture(
-    state: State<'_, GameState>,
+    state: State<'_, Application>,
     run_id: String,
 ) -> Result<BenchmarkRunSummaryIpc, String> {
     api::finish_runtime_benchmark_capture(&state, run_id).await

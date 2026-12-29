@@ -1,4 +1,4 @@
-use crate::utils::RunnerKind;
+use crate::tools::runners::RunnerKind;
 
 use super::encode::{fingerprint_digest, CanonicalValue, RUNTIME_FINGERPRINT_DOMAIN};
 use super::fingerprint::{
@@ -468,6 +468,8 @@ fn encode_component_provenance(provenance: &ComponentProvenance) -> CanonicalVal
 mod tests {
     use super::*;
     use crate::tools::artifacts::PROTON_SHA512;
+    use crate::tools::prefix_store::{PrefixLocation, PrefixScope};
+    use crate::tools::runners::ResolvedRunner;
     use crate::tools::runners::LEGACY_MANAGED_RUNNER_ID as MANAGED_RUNNER_ID;
     use crate::tools::runtime::encode::fingerprint_digest;
     use crate::tools::runtime::fingerprint::managed_proton_prefix_fingerprint_input_for_id;
@@ -479,7 +481,6 @@ mod tests {
         profile_from_legacy, resolve_runtime, DgVoodooState, LegacyProfileInput,
         RuntimeResolutionInput,
     };
-    use crate::utils::{PrefixLocation, PrefixScope, ResolvedRunner};
     use sha2::Digest;
     use std::collections::BTreeSet;
     use std::path::PathBuf;
@@ -583,7 +584,7 @@ mod tests {
     }
 
     fn managed_proton_plan(dgvoodoo: bool) -> RuntimePlan {
-        let managed_proton = crate::utils::resolved_managed_proton_descriptor_for_path(
+        let managed_proton = crate::tools::runners::resolved_managed_proton_descriptor_for_path(
             crate::tools::runners::managed_proton_path_for_id(MANAGED_RUNNER_ID).unwrap(),
         );
         let profile = profile_from_legacy(LegacyProfileInput {

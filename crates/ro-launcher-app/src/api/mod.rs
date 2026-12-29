@@ -19,6 +19,7 @@ mod servers;
 mod settings;
 mod spammer;
 mod storage;
+mod updates;
 
 pub use crate::tools::autopot::{
     DetectedNameAddress, LevelScanProgress, MapScanProgress, MemoryScanProgress,
@@ -37,3 +38,4 @@ pub use servers::*;
 pub use settings::*;
 pub use spammer::*;
 pub use storage::*;
+pub use updates::*;

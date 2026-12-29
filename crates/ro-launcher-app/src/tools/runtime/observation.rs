@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::tools::runner_sessions::ProcessExit;
 use crate::utils::app_data_dir;
 use crate::utils::process::redact_sensitive_values;
+use crate::utils::process::ProcessExit;
 
 use super::host_gpu::HostGpuObservationIpc;
 

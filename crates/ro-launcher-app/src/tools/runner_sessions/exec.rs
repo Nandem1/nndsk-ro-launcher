@@ -4,14 +4,16 @@ use ro_tools_linux::{
     verify_process_identity, ProcessIdentity,
 };
 
-use crate::state::GameProcessHandle;
-use crate::utils::{RunnerInvocation, WineContext};
+use crate::tools::runner_sessions::GameProcessHandle;
+use crate::tools::runners::RunnerInvocation;
+use crate::tools::runtime::WineContext;
+use crate::utils::process::ProcessExit;
 
 use super::diagnostics::{FailureOutput, RunnerOutputHub};
 use crate::tools::runtime::SessionAnchorV2;
 use std::sync::{Arc, Mutex};
 
-use super::{OperationLease, ProcessExit, RunnerSessionRegistry, SupervisedProcess};
+use super::{OperationLease, RunnerSessionRegistry, SupervisedProcess};
 
 /// Called while an exclusive prefix guard is held: no other launcher program can enter.
 /// Wine services may persist, but a tool or its handoff child keeps ownership until it exits.

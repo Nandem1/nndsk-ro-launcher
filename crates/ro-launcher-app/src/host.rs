@@ -45,7 +45,9 @@ pub enum AppEvent {
 }
 
 pub trait HostAdapter: Send + Sync + 'static {
-    fn emit(&self, event: AppEvent) -> Result<(), String>;
+    /// Best effort and non-blocking: queue the event or drop it. A UI that is slow or gone must
+    /// never change the outcome of an operation, which is why this returns nothing.
+    fn emit(&self, event: AppEvent);
     /// Directories that may hold bundled resources, in order of preference.
     fn resource_dirs(&self) -> Vec<PathBuf>;
     /// The AppImage this process runs from, when it is one the updater may replace.
@@ -67,8 +69,8 @@ impl AppHost {
         }
     }
 
-    pub(crate) fn emit(&self, event: AppEvent) -> Result<(), String> {
-        self.adapter.emit(event)
+    pub(crate) fn emit(&self, event: AppEvent) {
+        self.adapter.emit(event);
     }
 
     pub(crate) fn resource_dirs(&self) -> Vec<PathBuf> {

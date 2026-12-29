@@ -13,7 +13,7 @@ use tokio::process::{ChildStdin, ChildStdout};
 use tokio::sync::{oneshot, Mutex, Notify};
 
 use super::SessionError;
-use crate::utils::RunnerInvocation;
+use crate::tools::runners::RunnerInvocation;
 use ro_tools_linux::ProcessIdentity;
 
 pub fn invocation_to_spec(

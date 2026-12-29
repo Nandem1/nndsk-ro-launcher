@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use super::wine::sanitized_external_path;
+use super::sanitized_external_path;
 
 pub const SYSTEM_WINE_CANDIDATES: &[(&str, &str)] = &[
     ("/usr/bin/wine-cachyos", "Wine CachyOS"),

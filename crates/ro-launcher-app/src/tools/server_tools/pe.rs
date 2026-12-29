@@ -56,7 +56,7 @@ pub fn inspect_client(
         || (launches_through_patcher && patcher_requires_webview2);
     let pe_analysis_conclusive =
         parsed_root.is_some() && (!launches_through_patcher || patcher_info.is_some());
-    let gepard = super::gepard::inspect_gepard(game_dir);
+    let gepard = crate::tools::gepard::inspect_gepard(game_dir);
     let gepard_present = gepard.is_some();
     let gameguard_present = find_file_case_insensitive(game_dir, "gameguard.des").is_some();
 

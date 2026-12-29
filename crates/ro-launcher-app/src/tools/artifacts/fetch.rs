@@ -73,7 +73,7 @@ pub(crate) async fn download_verified(
                     descriptor.expected_size / 1_048_576
                 ),
                 progress,
-            )?;
+            );
             last_progress = progress;
         }
     }

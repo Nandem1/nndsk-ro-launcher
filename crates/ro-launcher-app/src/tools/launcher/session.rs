@@ -11,18 +11,20 @@ use tokio::time::{sleep, Instant};
 use crate::models::game_client::GameClientSnapshot;
 use crate::models::launch::{LaunchStrategy, LaunchValues};
 use crate::models::server::ServerConfig;
-use crate::state::{GameProcessHandle, GameState, LaunchReservation};
 use crate::tools::autobuff::AutobuffHandle;
 use crate::tools::autopot::{load_profiles, resolve_profile, AutopotHandle};
+use crate::tools::environment::ensure_selected_runtime;
 use crate::tools::input::InputGateway;
 use crate::tools::memory_sessions::{MemoryAncestor, MemorySessionRegistry};
-use crate::tools::prefix::MANAGED_DXVK_COMPONENT;
+use crate::tools::prefix::audio;
+use crate::tools::prefix::gecko::install_gecko_for_runner;
 use crate::tools::presence::{overrides_from_autopot, PresenceHandle};
 use crate::tools::runner_sessions::{
     path_log_token, prefix_log_token, ClientRuntimeGuard, RunnerOperation, RunnerSessionRegistry,
     SpawnedRunner,
 };
-use crate::tools::runners::ensure_selected_runtime;
+use crate::tools::runner_sessions::{GameProcessHandle, LaunchReservation};
+use crate::tools::runtime::MANAGED_DXVK_COMPONENT;
 use crate::tools::runtime::{
     apply_graphics_environment_to_invocation, classify_run_outcome, enqueue_persist_finished,
     enqueue_persist_started, enqueue_persist_unreached, new_observation_id,
@@ -31,14 +33,10 @@ use crate::tools::runtime::{
     ObservationStartedPayload, OperationalRuntimeInput, OutcomeInput, PlanAvailability, RunOutcome,
     RuntimePlan, RuntimeProfile, StartupFailureClass,
 };
+use crate::tools::runtime::{resolve_server_wine_context_with_runner, validate_runtime_prefix};
 use crate::tools::server_tools;
 use crate::tools::spammer::SpammerHandle;
-use crate::utils::audio;
-use crate::utils::gecko::install_gecko_for_runner;
-use crate::utils::{
-    emit_tool_log_opt, required_game_dir, resolve_server_wine_context_with_runner,
-    validate_runtime_prefix, work_dir_from_exe, OperationGuard,
-};
+use crate::utils::{emit_tool_log_opt, required_game_dir, work_dir_from_exe, OperationGuard};
 
 fn graphics_environment_error_message(
     error: crate::tools::runtime::GraphicsEnvironmentError,
@@ -82,14 +80,13 @@ pub struct LaunchTools<'a> {
 
 struct PendingGameProcess {
     identity: Option<ProcessIdentity>,
-    app: Option<AppHost>,
 }
 
 impl Drop for PendingGameProcess {
     fn drop(&mut self) {
         if let Some(identity) = self.identity.take() {
             for error in terminate_processes(vec![identity]) {
-                emit_tool_log_opt(self.app.as_ref(), format!("[Launch cleanup] {error}"));
+                crate::utils::report("launcher/cleanup", error);
             }
         }
     }
@@ -324,7 +321,6 @@ pub async fn launch_game(
     // leave the Windows client alive just because its UMU controller has already exited.
     let mut pending_game = PendingGameProcess {
         identity: Some(identity),
-        app: Some(app.clone()),
     };
     let memory_ancestor = MemoryAncestor::Supervisor(supervisor_identity);
     let memory_lease = match memory.register(identity, memory_ancestor) {
@@ -466,7 +462,7 @@ fn enqueue_unreached_observation(
     client_id: &str,
     is_patcher: bool,
     anchor: &crate::tools::runtime::SessionAnchorV2,
-    ctx: &crate::utils::WineContext,
+    ctx: &crate::tools::runtime::WineContext,
     dgvoodoo_configured: bool,
     game_dir: &str,
     controller_identity: Option<ProcessIdentity>,
@@ -542,7 +538,7 @@ fn spawn_exit_task(
     prefix_operation: OperationGuard,
     dgvoodoo_operation: OperationGuard,
     mut controller: SpawnedRunner,
-    ctx: crate::utils::WineContext,
+    ctx: crate::tools::runtime::WineContext,
     game_exe: String,
     baseline: HashSet<ProcessIdentity>,
     identity: ProcessIdentity,
@@ -622,7 +618,7 @@ fn spawn_exit_task(
             autopot.handoff(replacement);
             autobuff.handoff(replacement);
             if let Some(client_snapshot) = game.snapshot_for(reservation) {
-                let _ = app_for_exit.emit(AppEvent::GameClient(client_snapshot));
+                app_for_exit.emit(AppEvent::GameClient(client_snapshot));
             }
             let client_ppid = read_ppid(replacement.pid).unwrap_or(0);
             emit_tool_log_opt(
@@ -670,20 +666,23 @@ fn spawn_exit_task(
             presence.unregister(&finished.client_id);
             if finished.remaining_clients == 0 {
                 let stops = tokio::join!(autopot.stop(), autobuff.stop(), spammer.stop());
-                for error in [stops.0.err(), stops.1.err(), stops.2.err()]
+                let errors: Vec<_> = [stops.0.err(), stops.1.err(), stops.2.err()]
                     .into_iter()
                     .flatten()
-                {
-                    emit_tool_log_opt(Some(&app_for_exit), format!("[Launch] Cleanup: {error}"));
+                    .collect();
+                if errors.is_empty() {
+                    emit_tool_log_opt(
+                        Some(&app_for_exit),
+                        "[Launch] Último cliente terminado; herramientas de combate detenidas",
+                    );
                 }
-                emit_tool_log_opt(
-                    Some(&app_for_exit),
-                    "[Launch] Último cliente terminado; herramientas de combate detenidas",
-                );
+                for error in errors {
+                    crate::utils::report("launcher/tools", error);
+                }
             }
             drop(_prefix_operation);
             drop(_dgvoodoo_operation);
-            let _ = app_for_exit.emit(AppEvent::GameExit(ExitEvent {
+            app_for_exit.emit(AppEvent::GameExit(ExitEvent {
                 client_id: finished.client_id,
                 server_id: finished.server_id,
                 server_name: finished.server_name,
@@ -784,10 +783,22 @@ async fn wait_for_process_handoff(
     }
 }
 
-pub async fn stop_game(state: &GameState, client_id: &str) -> Result<(), String> {
-    let request = state.game.request_stop(client_id)?;
+/// The tools that act on a running client and stop with the last one.
+#[derive(Clone, Copy)]
+pub struct CombatTools<'a> {
+    pub autopot: &'a AutopotHandle,
+    pub autobuff: &'a AutobuffHandle,
+    pub spammer: &'a SpammerHandle,
+}
+
+pub async fn stop_game(
+    game: &GameProcessHandle,
+    tools: CombatTools<'_>,
+    client_id: &str,
+) -> Result<(), String> {
+    let request = game.request_stop(client_id)?;
     let tool_errors = if request.was_only_client {
-        stop_combat_tools(state).await
+        stop_combat_tools(tools).await
     } else {
         Vec::new()
     };
@@ -795,22 +806,25 @@ pub async fn stop_game(state: &GameState, client_id: &str) -> Result<(), String>
     combine_stop_errors(process_errors, tool_errors)
 }
 
-pub async fn stop_all_games(state: &GameState) -> Result<(), String> {
-    let tool_errors = stop_combat_tools(state).await;
-    let identities = state.game.request_stop_all()?;
+pub async fn stop_all_games(
+    game: &GameProcessHandle,
+    tools: CombatTools<'_>,
+) -> Result<(), String> {
+    let tool_errors = stop_combat_tools(tools).await;
+    let identities = game.request_stop_all()?;
     let process_errors = terminate_processes(identities);
     combine_stop_errors(process_errors, tool_errors)
 }
 
-pub async fn stop_tools_for_additional_client(state: &GameState) -> Result<(), String> {
-    combine_stop_errors(Vec::new(), stop_combat_tools(state).await)
+pub async fn stop_tools_for_additional_client(tools: CombatTools<'_>) -> Result<(), String> {
+    combine_stop_errors(Vec::new(), stop_combat_tools(tools).await)
 }
 
-async fn stop_combat_tools(state: &GameState) -> Vec<String> {
+async fn stop_combat_tools(tools: CombatTools<'_>) -> Vec<String> {
     let stops = tokio::join!(
-        state.autopot.stop(),
-        state.autobuff.stop(),
-        state.spammer.stop()
+        tools.autopot.stop(),
+        tools.autobuff.stop(),
+        tools.spammer.stop()
     );
     [stops.0.err(), stops.1.err(), stops.2.err()]
         .into_iter()
@@ -900,7 +914,6 @@ mod tests {
         let task = tokio::spawn(async move {
             let _pending = PendingGameProcess {
                 identity: Some(identity),
-                app: None,
             };
             let _ = ready_tx.send(());
             std::future::pending::<()>().await;

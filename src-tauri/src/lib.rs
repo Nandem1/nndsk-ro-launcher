@@ -40,10 +40,7 @@ use commands::{
     },
 };
 use host::host;
-use ro_launcher_app::state::{
-    shutdown_launcher_services, GameState, ServerRepository, SettingsRepository, StorageNotices,
-};
-use ro_launcher_app::updater::UpdateLease;
+use ro_launcher_app::Application;
 use updater::OfficialUpdaterBackend;
 
 /// Headless entrypoint for local checksum-pinned runtime deployment.
@@ -79,11 +76,7 @@ fn run_desktop() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(GameState::default())
-        .manage(ServerRepository::default())
-        .manage(SettingsRepository)
-        .manage(StorageNotices::default())
-        .manage(UpdateLease::new(version))
+        .manage(Application::new(version))
         .setup(|app| {
             ro_launcher_app::init_diagnostics(&host(app.handle().clone()));
             app.manage(OfficialUpdaterBackend::new(app.handle().clone()));
@@ -164,9 +157,9 @@ fn run_desktop() {
         .expect("error al iniciar la aplicación")
         .run(|app, event| {
             if let RunEvent::Exit = event {
-                if let Some(state) = app.try_state::<GameState>() {
+                if let Some(state) = app.try_state::<Application>() {
                     tauri::async_runtime::block_on(async {
-                        shutdown_launcher_services(&state).await;
+                        state.shutdown().await;
                     });
                 }
                 #[cfg(feature = "updater-e2e")]

@@ -5,11 +5,14 @@
 //! compiler keeps reporting code that no operation reaches.
 
 pub mod api;
+mod application;
 pub mod host;
 pub mod models;
-pub mod state;
+mod platform;
+mod storage;
 mod tools;
 pub mod updater;
 mod utils;
 
+pub use application::Application;
 pub use utils::{app_data_dir, init_diagnostics, with_desktop_instance};

@@ -100,13 +100,14 @@ use std::path::{Path, PathBuf};
 use ro_tools_linux::find_prefix_processes;
 use serde::{Deserialize, Serialize};
 
-use crate::utils::{
-    backup_path, ensure_managed_path_safe, inspect_prefix, is_v3_managed_prefix_path,
-    isolated_prefix_root, manifest_matches_stored_location, parse_stored_prefix_manifest,
-    rename_noreplace, sync_dir, sync_filesystem, v3_path_digest_prefix24, ManifestCommitError,
-    PrefixLocation, PrefixScope, StoredPrefixManifest, COMMIT_PENDING_MARKER, INSTALLATION_MARKER,
-    LEGACY_PREFIX_MARKER, PREFIX_MARKER, PROVISIONING_MARKER, PROVISIONING_MARKER_TMP,
+use crate::tools::prefix_store::{
+    ensure_managed_path_safe, inspect_prefix, is_v3_managed_prefix_path, isolated_prefix_root,
+    manifest_matches_stored_location, parse_stored_prefix_manifest, v3_path_digest_prefix24,
+    ManifestCommitError, PrefixLocation, PrefixScope, StoredPrefixManifest, COMMIT_PENDING_MARKER,
+    INSTALLATION_MARKER, LEGACY_PREFIX_MARKER, PREFIX_MARKER, PROVISIONING_MARKER,
+    PROVISIONING_MARKER_TMP,
 };
+use crate::utils::{backup_path, rename_noreplace, sync_dir, sync_filesystem};
 
 const MARKER_SCHEMA: u32 = 2;
 const MAX_MARKER_BYTES: u64 = 16 * 1024;
@@ -126,7 +127,7 @@ pub const RECOVERED_RETRY_MSG: &str =
 macro_rules! checkpoint {
     ($name:expr) => {
         #[cfg(test)]
-        $crate::tools::prefix::recovery::fault::reached($name);
+        $crate::tools::prefix_store::recovery::fault::reached($name);
     };
 }
 

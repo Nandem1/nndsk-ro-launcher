@@ -5,11 +5,11 @@ use std::time::Duration;
 use ro_tools_linux::{find_prefix_processes, is_prefix_leftover_process, ProcessIdentity};
 use tokio::time::{sleep, timeout};
 
-use crate::state::GameProcessHandle;
-use crate::utils::{
-    inspect_prefix, resolve_runner, OperationGuard, WineContext, PREFIX_SCHEMA_V3,
-    PREFIX_SCHEMA_VERSION,
-};
+use crate::tools::prefix_store::{inspect_prefix, PREFIX_SCHEMA_V3, PREFIX_SCHEMA_VERSION};
+use crate::tools::runner_sessions::GameProcessHandle;
+use crate::tools::runners::resolve_runner;
+use crate::tools::runtime::WineContext;
+use crate::utils::OperationGuard;
 
 use super::SessionError;
 
@@ -136,13 +136,13 @@ pub(crate) async fn bootstrap_prefix_for_supervisor(
     // F-05: no supervised program may run on an unrecovered transaction. Leftovers are gone and
     // the exclusive guard is still held, so reconciliation sees a quiet prefix. If the root was
     // replaced, the caller validated a state that no longer exists: make it start over.
-    let desired = crate::tools::prefix::desired_identity(ctx);
+    let desired = crate::tools::runtime::desired_identity(ctx);
     let outcome =
-        crate::tools::prefix::recover_residue_with_guard_held(&ctx.location, Some(&desired))
+        crate::tools::prefix_store::recover_residue_with_guard_held(&ctx.location, Some(&desired))
             .map_err(SessionError::validation)?;
     if outcome.root_replaced() {
         return Err(SessionError::validation(
-            crate::tools::prefix::RECOVERED_RETRY_MSG,
+            crate::tools::prefix_store::RECOVERED_RETRY_MSG,
         ));
     }
     Ok(())
@@ -203,13 +203,13 @@ async fn shutdown_foreign_leftover_once(ctx: &WineContext) -> Result<(), Session
 }
 
 async fn spawn_shutdown_command(
-    invocation: crate::utils::RunnerInvocation,
+    invocation: crate::tools::runners::RunnerInvocation,
 ) -> Result<(), SessionError> {
     spawn_shutdown_command_with_timeout(invocation, LEFTOVER_SHUTDOWN_WAIT).await
 }
 
 async fn spawn_shutdown_command_with_timeout(
-    invocation: crate::utils::RunnerInvocation,
+    invocation: crate::tools::runners::RunnerInvocation,
     wait: Duration,
 ) -> Result<(), SessionError> {
     let mut cmd = invocation.into_command();
@@ -273,11 +273,11 @@ fn prefix_processes_ok(prefix: &str, game: &GameProcessHandle) -> Result<bool, S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::GameProcessHandle;
+    use crate::tools::runner_sessions::GameProcessHandle;
     use ro_tools_linux::ProcessIdentity;
 
-    fn shutdown_fixture(script: &str) -> crate::utils::RunnerInvocation {
-        crate::utils::RunnerInvocation {
+    fn shutdown_fixture(script: &str) -> crate::tools::runners::RunnerInvocation {
+        crate::tools::runners::RunnerInvocation {
             program: "/bin/sh".into(),
             args: vec!["-c".into(), script.into()],
             cwd: std::env::temp_dir(),

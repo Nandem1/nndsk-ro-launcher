@@ -1,19 +1,15 @@
+use crate::application::Application;
 use crate::host::AppHost;
-use crate::{
-    models::{
-        installation::{CreateInstallation, InstallationDraft},
-        server::ServerConfig,
-    },
-    state::{GameState, ServerRepository, StorageNotices},
-    tools::installations,
-};
+use crate::models::installation::{CreateInstallation, InstallationDraft};
+use crate::models::server::ServerConfig;
+use crate::tools::installations;
 
-pub fn list_installations(state: &GameState) -> Result<Vec<InstallationDraft>, String> {
+pub fn list_installations(state: &Application) -> Result<Vec<InstallationDraft>, String> {
     state.installations.list()
 }
 
 pub fn create_installation(
-    state: &GameState,
+    state: &Application,
     input: CreateInstallation,
 ) -> Result<InstallationDraft, String> {
     state.installations.create(input)
@@ -21,7 +17,7 @@ pub fn create_installation(
 
 pub fn start_installation(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     id: String,
 ) -> Result<InstallationDraft, String> {
     installations::start(
@@ -33,26 +29,27 @@ pub fn start_installation(
     )
 }
 
-pub fn cancel_installation(state: &GameState, id: String) -> Result<InstallationDraft, String> {
+pub fn cancel_installation(state: &Application, id: String) -> Result<InstallationDraft, String> {
     state.installations.cancel(&id)
 }
 
-pub fn scan_installation_candidates(state: &GameState, id: String) -> Result<Vec<String>, String> {
+pub fn scan_installation_candidates(
+    state: &Application,
+    id: String,
+) -> Result<Vec<String>, String> {
     installations::scan_candidates(&state.installations, &id)
 }
 
 pub async fn confirm_installation(
-    state: &GameState,
-    servers: &ServerRepository,
-    notices: &StorageNotices,
+    state: &Application,
     id: String,
     executable_path: String,
     patcher_path: Option<String>,
 ) -> Result<ServerConfig, String> {
     installations::confirm(
         &state.installations,
-        servers,
-        notices,
+        &state.servers,
+        &state.notices,
         &id,
         executable_path,
         patcher_path,

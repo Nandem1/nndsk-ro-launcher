@@ -1,6 +1,6 @@
 //! Preflight of concrete host capabilities; package guidance lives separately.
 use crate::models::dependency::{DependencyStatus, RuntimeCheck, RuntimeCheckSeverity};
-use crate::utils::{executable_in_path, sanitize_appimage_env};
+use crate::platform::{executable_in_path, sanitize_appimage_env};
 use std::path::Path;
 use std::time::Duration;
 
@@ -54,7 +54,7 @@ pub(crate) fn wine716_loader_check(available: bool) -> Option<RuntimeCheck> {
 pub(crate) fn selected_wine716_loader_check(required: bool) -> Option<RuntimeCheck> {
     required
         .then(|| {
-            wine716_loader_check(crate::utils::is_executable_file(Path::new(
+            wine716_loader_check(crate::platform::is_executable_file(Path::new(
                 "/lib/ld-linux.so.2",
             )))
         })
@@ -112,7 +112,7 @@ pub(crate) async fn host_checks(proton: bool, provisioning: bool) -> Vec<Runtime
                 "Instala curl o wget en el host",
             ));
         }
-        if crate::utils::effective_wine_winetricks_path().is_none() {
+        if crate::tools::runners::effective_wine_winetricks_path().is_none() {
             checks.push(check("host-winetricks", RuntimeCheckSeverity::Error,
                 "Wine 7.16 no tiene un script winetricks disponible",
                 "Instala winetricks con el administrador de paquetes del sistema y vuelve a comprobar el entorno"));

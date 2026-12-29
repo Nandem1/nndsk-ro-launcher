@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::models::server::{PrefixMode, ServerConfig};
 
-use super::paths::app_data_dir;
+use crate::utils::app_data_dir;
 
 pub const LEGACY_PREFIX_MARKER: &str = ".ro-launcher-configured";
 pub const PREFIX_MARKER: &str = ".ro-launcher-prefix.json";
@@ -27,7 +27,7 @@ pub const COMMIT_PENDING_MARKER: &str = ".ro-launcher-commit-pending";
 /// Mere marker presence is conservative protection, never runner provenance.
 pub fn ensure_installation_rebuild_allowed(prefix: &Path) -> Result<(), String> {
     let marker = prefix.join(INSTALLATION_MARKER);
-    for candidate in [&marker, &super::backup_path(&marker)] {
+    for candidate in [&marker, &crate::utils::backup_path(&marker)] {
         match candidate.symlink_metadata() {
             Ok(_) => return Err("Este entorno contiene una instalación de juego y no puede reconstruirse automáticamente. Sus archivos, registros y dependencias se conservaron; usa la reparación de componentes".into()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {},
@@ -546,7 +546,7 @@ fn commit_prefix_manifest(prefix_path: &str, json: &[u8]) -> Result<(), Manifest
         return Err(BeforeRename(error.to_string()));
     }
     #[cfg(test)]
-    crate::tools::prefix::fault::reached("commit:manifest-rename");
+    crate::tools::prefix_store::fault::reached("commit:manifest-rename");
     #[cfg(test)]
     let injected = test_hooks::take(test_hooks::ManifestFault::Rename);
     #[cfg(not(test))]
@@ -559,13 +559,13 @@ fn commit_prefix_manifest(prefix_path: &str, json: &[u8]) -> Result<(), Manifest
         })?;
     // Commit point crossed: from here every failure is `AfterRename`.
     #[cfg(test)]
-    crate::tools::prefix::fault::reached("commit:manifest-renamed");
+    crate::tools::prefix_store::fault::reached("commit:manifest-renamed");
     #[cfg(test)]
     let injected = test_hooks::take(test_hooks::ManifestFault::DirSync);
     #[cfg(not(test))]
     let injected = None;
     injected
-        .map_or_else(|| super::sync_dir(Path::new(prefix_path)), Err)
+        .map_or_else(|| crate::utils::sync_dir(Path::new(prefix_path)), Err)
         .map_err(|error| {
             AfterRename(format!(
                 "El manifiesto se escribió, pero no se pudo sincronizar el directorio del entorno: {error}"
@@ -865,7 +865,7 @@ mod tests {
 
     fn manifest_fixtures() -> PrefixManifestFixtures {
         serde_json::from_str(include_str!(
-            "../../../../contract-fixtures/runtime-prefix-manifests.json"
+            "../../../../../contract-fixtures/runtime-prefix-manifests.json"
         ))
         .unwrap()
     }

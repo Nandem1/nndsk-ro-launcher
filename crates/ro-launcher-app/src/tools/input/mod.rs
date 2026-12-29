@@ -21,6 +21,6 @@ pub(crate) fn emit_status_if_changed<T>(
     if *prev != status {
         *prev = status.clone();
         drop(prev);
-        let _ = app.emit(event(status));
+        app.emit(event(status));
     }
 }

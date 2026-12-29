@@ -1,5 +1,3 @@
-use crate::tools::runtime::ArtifactArchitecture;
-
 pub const MANAGED_RUNNER_ID: &str = "nndsk-ro-proton-0.1.0-dev.3";
 pub const MANAGED_RUNNER_LABEL: &str = "nndsk-ro-proton 0.1.0-dev.3";
 pub(crate) const MANAGED_WINE716_ID: &str = "wine-7.16-staging-tkg-amd64";
@@ -50,6 +48,12 @@ const DXVK_URL: &str =
     "https://github.com/doitsujin/dxvk/releases/download/v2.6.2/dxvk-2.6.2.tar.gz";
 const DXVK_SIZE: u64 = 10_107_492;
 const DXVK_VERSION: &str = "2.6.2";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ArtifactArchitecture {
+    X86,
+    X86_64,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ArtifactDescriptor {

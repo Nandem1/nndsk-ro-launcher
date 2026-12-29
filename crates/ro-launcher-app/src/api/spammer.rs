@@ -1,13 +1,13 @@
 use crate::host::AppHost;
 
+use crate::application::Application;
 use crate::models::server::ServerConfig;
 use crate::models::spammer::SpammerStatusEvent;
-use crate::state::GameState;
 use crate::tools::spammer::start_session;
 
 pub async fn start_spammer(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     server: ServerConfig,
 ) -> Result<(), String> {
     let _tool_lifecycle = state.tool_lifecycle.lock().await;
@@ -23,7 +23,7 @@ pub async fn start_spammer(
     .await
 }
 
-pub async fn stop_spammer(state: &GameState) -> Result<(), String> {
+pub async fn stop_spammer(state: &Application) -> Result<(), String> {
     let _tool_lifecycle = state.tool_lifecycle.lock().await;
     state.spammer.stop().await
 }
@@ -31,7 +31,7 @@ pub async fn stop_spammer(state: &GameState) -> Result<(), String> {
 /// Config change = restart completo (no hay canal live; ro-inputd es stateless en config).
 pub async fn update_spammer_config(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     config: ro_tools_core::SpammerConfig,
 ) -> Result<(), String> {
     let _tool_lifecycle = state.tool_lifecycle.lock().await;
@@ -40,6 +40,6 @@ pub async fn update_spammer_config(
     start_session(app, &state.spammer, state.input.clone(), config).await
 }
 
-pub fn get_spammer_status(state: &GameState) -> SpammerStatusEvent {
+pub fn get_spammer_status(state: &Application) -> SpammerStatusEvent {
     state.spammer.status()
 }

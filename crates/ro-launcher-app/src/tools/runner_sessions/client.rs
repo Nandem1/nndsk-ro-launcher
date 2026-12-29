@@ -9,7 +9,7 @@ use tokio::io::AsyncBufReadExt;
 use tokio::process::{Child, Command};
 use tokio::time::timeout;
 
-use crate::utils::sanitize_appimage_env;
+use crate::platform::sanitize_appimage_env;
 
 use super::diagnostics::RunnerOutputHub;
 use super::diagnostics::{emit_session_line, handle_stderr_line, path_log_token, prefix_log_token};

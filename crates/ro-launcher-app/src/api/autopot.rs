@@ -1,8 +1,8 @@
 use crate::host::AppHost;
 
+use crate::application::Application;
 use crate::models::autopot::AutopotStatusEvent;
 use crate::models::server::ServerConfig;
-use crate::state::GameState;
 use crate::tools::autopot::{
     load_profiles, start_session, DetectedNameAddress, LevelScanProgress, MapScanProgress,
     MemoryScanProgress,
@@ -12,7 +12,7 @@ use crate::utils::emit_tool_log_opt;
 
 pub async fn start_autopot(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     server: ServerConfig,
 ) -> Result<(), String> {
     let _tool_lifecycle = state.tool_lifecycle.lock().await;
@@ -30,20 +30,20 @@ pub async fn start_autopot(
     .await
 }
 
-pub async fn stop_autopot(state: &GameState) -> Result<(), String> {
+pub async fn stop_autopot(state: &Application) -> Result<(), String> {
     let _tool_lifecycle = state.tool_lifecycle.lock().await;
     state.autopot.stop().await
 }
 
 pub fn update_autopot_config(
-    state: &GameState,
+    state: &Application,
     config: ro_tools_core::AutopotConfig,
 ) -> Result<(), String> {
     config.validate().map_err(|error| error.to_string())?;
     state.autopot.update_config(config)
 }
 
-pub fn get_autopot_status(state: &GameState) -> AutopotStatusEvent {
+pub fn get_autopot_status(state: &Application) -> AutopotStatusEvent {
     state.autopot.status()
 }
 
@@ -53,7 +53,7 @@ pub fn list_client_profiles() -> Vec<ro_tools_core::ClientProfile> {
 
 pub async fn begin_autopot_memory_scan(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     current_hp: u32,
 ) -> Result<MemoryScanProgress, String> {
     if state.autopot.status().active {
@@ -83,7 +83,7 @@ pub async fn begin_autopot_memory_scan(
 
 pub async fn refine_autopot_memory_scan(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     current_hp: u32,
 ) -> Result<MemoryScanProgress, String> {
     if state.autopot.status().active {
@@ -110,13 +110,13 @@ pub async fn refine_autopot_memory_scan(
     Ok(result)
 }
 
-pub fn cancel_autopot_memory_scan(state: &GameState) {
+pub fn cancel_autopot_memory_scan(state: &Application) {
     state.autopot.cancel_memory_scan();
 }
 
 pub async fn find_autopot_name_address(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     character_name: String,
     hp_base: Option<String>,
 ) -> Result<DetectedNameAddress, String> {
@@ -144,7 +144,7 @@ pub async fn find_autopot_name_address(
 
 pub async fn begin_autopot_level_scan(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     current_level: u32,
     name_address: Option<String>,
     hp_base: Option<String>,
@@ -181,7 +181,7 @@ pub async fn begin_autopot_level_scan(
 
 pub async fn refine_autopot_level_scan(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     current_level: u32,
 ) -> Result<LevelScanProgress, String> {
     if state.autopot.status().active {
@@ -211,7 +211,7 @@ pub async fn refine_autopot_level_scan(
 
 pub async fn begin_autopot_map_scan(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     map_name: String,
     name_address: Option<String>,
     hp_base: Option<String>,
@@ -250,7 +250,7 @@ pub async fn begin_autopot_map_scan(
 
 pub async fn refine_autopot_map_scan(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     map_name: String,
 ) -> Result<MapScanProgress, String> {
     if state.autopot.status().active {

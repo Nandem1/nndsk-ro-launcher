@@ -44,7 +44,9 @@ pub(crate) fn session_anchor_unavailable() -> SessionAnchorV2 {
 }
 
 #[cfg(test)]
-pub(crate) fn session_anchor_from_context(_ctx: &crate::utils::WineContext) -> SessionAnchorV2 {
+pub(crate) fn session_anchor_from_context(
+    _ctx: &crate::tools::runtime::WineContext,
+) -> SessionAnchorV2 {
     use super::fingerprint::runtime_fingerprint_placeholder;
     let runtime_fingerprint = runtime_fingerprint_placeholder();
     SessionAnchorV2 {

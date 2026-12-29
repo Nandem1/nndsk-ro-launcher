@@ -2,23 +2,28 @@ use std::path::Path;
 
 use crate::host::AppHost;
 
+use crate::application::Application;
 use crate::models::server::ServerConfig;
-use crate::state::{GameProcessHandle, GameState};
+use crate::tools::environment::ensure_selected_runtime_for_preparation;
 use crate::tools::prefix;
-use crate::tools::runner_sessions::RunnerSessionRegistry;
-use crate::tools::runners::ensure_selected_runtime_for_preparation;
-use crate::tools::runtime::{resolve_operational_plan, DgVoodooState, OperationalRuntimeInput};
-use crate::tools::server_tools;
-use crate::utils::{
+use crate::tools::prefix_store::recover_interrupted_prefix;
+use crate::tools::prefix_store::{
     ensure_custom_setup_allowed, ensure_managed_path_safe, ensure_managed_reset_allowed,
     inspect_prefix, manifest_matches_stored_location, proton_runner_vkd3d_companions_available,
-    resolve_server_wine_context_with_runner, resolve_wine_context, stored_manifest_matches_runner,
-    WineContext, PREFIX_SCHEMA_V3, PREFIX_SCHEMA_VERSION,
+    stored_manifest_matches_runner, PREFIX_SCHEMA_V3, PREFIX_SCHEMA_VERSION,
 };
+use crate::tools::runner_sessions::GameProcessHandle;
+use crate::tools::runner_sessions::RunnerSessionRegistry;
+use crate::tools::runtime::{desired_identity, DxvkProvision};
+use crate::tools::runtime::{resolve_operational_plan, DgVoodooState, OperationalRuntimeInput};
+use crate::tools::runtime::{
+    resolve_server_wine_context_with_runner, resolve_wine_context, WineContext,
+};
+use crate::tools::server_tools;
 
 pub async fn setup_prefix(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     server: Option<ServerConfig>,
     runner: Option<String>,
     operation_id: Option<String>,
@@ -124,7 +129,7 @@ async fn setup_prefix_owned(
 
 pub async fn reset_prefix(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     server: Option<ServerConfig>,
     runner: Option<String>,
     operation_id: Option<String>,
@@ -196,7 +201,7 @@ fn validate_requirement_support(
     }
 
     let mut verbs = vec!["vcrun2019", "d3dx9", "corefonts"];
-    if requirements.dxvk == prefix::DxvkProvision::Winetricks {
+    if requirements.dxvk == DxvkProvision::Winetricks {
         verbs.push("dxvk");
     }
     if requirements.webview2 {
@@ -223,8 +228,8 @@ async fn resolve_recovered_context(
     legacy_runner: Option<String>,
 ) -> Result<WineContext, String> {
     let ctx = resolve_context(server, legacy_runner.clone()).await?;
-    let desired = prefix::desired_identity(&ctx);
-    if prefix::recover_interrupted_prefix(&ctx.location, Some(&desired))?.root_replaced() {
+    let desired = desired_identity(&ctx);
+    if recover_interrupted_prefix(&ctx.location, Some(&desired))?.root_replaced() {
         return resolve_context(server, legacy_runner).await;
     }
     Ok(ctx)

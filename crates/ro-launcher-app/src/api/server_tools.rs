@@ -2,12 +2,12 @@ use std::path::Path;
 
 use crate::host::AppHost;
 
+use crate::application::Application;
 use crate::models::server::ServerConfig;
 use crate::models::server_tools::{
     InstallDgVoodooResult, ServerToolsStatus, UninstallDgVoodooResult,
 };
 use crate::models::tool_kind::ToolKind;
-use crate::state::GameState;
 use crate::tools::server_tools;
 use crate::utils::{required_game_dir, OperationGuard};
 
@@ -41,7 +41,7 @@ pub async fn uninstall_dgvoodoo(
 
 pub async fn launch_server_tool(
     app: AppHost,
-    state: &GameState,
+    state: &Application,
     server: ServerConfig,
     tool: ToolKind,
     runner: Option<String>,

@@ -2,11 +2,14 @@
 //!
 //! Regla: toda feature con lógica de negocio vive aquí; `api/` es lo único que ven los hosts.
 //!
-//! Capas:
+//! Capas, de abajo arriba:
 //! - `ro-tools-core` / `ro-tools-linux` — dominio puro + adaptadores OS (game tools)
-//! - `tools/*` — orquestación por feature
-//! - `utils/*` — infra compartida (Wine, paths, eventos, JSON)
+//! - `platform`, `models`, `host`, `utils` — base sin conocimiento de features
+//! - `storage` y `tools/*` — documentos y orquestación por feature
+//! - `application` — único dueño del estado vivo
 //! - `api/*` — una función pública por operación
+//!
+//! `tests/architecture.rs` comprueba las dependencias prohibidas y los ciclos.
 //!
 //! Añadir una feature nueva:
 //! 1. Dominio reutilizable → `crates/ro-tools-*` (si aplica)
@@ -18,11 +21,13 @@ pub mod autobuff;
 pub mod autopot;
 pub mod deps;
 pub(crate) mod environment;
+pub(crate) mod gepard;
 pub mod input;
 pub mod installations;
 pub mod launcher;
 pub mod memory_sessions;
 pub mod prefix;
+pub(crate) mod prefix_store;
 pub mod presence;
 pub mod runner_sessions;
 pub mod runners;

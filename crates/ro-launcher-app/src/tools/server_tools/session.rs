@@ -7,17 +7,15 @@ use crate::models::server_tools::{
     DgVoodooStatus, InstallDgVoodooResult, ServerToolsStatus, UninstallDgVoodooResult,
 };
 use crate::models::tool_kind::ToolKind;
-use crate::state::GameProcessHandle;
-use crate::tools::prefix::MANAGED_DXVK_COMPONENT;
+use crate::tools::environment::ensure_selected_runtime;
+use crate::tools::runner_sessions::GameProcessHandle;
 use crate::tools::runner_sessions::{RunnerOperation, RunnerSessionRegistry};
-use crate::tools::runners::ensure_selected_runtime;
+use crate::tools::runtime::MANAGED_DXVK_COMPONENT;
 use crate::tools::runtime::{
     apply_graphics_environment_to_invocation, InvocationPlan, InvocationTarget,
 };
-use crate::utils::{
-    emit_log_opt, required_game_dir, resolve_server_wine_context_with_runner,
-    validate_runtime_prefix, OperationGuard,
-};
+use crate::tools::runtime::{resolve_server_wine_context_with_runner, validate_runtime_prefix};
+use crate::utils::{emit_log_opt, required_game_dir, OperationGuard};
 
 use super::{dgvoodoo, scan};
 

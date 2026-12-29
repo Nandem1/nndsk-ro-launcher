@@ -1,5 +1,6 @@
 use crate::host::AppHost;
-use crate::state::GameProcessHandle;
+use crate::tools::runner_sessions::GameProcessHandle;
+use crate::utils::process::ProcessExit;
 use ro_session_protocol::{clamp_grace_ms, ProcessSpec};
 use ro_tools_linux::{
     capture_process_identity, is_descendant_of, signal_process_identity, verify_process_identity,
@@ -16,7 +17,8 @@ use uuid::Uuid;
 
 use crate::models::memory::{MemoryAccess, ProfileMemory};
 use crate::tools::memory_sessions::MemoryLease;
-use crate::utils::{RunnerInvocation, RunnerKind, WineContext};
+use crate::tools::runners::{RunnerInvocation, RunnerKind};
+use crate::tools::runtime::WineContext;
 
 use super::bootstrap::bootstrap_prefix_for_supervisor;
 use super::client::{kill_child_by_identity, spawn_supervisor, SessionRedactions};
@@ -81,12 +83,6 @@ impl std::fmt::Display for SessionError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.message)
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProcessExit {
-    pub exit_code: Option<i32>,
-    pub signal: Option<i32>,
 }
 
 pub struct ClientRuntimeGuard {
@@ -989,9 +985,11 @@ fn kill_owned_descendants(supervisor: &ProcessIdentity) {
 #[cfg(test)]
 mod integration {
     use super::*;
-    use crate::state::GameProcessHandle;
+    use crate::tools::prefix_store::{PrefixLocation, PrefixScope};
     use crate::tools::runner_sessions::client::{spawn_supervisor, workspace_debug_sessiond};
-    use crate::utils::{resolve_runner, PrefixLocation, PrefixScope, WineContext};
+    use crate::tools::runner_sessions::GameProcessHandle;
+    use crate::tools::runners::resolve_runner;
+    use crate::tools::runtime::WineContext;
     use std::ffi::OsString;
 
     fn test_prefix() -> PathBuf {
@@ -1630,7 +1628,9 @@ mod integration {
         anchor
     }
 
-    fn other_runner(primary: &crate::utils::ResolvedRunner) -> crate::utils::ResolvedRunner {
+    fn other_runner(
+        primary: &crate::tools::runners::ResolvedRunner,
+    ) -> crate::tools::runners::ResolvedRunner {
         let runner_dir = std::env::temp_dir().join(format!(
             "ro-fake-wine64-{}-{}",
             std::process::id(),

@@ -1,22 +1,17 @@
 use ro_launcher_app::api;
 use ro_launcher_app::models::settings::AppSettings;
-use ro_launcher_app::state::{GameState, SettingsRepository, StorageNotices};
+use ro_launcher_app::Application;
 use tauri::State;
 
 #[tauri::command]
-pub async fn load_settings(
-    repository: State<'_, SettingsRepository>,
-    notices: State<'_, StorageNotices>,
-    state: State<'_, GameState>,
-) -> Result<AppSettings, String> {
-    api::load_settings(&repository, &notices, &state).await
+pub async fn load_settings(state: State<'_, Application>) -> Result<AppSettings, String> {
+    api::load_settings(&state).await
 }
 
 #[tauri::command]
 pub async fn save_settings(
-    repository: State<'_, SettingsRepository>,
-    state: State<'_, GameState>,
+    state: State<'_, Application>,
     settings: AppSettings,
 ) -> Result<(), String> {
-    api::save_settings(&repository, &state, settings).await
+    api::save_settings(&state, settings).await
 }

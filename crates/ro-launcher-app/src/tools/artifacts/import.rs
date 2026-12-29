@@ -160,7 +160,7 @@ async fn download_locked(
             descriptor.id,
             super::artifact_cache_state_at(descriptor, &destination.join(descriptor.id)).reason()
         ),
-    )?;
+    );
     let directory = destination.join(format!(
         ".{}.download-{}-{}",
         descriptor.id,
@@ -181,7 +181,7 @@ async fn download_locked(
         app,
         &format!("Verificando e instalando {}...", descriptor.id),
         progress_end,
-    )?;
+    );
     let descriptor = *descriptor;
     finish_download(descriptor, operation, cleanup, archive, destination).await
 }
@@ -333,7 +333,7 @@ mod tests {
         parse_stored_receipt, stored_identity_matches_descriptor, MARKER_FILE,
     };
     use super::*;
-    use crate::tools::runtime::ArtifactArchitecture;
+    use crate::tools::artifacts::ArtifactArchitecture;
     use sha2::{Digest, Sha256};
 
     struct Fixture {
@@ -660,8 +660,8 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires RO_LAUNCHER_TEST_WINE716_ARCHIVE and multilib; real-runtime also requires RO_RUNTIME_TEST_PE32"]
     async fn wine716_real_archive_is_reusable_and_keeps_legacy_sync_and_layout() {
+        use crate::tools::runners::{resolve_runner, WineSyncMode};
         use crate::utils::pe::{pe_architecture, pe_headers, PeArchitecture};
-        use crate::utils::{resolve_runner, WineSyncMode};
         let fixture = Fixture::new();
         let source = PathBuf::from(
             std::env::var_os("RO_LAUNCHER_TEST_WINE716_ARCHIVE")

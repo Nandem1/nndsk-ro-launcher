@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 
-use crate::utils::{dxvk_cache_path, dxvk_config_path, dxvk_log_path, PrefixLocation};
+use crate::tools::prefix_store::PrefixLocation;
+use crate::tools::runners::{dxvk_cache_path, dxvk_config_path, dxvk_log_path};
 
 use super::model::{
     ComponentId, DgVoodooOverlayPlan, DxvkProvider, GraphicsPlan, InvocationTarget,

@@ -1,12 +1,12 @@
 use super::AutobuffHandle;
 use crate::host::AppHost;
 use crate::models::server::ServerConfig;
-use crate::state::GameProcessHandle;
 use crate::tools::autopot::{load_profiles, resolve_profile};
 use crate::tools::input::InputGateway;
 use crate::tools::memory_sessions::{
     memory_start_error, MemorySessionRegistry, MEMORY_SESSION_MISSING,
 };
+use crate::tools::runner_sessions::GameProcessHandle;
 use crate::utils::emit_tool_log_opt;
 
 pub async fn start_session(

@@ -4,15 +4,16 @@ use super::{
     session::{dispatch, map_destination, record_installer_exit, wait_installer, write_protection},
 };
 use crate::models::installation::{CreateInstallation, InstallationBinding, InstallationStatus};
+use crate::tools::prefix_store::{
+    ensure_installation_rebuild_allowed, PrefixLocation, PrefixScope, INSTALLATION_MARKER,
+};
+use crate::tools::runners::{resolve_runner, RunnerInvocation};
+use crate::tools::runtime::{validate_installation_context, WineContext};
 use crate::tools::{
     runner_sessions::{RunnerOperation, RunnerSessionRegistry},
     runtime::{probe_runner, resolve_prefix_binding, session_anchor_unavailable},
 };
-use crate::utils::{
-    ensure_installation_rebuild_allowed, resolve_runner, validate_installation_context,
-    OperationGuard, PrefixLocation, PrefixScope, RunnerInvocation, WineContext,
-    INSTALLATION_MARKER,
-};
+use crate::utils::OperationGuard;
 use std::{
     ffi::OsString,
     fs,
@@ -638,7 +639,7 @@ async fn handoff_waits_for_children_with_cleared_environment_and_cancel_preserve
         "Build ro-sessiond before runtime integration tests"
     );
     let sessions = RunnerSessionRegistry::with_sidecar_for_test(sidecar);
-    let game = crate::state::GameProcessHandle::new();
+    let game = crate::tools::runner_sessions::GameProcessHandle::new();
     let anchor = session_anchor_unavailable();
     for expected in [0, 7, 0] {
         let op = RunnerOperation::begin(None, &sessions, &game, &ctx, &anchor)

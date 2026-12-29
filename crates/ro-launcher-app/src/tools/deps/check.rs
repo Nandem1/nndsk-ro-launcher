@@ -5,7 +5,14 @@ use crate::host::AppHost;
 use crate::models::dependency::{DependencyStatus, RuntimeCheck, RuntimeCheckSeverity};
 use crate::models::server::ServerConfig;
 use crate::tools::environment::{self, host};
-use crate::tools::prefix::{DxvkProvision, MANAGED_DXVK_COMPONENT};
+use crate::tools::prefix::audio;
+use crate::tools::prefix_store::{
+    ensure_custom_setup_allowed, ensure_managed_path_safe, ensure_managed_reset_allowed,
+    inspect_prefix, is_dxvk_installed, manifest_matches_stored_location,
+    proton_runner_vkd3d_companions_available, proton_vkd3d_companions_available,
+    resolve_server_prefix_with_runner, stored_manifest_matches_runner, PrefixScope,
+    PREFIX_SCHEMA_V3, PREFIX_SCHEMA_VERSION,
+};
 use crate::tools::runners::{
     is_managed_wine716_path, managed_dxvk_ready, managed_proton_id_for_path, managed_proton_path,
     managed_proton_ready, managed_runtime_ready_for_id, managed_wine716_ready, MANAGED_RUNNER_ID,
@@ -16,16 +23,12 @@ use crate::tools::runtime::{
     resolve_prefix_binding_for_managed_descriptor_id, AssessedRuntime, DgVoodooState,
     OperationalRuntimeInput,
 };
-use crate::tools::server_tools;
-use crate::utils::audio;
-use crate::utils::{
-    ensure_custom_setup_allowed, ensure_managed_path_safe, ensure_managed_reset_allowed,
-    inspect_prefix, is_dxvk_installed, manifest_matches_stored_location,
-    proton_runner_vkd3d_companions_available, proton_vkd3d_companions_available,
-    resolve_server_prefix_with_runner, resolve_server_wine_context_with_runner,
-    resolve_wine_context, runtime_prefix_blockers, stored_manifest_matches_runner, PrefixScope,
-    WineContext, PREFIX_SCHEMA_V3, PREFIX_SCHEMA_VERSION,
+use crate::tools::runtime::{
+    resolve_server_wine_context_with_runner, resolve_wine_context, runtime_prefix_blockers,
+    WineContext,
 };
+use crate::tools::runtime::{DxvkProvision, MANAGED_DXVK_COMPONENT};
+use crate::tools::server_tools;
 use ro_tools_linux::{detect_input_permissions, detect_uinput_permissions};
 
 pub async fn check_dependencies(

@@ -1,3 +1,9 @@
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProcessExit {
+    pub exit_code: Option<i32>,
+    pub signal: Option<i32>,
+}
+
 pub fn redact_sensitive_values(line: &str, sensitive_values: &[String]) -> String {
     let mut values: Vec<_> = sensitive_values
         .iter()

@@ -56,10 +56,16 @@ Rich Presence. A fix is acceptable only if it keeps these contracts:
   - `src/api/`: one public function per operation, the only entry point for a host.
   - `src/host.rs`: what the backend needs from the window (typed events, resources, AppImage).
   - `src/models/`: serialized command/configuration models and validation.
-  - `src/state/`: application registries and lifecycle state.
+  - `src/application.rs`: the single owner of repositories, registries, leases, and shutdown. A host
+    builds one `Application` and passes it to `api`.
   - `src/tools/`: launcher, prefix, runner, graphics, memory-tool, and sidecar orchestration.
-  - `src/utils/`: reusable storage, runner, Wine, and process infrastructure.
+    `prefix_store/` owns locks, location, and recovery; `prefix/` provisions on top of sessions.
+  - `src/storage/`: server and settings documents.
+  - `src/platform/`: operating-system facts and the AppImage environment.
+  - `src/utils/`: small shared helpers that know no feature.
   - `src/updater/`: update state machine and AppImage activation.
+  - `tests/architecture.rs`: forbidden dependencies and cycles between those areas. When it fails,
+    move the code or pass what it needs as an argument; changing a rule needs a reason in ADR-008.
 - `src-tauri/src/`: the Tauri host. `commands/` only adapts arguments and forwards to `api`,
   `host.rs` maps events to the WebView, `updater/` owns the signed download and restart.
 - `crates/ro-tools-core`: platform-neutral scanning/tool contracts.

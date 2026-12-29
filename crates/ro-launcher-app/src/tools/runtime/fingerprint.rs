@@ -1,15 +1,16 @@
 use super::managed_identity::managed_dxvk_artifact_identity;
 #[cfg(test)]
 use super::managed_identity::managed_proton_artifact_identity;
+use crate::tools::artifacts::ArtifactArchitecture;
+use crate::tools::runners::RunnerKind;
 #[cfg(test)]
 use crate::tools::runners::MANAGED_RUNNER_ID;
-use crate::utils::RunnerKind;
 
 #[cfg(test)]
 use super::encode::RUNTIME_FINGERPRINT_DOMAIN;
 use super::encode::{fingerprint_digest, CanonicalValue, PREFIX_FINGERPRINT_DOMAIN};
 use super::model::{
-    ArtifactArchitecture, ArtifactIdentity, FingerprintDigest, FINGERPRINT_SCHEMA_VERSION,
+    ArtifactIdentity, FingerprintDigest, FINGERPRINT_SCHEMA_VERSION,
     PREFIX_MATERIAL_RECIPE_REVISION,
 };
 use super::resolver::WINETRICKS_DXVK_RECIPE;
@@ -376,8 +377,8 @@ pub(crate) fn explain_identity_delta(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tools::prefix::MANAGED_DXVK_COMPONENT;
     use crate::tools::runtime::encode::sha256_hex;
+    use crate::tools::runtime::MANAGED_DXVK_COMPONENT;
 
     #[test]
     fn golden_managed_proton_prefix_fingerprint() {

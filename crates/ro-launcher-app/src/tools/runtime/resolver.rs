@@ -1,8 +1,9 @@
-use crate::tools::prefix::MANAGED_DXVK_COMPONENT;
+use crate::tools::prefix_store::PrefixLocation;
 use crate::tools::runners::managed_proton_id_for_path;
 #[cfg(test)]
 use crate::tools::runners::MANAGED_RUNNER_ID;
-use crate::utils::{is_wine_7_16_version, PrefixLocation, ResolvedRunner, RunnerKind};
+use crate::tools::runners::{is_wine_7_16_version, ResolvedRunner, RunnerKind};
+use crate::tools::runtime::MANAGED_DXVK_COMPONENT;
 
 use super::model::{
     ArtifactId, CapabilityEvidence, ComponentId, ComponentProvenance, DgVoodooOverlayPlan,
@@ -274,9 +275,9 @@ fn reported_wine_7_16(runner: &RunnerPlan) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tools::prefix_store::PrefixScope;
     use crate::tools::runners::managed_proton_path;
     use crate::tools::runtime::probe::probe_runner;
-    use crate::utils::PrefixScope;
     use std::ops::Deref;
     use std::path::PathBuf;
 
@@ -315,7 +316,7 @@ mod tests {
 
     #[test]
     fn dxvk_provision_kind_matches_legacy_for_runner_policy() {
-        use crate::tools::prefix::DxvkProvision;
+        use crate::tools::runtime::DxvkProvision;
 
         let proton = ResolvedRunner::test_proton(
             managed_proton_path().join("proton"),

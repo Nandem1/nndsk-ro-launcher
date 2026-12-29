@@ -1,14 +1,10 @@
 use super::{backend::mock::MockBackend, UpdateLease};
+use crate::application::Application;
 use crate::models::{
     installation::CreateInstallation,
     update::{UpdateFailureClass, UpdatePhase},
 };
-use crate::state::{shutdown_launcher_services, GameProcessHandle, GameState};
-use crate::tools::{
-    autobuff::AutobuffHandle, autopot::AutopotHandle, input::InputGateway,
-    installations::InstallationManager, memory_sessions::MemorySessionRegistry,
-    presence::PresenceHandle, runner_sessions::RunnerSessionRegistry, spammer::SpammerHandle,
-};
+use crate::tools::{installations::InstallationManager, runner_sessions::RunnerSessionRegistry};
 use std::{
     path::PathBuf,
     sync::{atomic::Ordering, Arc},
@@ -16,7 +12,7 @@ use std::{
 
 struct Fixture {
     root: PathBuf,
-    state: GameState,
+    state: Application,
 }
 
 impl Fixture {
@@ -25,21 +21,13 @@ impl Fixture {
             std::env::temp_dir().join(format!("ro-updater-lifecycle-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&root).unwrap();
         std::fs::write(root.join("Installer.exe"), b"fixture").unwrap();
-        let memory = MemorySessionRegistry::new();
         Self {
-            state: GameState {
-                game: GameProcessHandle::new(),
-                tool_lifecycle: Arc::new(tokio::sync::Mutex::new(())),
-                autopot: AutopotHandle::new(memory.clone()),
-                autobuff: AutobuffHandle::new(memory.clone()),
-                spammer: SpammerHandle::new(),
-                input: InputGateway::new(),
-                presence: PresenceHandle::new(memory.clone()),
+            state: Application {
                 sessions: RunnerSessionRegistry::with_sidecar_for_test(
                     crate::utils::workspace_root().join("target/debug/ro-sessiond"),
                 ),
-                memory,
                 installations: InstallationManager::new(root.join("installations.json")),
+                ..Application::new("0.1.0")
             },
             root,
         }
@@ -57,7 +45,7 @@ impl Fixture {
         }
     }
 
-    fn launch(&self) -> Result<crate::state::LaunchReservation, String> {
+    fn launch(&self) -> Result<crate::tools::runner_sessions::LaunchReservation, String> {
         self.state
             .game
             .begin_launch("test".into(), "server".into(), "Server".into())
@@ -65,8 +53,10 @@ impl Fixture {
 
     // Real registry/supervisor admission, with an inert Wine pair in a disposable root.
     // This exercises registry closing without executing Wine or replacing any AppImage.
-    fn context(&self) -> crate::utils::WineContext {
-        use crate::utils::{resolve_runner, PrefixLocation, PrefixScope, WineContext};
+    fn context(&self) -> crate::tools::runtime::WineContext {
+        use crate::tools::prefix_store::{PrefixLocation, PrefixScope};
+        use crate::tools::runners::resolve_runner;
+        use crate::tools::runtime::WineContext;
         use std::os::unix::fs::PermissionsExt;
         let runner = self.root.join("runner");
         let prefix = self.root.join("prefix");
@@ -177,7 +167,7 @@ async fn install_failure_and_success_keep_launcher_usable_without_shutdown() {
 async fn relaunch_requires_ready_without_closing_admissions() {
     let fixture = Fixture::new();
     assert!(UpdateLease::new("0.1.0")
-        .reserve_relaunch(&fixture.state)
+        .reserve_relaunch(&fixture.state.game, &fixture.state.installations)
         .await
         .is_err());
     fixture.launch().unwrap();
@@ -190,7 +180,10 @@ async fn active_game_refuses_relaunch_and_keeps_installations_open() {
     let lease = UpdateLease::new("0.1.0");
     ready(&lease).await;
     let launch = fixture.launch().unwrap();
-    assert!(lease.reserve_relaunch(&fixture.state).await.is_err());
+    assert!(lease
+        .reserve_relaunch(&fixture.state.game, &fixture.state.installations)
+        .await
+        .is_err());
     fixture.state.installations.create(fixture.input()).unwrap();
     fixture.state.game.cancel_launch(launch);
     fixture.launch().unwrap();
@@ -203,12 +196,20 @@ async fn installation_refusal_rolls_back_game_admission_without_cancelling() {
     ready(&lease).await;
     let draft = fixture.state.installations.create(fixture.input()).unwrap();
     let (_, cancel, active) = fixture.state.installations.reserve(&draft.id).unwrap();
-    assert!(lease.reserve_relaunch(&fixture.state).await.is_err());
+    assert!(lease
+        .reserve_relaunch(&fixture.state.game, &fixture.state.installations)
+        .await
+        .is_err());
     assert!(!*cancel.borrow());
     let launch = fixture.launch().unwrap();
     fixture.state.game.cancel_launch(launch);
     drop(active);
-    drop(lease.reserve_relaunch(&fixture.state).await.unwrap());
+    drop(
+        lease
+            .reserve_relaunch(&fixture.state.game, &fixture.state.installations)
+            .await
+            .unwrap(),
+    );
 }
 
 #[tokio::test]
@@ -217,11 +218,17 @@ async fn relaunch_reservation_blocks_both_admissions_and_return_rolls_back() {
     let lease = UpdateLease::new("0.1.0");
     ready(&lease).await;
     let draft = fixture.state.installations.create(fixture.input()).unwrap();
-    let admission = lease.reserve_relaunch(&fixture.state).await.unwrap();
+    let admission = lease
+        .reserve_relaunch(&fixture.state.game, &fixture.state.installations)
+        .await
+        .unwrap();
     assert!(fixture.launch().is_err());
     assert!(fixture.state.installations.create(fixture.input()).is_err());
     assert!(fixture.state.installations.reserve(&draft.id).is_err());
-    assert!(lease.reserve_relaunch(&fixture.state).await.is_err());
+    assert!(lease
+        .reserve_relaunch(&fixture.state.game, &fixture.state.installations)
+        .await
+        .is_err());
     assert!(matches!(
         lease.snapshot().await.phase,
         UpdatePhase::ReadyToRestart { .. }
@@ -253,7 +260,7 @@ async fn normal_exit_cancels_installations_closes_sessions_and_waits_for_workers
         .await
         .unwrap();
     let supervisor = operation.supervisor_identity();
-    shutdown_launcher_services(&fixture.state).await;
+    fixture.state.shutdown().await;
     worker.await.unwrap();
     assert!(!ro_tools_linux::verify_process_identity(&supervisor));
     assert!(fixture
