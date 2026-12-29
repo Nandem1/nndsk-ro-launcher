@@ -15,6 +15,7 @@ permissions:
 jobs:
   quality:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -27,8 +28,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
-          shared-key: ubuntu-24.04
-          cache-on-failure: true
+          # A saved cache is never replaced, so only a whole green run of this job on main may write
+          # it. runtime.yml once saved its partial build under this key, and every later run recompiled.
+          shared-key: quality-ubuntu-24.04
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: ./.github/actions/linux-build-deps
 
@@ -47,6 +50,7 @@ jobs:
   # workflow is green for the tagged commit, so the cache is always saved before a tag uses it.
   appimage:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -67,5 +71,3 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: scripts/build-appimage.sh
       - run: scripts/smoke-release-artifact.sh target/release/bundle/appimage/RO-Launcher_*_amd64.AppImage "$RUNNER_TEMP/smoke.txt"
-      # release.yml installs it too.
-      - run: cargo install cargo-audit --locked --version 0.22.2

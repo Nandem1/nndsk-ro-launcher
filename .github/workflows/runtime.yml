@@ -24,7 +24,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
-          shared-key: ubuntu-24.04
+          shared-key: quality-ubuntu-24.04
+          # It builds only a part: ci.yml writes this cache.
+          save-if: false
 
       - uses: ./.github/actions/linux-build-deps
 
@@ -95,7 +97,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
-          shared-key: ubuntu-24.04
+          shared-key: quality-ubuntu-24.04
           save-if: false
 
       - uses: ./.github/actions/linux-build-deps
