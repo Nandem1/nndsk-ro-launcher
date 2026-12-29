@@ -14,7 +14,8 @@ use crate::tools::prefix_store::{
     PREFIX_SCHEMA_V3, PREFIX_SCHEMA_VERSION,
 };
 use crate::tools::runners::{
-    effective_runner, managed_dxvk_ready, managed_proton_path, managed_proton_ready, SelectedRunner,
+    effective_runner, managed_dxvk_ready, managed_proton_path, managed_proton_ready,
+    SelectedRunner, MANAGED_RUNNER_LABEL,
 };
 use crate::tools::runtime::{
     assess_compatibility, build_runtime_plan_summary, compatibility_ipc, gepard_runtime_check,
@@ -477,7 +478,7 @@ fn managed_runtime_pending(
         && (!requires_rebuild || reset_allowed)
         && !needs_local_import;
     let runtime_warning = if needs_local_import {
-        "El runtime local anterior no está instalado. Importa su paquete verificado o selecciona explícitamente nndsk-ro-proton 0.1.0-dev.3, disponible por descarga; el entorno existente se conservará".to_string()
+        format!("El runtime local anterior no está instalado. Importa su paquete verificado o selecciona explícitamente {MANAGED_RUNNER_LABEL}, disponible por descarga; el entorno existente se conservará")
     } else if let Some(version) = pending_wine {
         format!("Wine {version} Staging/TkG amd64 se descargará y verificará por SHA-256 al preparar el entorno; no requiere UMU ni descargar Proton. Necesita las librerías del host de 32 y 64 bits")
     } else {
