@@ -18,6 +18,7 @@ pub const MUTED: u32 = 0x8B8F96;
 pub const ACCENT: u32 = 0xFF5C39;
 pub const ON_ACCENT: u32 = 0x14110F;
 pub const WARN: u32 = 0xE2A33A;
+pub const INFO: u32 = 0x5B9BD5;
 pub const OK: u32 = 0x7FB069;
 pub const BAD: u32 = 0xE0604A;
 
@@ -69,6 +70,14 @@ pub fn apply(cx: &mut App) {
         theme.secondary_active = color(LINE_STRONG);
         theme.secondary_foreground = color(INK);
         theme.progress_bar = color(ACCENT);
+        theme.slider_bar = color(OUTLINE);
+        theme.slider_thumb = color(INK);
+        theme.switch = color(LINE_STRONG);
+        theme.switch_thumb = color(INK);
+        theme.tab_bar_segmented = color(PANEL);
+        theme.tab_active = color(RAISED);
+        theme.tab_active_foreground = color(INK);
+        theme.tab_foreground = color(MUTED);
         theme.title_bar = color(SURFACE);
         theme.title_bar_border = color(SURFACE);
     });

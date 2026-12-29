@@ -33,6 +33,10 @@ impl SpammerHandle {
         self.status.lock().unwrap().clone()
     }
 
+    pub async fn is_running(&self) -> bool {
+        self.session.is_running().await
+    }
+
     pub async fn stop(&self) -> Result<(), String> {
         let result = self.session.stop().await;
         let mut status = self.status.lock().unwrap();

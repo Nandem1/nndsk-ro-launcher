@@ -10,7 +10,10 @@ use std::sync::{Arc, Mutex, PoisonError};
 use futures::StreamExt;
 use futures::channel::mpsc::{Receiver, Sender, channel};
 use ro_launcher_app::host::{AppEvent, ExitEvent};
+use ro_launcher_app::models::autobuff::AutobuffStatusEvent;
+use ro_launcher_app::models::autopot::AutopotStatusEvent;
 use ro_launcher_app::models::progress::ProgressEvent;
+use ro_launcher_app::models::spammer::SpammerStatusEvent;
 
 pub const MAX_LOG_LINES: usize = 500;
 
@@ -20,6 +23,9 @@ pub struct Mail {
     pub progress: Option<ProgressEvent>,
     pub exits: Vec<ExitEvent>,
     pub clients_changed: bool,
+    pub autopot: Option<AutopotStatusEvent>,
+    pub autobuff: Option<AutobuffStatusEvent>,
+    pub spammer: Option<SpammerStatusEvent>,
 }
 
 #[derive(Clone)]
@@ -60,11 +66,11 @@ impl Outbox {
                     mail.clients_changed = true;
                 }
                 AppEvent::GameClient(_) => mail.clients_changed = true,
-                // The window has no combat tools or updater yet.
-                AppEvent::AutopotStatus(_)
-                | AppEvent::AutobuffStatus(_)
-                | AppEvent::SpammerStatus(_)
-                | AppEvent::Update(_) => return,
+                AppEvent::AutopotStatus(status) => mail.autopot = Some(status),
+                AppEvent::AutobuffStatus(status) => mail.autobuff = Some(status),
+                AppEvent::SpammerStatus(status) => mail.spammer = Some(status),
+                // The window has no updater yet.
+                AppEvent::Update(_) => return,
             }
         }
         // A full channel means a wake-up is already pending and will find this mail too.

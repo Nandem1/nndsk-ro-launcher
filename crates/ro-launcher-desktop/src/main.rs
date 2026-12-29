@@ -1,8 +1,10 @@
 //! GPUI window for the launcher. All behaviour lives in `ro-launcher-app`; this crate draws it.
 
 mod backend;
+mod combat;
 mod inbox;
 mod launcher;
+mod saves;
 mod theme;
 mod ui;
 
@@ -29,7 +31,7 @@ fn run() {
             theme::apply(cx);
             cx.on_window_closed(|cx, _| cx.quit()).detach();
             let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(None, size(px(1180.), px(760.)), cx)),
+                window_bounds: Some(WindowBounds::centered(None, size(px(1280.), px(860.)), cx)),
                 window_min_size: Some(size(px(940.), px(620.))),
                 app_id: Some("ro-launcher".into()),
                 titlebar: Some(TitlebarOptions {

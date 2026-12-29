@@ -35,6 +35,11 @@ pub async fn update_spammer_config(
     config: ro_tools_core::SpammerConfig,
 ) -> Result<(), String> {
     let _tool_lifecycle = state.tool_lifecycle.lock().await;
+    // Checked under the lock: a change that arrives after the player switched it off must not
+    // switch it on again.
+    if !state.spammer.is_running().await {
+        return Ok(());
+    }
     state.game.sole_running_pid()?;
 
     start_session(app, &state.spammer, state.input.clone(), config).await

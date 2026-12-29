@@ -1,4 +1,5 @@
-const SPAMMER_KEY_LABELS: &[&str] = &[
+/// Every key the tools can press, in keyboard order: F1-F9, 1-0 and the three letter rows.
+pub const SPAMMER_KEY_LABELS: &[&str] = &[
     "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "1", "2", "3", "4", "5", "6", "7", "8",
     "9", "0", "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "A", "S", "D", "F", "G", "H", "J",
     "K", "L", "Z", "X", "C", "V", "B", "N", "M",

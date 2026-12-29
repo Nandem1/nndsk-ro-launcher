@@ -16,7 +16,9 @@ use ro_launcher_app::models::server::ServerConfig;
 use ro_launcher_app::models::settings::AppSettings;
 
 use crate::backend::Backend;
+use crate::combat::Combat;
 use crate::inbox::{Inbox, MAX_LOG_LINES, Mail};
+use crate::saves::Unsaved;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Activity {
@@ -37,7 +39,7 @@ pub enum Environment {
 }
 
 pub struct Launcher {
-    backend: Backend,
+    pub backend: Backend,
     pub servers: Vec<ServerConfig>,
     pub selected: Option<String>,
     pub settings: Option<AppSettings>,
@@ -48,6 +50,7 @@ pub struct Launcher {
     pub progress: Option<ProgressEvent>,
     pub error: Option<String>,
     pub logs: VecDeque<String>,
+    pub combat: Combat,
     operation: String,
     /// Cleared when the selection changes, so a pending preparation does not start building.
     wanted: Arc<AtomicBool>,
@@ -70,6 +73,7 @@ impl Launcher {
             progress: None,
             error: None,
             logs: VecDeque::new(),
+            combat: Combat::new(),
             operation: String::new(),
             wanted: Arc::new(AtomicBool::new(true)),
             check: 0,
@@ -101,6 +105,8 @@ impl Launcher {
                 self.progress = Some(progress);
             }
         }
+        self.combat
+            .receive(mail.autopot, mail.autobuff, mail.spammer);
         for exit in mail.exits {
             self.report_exit(exit);
         }
@@ -139,7 +145,10 @@ impl Launcher {
                     return;
                 }
                 match result {
-                    Ok(clients) => this.clients = clients,
+                    Ok(clients) => {
+                        this.combat.follow(&clients);
+                        this.clients = clients;
+                    }
                     Err(error) => this.error = Some(error),
                 }
                 cx.notify();
@@ -258,21 +267,22 @@ impl Launcher {
         self.save_servers(servers, selected, cx);
     }
 
+    /// Adding or removing keeps the window busy until it is on disk, because playing needs it.
     fn save_servers(
         &mut self,
         servers: Vec<ServerConfig>,
         selected: Option<String>,
         cx: &mut Context<Self>,
     ) {
-        let saved = servers.clone();
-        self.save(
-            move |app| api::save_servers(app, saved),
-            move |this| {
-                this.servers = servers;
-                this.selected = selected;
-            },
-            cx,
-        );
+        if self.busy() {
+            return;
+        }
+        self.activity = Activity::Saving;
+        self.error = None;
+        self.servers = servers;
+        self.selected = selected;
+        let request = self.backend.save(Unsaved::servers(self.servers.clone()));
+        self.finish_save(async { request.await.map(|_| ()) }, |_| {}, cx);
     }
 
     pub fn set_runner(&mut self, path: String, cx: &mut Context<Self>) {
@@ -295,23 +305,6 @@ impl Launcher {
         self.finish_save(request, move |this| this.settings = Some(settings), cx);
     }
 
-    fn save(
-        &mut self,
-        write: impl FnOnce(&ro_launcher_app::Application) -> Result<(), String> + Send + 'static,
-        apply: impl FnOnce(&mut Self) + 'static,
-        cx: &mut Context<Self>,
-    ) {
-        if self.busy() {
-            return;
-        }
-        self.activity = Activity::Saving;
-        self.error = None;
-        let request = self.backend.run_blocking(write);
-        self.finish_save(request, apply, cx);
-    }
-
-    /// One save at a time, and the window changes only after the disk did: there is nothing to
-    /// reorder or roll back.
     fn finish_save(
         &mut self,
         request: impl Future<Output = Result<(), String>> + 'static,

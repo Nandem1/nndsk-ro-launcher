@@ -44,6 +44,11 @@ impl SessionController {
         Ok(())
     }
 
+    pub async fn is_running(&self) -> bool {
+        let slot = self.task.lock().await;
+        slot.as_ref().is_some_and(|task| !task.join.is_finished())
+    }
+
     pub async fn stop(&self) -> Result<(), String> {
         let mut slot = self.task.lock().await;
         self.stop_locked(&mut slot).await
@@ -128,6 +133,26 @@ mod tests {
 
         controller.stop().await.unwrap();
         assert_eq!(active.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn running_means_started_and_not_finished() {
+        let controller = controller(Duration::from_secs(1));
+        assert!(!controller.is_running().await);
+        controller
+            .replace(|mut stop_rx| async move {
+                let _ = stop_rx.changed().await;
+            })
+            .await
+            .unwrap();
+        assert!(controller.is_running().await);
+        controller.stop().await.unwrap();
+        assert!(!controller.is_running().await);
+
+        controller.replace(|_stop_rx| async {}).await.unwrap();
+        while controller.is_running().await {
+            tokio::task::yield_now().await;
+        }
     }
 
     #[tokio::test]

@@ -1,3 +1,5 @@
+mod combat;
+mod controls;
 mod play;
 mod runner;
 mod servers;
@@ -10,6 +12,7 @@ use gpui_kit::*;
 
 use crate::launcher::Launcher;
 use crate::theme::*;
+use combat::CombatView;
 use runner::RunnerOption;
 
 /// The whole window: server and runner on the left, state and logs on the right.
@@ -23,6 +26,7 @@ pub struct Shell {
     runners: Entity<SelectState<Vec<RunnerOption>>>,
     shown_runners: Vec<RunnerOption>,
     fields: Vec<(String, Entity<InputState>)>,
+    combat: Entity<CombatView>,
     logs: ScrollHandle,
 }
 
@@ -48,6 +52,7 @@ impl Shell {
         })
         .detach();
         Self {
+            combat: cx.new(|cx| CombatView::new(launcher.clone(), window, cx)),
             launcher,
             name: cx.new(|cx| InputState::new(window, cx).placeholder("Nombre del servidor")),
             executable: cx
@@ -63,7 +68,7 @@ impl Shell {
 
     fn render_logs(&self, cx: &App) -> impl IntoElement {
         let logs = &self.launcher.read(cx).logs;
-        panel("Logs").flex_1().min_h_0().child(
+        panel("Logs").flex_none().h(px(150.)).child(
             div()
                 .id("logs")
                 .track_scroll(&self.logs)
@@ -130,7 +135,19 @@ impl Render for Shell {
                             .flex_1()
                             .min_w_0()
                             .gap_3()
-                            .child(self.render_status(cx))
+                            .child(
+                                div()
+                                    .id("main")
+                                    .flex_1()
+                                    .min_h_0()
+                                    .overflow_y_scroll()
+                                    .child(
+                                        v_flex()
+                                            .gap_3()
+                                            .child(self.render_status(cx))
+                                            .child(self.combat.clone()),
+                                    ),
+                            )
                             .child(self.render_logs(cx)),
                     ),
             )

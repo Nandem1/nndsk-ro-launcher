@@ -7715,6 +7715,7 @@ dependencies = [
  "gpui-kit",
  "gpui_platform",
  "ro-launcher-app",
+ "ro-tools-core",
  "tokio",
  "uuid",
 ]
