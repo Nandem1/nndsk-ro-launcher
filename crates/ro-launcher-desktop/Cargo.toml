@@ -1,7 +1,7 @@
 [package]
 name = "ro-launcher-desktop"
 # The version players see and the updater compares. scripts/bump-version.mjs keeps it in step.
-version = "0.6.0"
+version = "0.6.1"
 edition = "2024"
 description = "RO-Launcher: the window."
 
