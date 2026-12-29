@@ -45,8 +45,5 @@ jobs:
       - name: Install repository Rust toolchain
         run: rustup self update && rustup toolchain install --no-self-update
       - run: node scripts/check-toolchain-invariants.mjs
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          shared-key: cargo-audit
-      - run: cargo install cargo-audit --locked --version 0.22.2
+      - run: scripts/install-cargo-audit.sh
       - run: node scripts/dependency-audit-policy.mjs cargo

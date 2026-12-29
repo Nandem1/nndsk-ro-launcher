@@ -103,10 +103,9 @@ jobs:
         run: node scripts/dependency-audit-policy.mjs npm
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - run: scripts/install-cargo-audit.sh
       - name: RustSec audit
-        run: |
-          cargo install cargo-audit --locked --version 0.22.2
-          node scripts/dependency-audit-policy.mjs cargo
+        run: node scripts/dependency-audit-policy.mjs cargo
       # Unsigned on purpose: the updater signature is produced by the sign job.
       - name: Build unsigned AppImage
         env:
