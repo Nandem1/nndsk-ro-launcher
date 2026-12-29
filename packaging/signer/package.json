@@ -1,0 +1,8 @@
+{
+  "name": "ro-launcher-signer",
+  "description": "Signs releases. Nothing here ships with the launcher.",
+  "private": true,
+  "dependencies": {
+    "@tauri-apps/cli": "2.12.4"
+  }
+}

@@ -7,9 +7,10 @@
 # 2. ro-launcher starts through the bundle's own AppRun environment (bundled libraries and hooks),
 #    which proves the dynamic loader resolves it, and reaches main's argument validation without a
 #    display or touching user data.
-# 3. ro-inputd starts and speaks its JSON protocol. An invalid trigger makes it stop at argument
+# 3. The AppImage opens its window in an empty HOME, on a screen without a GPU.
+# 4. ro-inputd starts and speaks its JSON protocol. An invalid trigger makes it stop at argument
 #    validation: without triggers it defaults to F1 and would grab the host's real keyboards.
-# 4. The extracted ro-sessiond passes the orphan_reparent integration suite (subreaper, Yama=1
+# 5. The extracted ro-sessiond passes the orphan_reparent integration suite (subreaper, Yama=1
 #    memory access, batching, shutdown grace, 100 cycles without zombies) via
 #    RO_SESSIOND_TEST_BINARY. The suite fails unless the host is at ptrace_scope=1.
 set -euo pipefail
@@ -49,6 +50,22 @@ if [[ $launcher_status -ne 2 || $launcher_out != *"La importación requiere una 
   exit 1
 fi
 
+echo "== the window opens"
+mkdir "$work/home"
+window='for _ in $(seq 60); do
+  if xwininfo -root -tree | grep -F "\"RO-Launcher\""; then exit 0; fi
+  kill -0 "$launcher" || break
+  sleep 0.5
+done
+exit 1'
+if ! HOME="$work/home" timeout 60 xvfb-run --auto-servernum --server-args="-screen 0 1440x960x24" \
+  bash -c "env -u WAYLAND_DISPLAY \"\$0\" >\"\$1\" 2>&1 & launcher=\$!; trap 'kill \$launcher' EXIT; $window" \
+  "$root/AppRun" "$work/window.log"; then
+  echo "the window did not open:" >&2
+  cat "$work/window.log" >&2
+  exit 1
+fi
+
 echo "== ro-inputd JSON protocol"
 inputd_out=$(timeout 10 "$bin/ro-inputd" --json --triggers not-a-key </dev/null)
 node -e '
@@ -78,6 +95,7 @@ fi
   (cd "$root" && sha256sum usr/bin/ro-launcher usr/bin/ro-inputd usr/bin/ro-sessiond)
   (cd "$root" && ls -la usr/bin/ro-launcher usr/bin/ro-inputd usr/bin/ro-sessiond)
   echo "ro-launcher AppRun argument validation: exit $launcher_status"
+  echo "window: opened under Xvfb"
   echo "ro-inputd --json --triggers not-a-key: $inputd_out"
   echo "ro-sessiond: $(grep -F 'orphan_reparent integration tests passed' "$sessiond_log")"
 } >"$evidence"

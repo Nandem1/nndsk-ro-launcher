@@ -7,7 +7,7 @@ import { workflowJobs } from './release-workflow-policy.mjs'
 const RUST_INSTALL =
   'rustup self update && rustup toolchain install --no-self-update'
 const REQUIRED_JOBS = {
-  '.github/workflows/ci.yml': ['quality', 'release-cache'],
+  '.github/workflows/ci.yml': ['quality', 'appimage'],
   '.github/workflows/release.yml': [
     'release-config',
     'build',
@@ -18,7 +18,7 @@ const REQUIRED_JOBS = {
 }
 const RUST_JOBS = new Set([
   'ci.yml:quality',
-  'ci.yml:release-cache',
+  'ci.yml:appimage',
   'release.yml:build',
   'dependency-audit.yml:rustsec',
 ])
@@ -83,7 +83,7 @@ function jobErrors(path, name, text) {
   for (const index of nodeSetups) {
     const step = steps[index]
     if (
-      !/^ {6}- uses: actions\/setup-node@[a-f0-9]{40}(?: #[^\n]*)?\n {8}with:\n {10}node-version-file: \.nvmrc(?:\n {10}cache: npm)?$/.test(
+      !/^ {6}- uses: actions\/setup-node@[a-f0-9]{40}(?: #[^\n]*)?\n {8}with:\n {10}node-version-file: \.nvmrc$/.test(
         step,
       )
     )
@@ -144,27 +144,8 @@ export function toolchainInvariantErrors(files) {
     errors.push(
       '.nvmrc must contain one exact Node X.Y.Z release and a newline',
     )
-  try {
-    const pkg = JSON.parse(files['package.json'])
-    if (pkg.engines?.node !== '>=22')
-      errors.push(
-        'package.json engines.node must retain the >=22 compatibility contract',
-      )
-    if (Number(files['.nvmrc']?.split('.')[0]) < 22)
-      errors.push('.nvmrc must satisfy engines.node >=22')
-    for (const [name, command] of Object.entries(pkg.scripts ?? {})) {
-      if (
-        /cargo\s+\+|rustup\s+(default|override)|RUSTUP_TOOLCHAIN\s*=|npm\s+(install|i)\s+.*(-g|--global)\b|npx\s+(?!--no-install\s)/.test(
-          command,
-        )
-      )
-        errors.push(
-          `package.json scripts.${name}: bypasses repository toolchains or lockfile tools`,
-        )
-    }
-  } catch {
-    errors.push('package.json must be present and valid JSON')
-  }
+  if (Number(files['.nvmrc']?.split('.')[0]) < 22)
+    errors.push('.nvmrc must be 22 or later: the scripts use its test runner')
 
   for (const [path, names] of Object.entries(REQUIRED_JOBS)) {
     if (!(path in files)) {
@@ -241,7 +222,7 @@ export function toolchainInvariantErrors(files) {
 
 export function checkToolchainInvariants(root) {
   const files = {}
-  for (const path of ['rust-toolchain.toml', '.nvmrc', 'package.json']) {
+  for (const path of ['rust-toolchain.toml', '.nvmrc']) {
     try {
       files[path] = readFileSync(join(root, path), 'utf8')
     } catch (error) {

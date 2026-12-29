@@ -24,8 +24,6 @@ instalación; cambiar el predeterminado global no la modifica.
 - La operación pertenece al backend y continúa al cerrar el modal. Conserva el lease del
   supervisor y el bloqueo exclusivo del prefijo hasta que terminan los procesos de
   aplicación, incluidos hijos cuyo bootstrapper terminó y borró `WINEPREFIX`.
-- La entrada IPC síncrona despacha la operación mediante `tauri::async_runtime::spawn`.
-  No presupone un runtime Tokio activo en el hilo GTK/WebKit que recibe el comando.
 - La cancelación durante preparación espera que termine el paso transaccional. Durante la
   ejecución, termina el controlador y apaga/recolecta los procesos de esa sesión. Otro
   prefijo y sus clientes continúan independientes.

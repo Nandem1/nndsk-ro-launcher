@@ -92,48 +92,24 @@ pub fn file_label(path: &Path) -> String {
         .to_string()
 }
 
-pub fn find_bundled_sidecar_in(directory: &Path, stem: &str) -> Option<PathBuf> {
-    let exact = directory.join(stem);
-    if exact.is_file() {
-        return Some(exact);
-    }
-    let prefix = format!("{stem}-");
-    let Ok(entries) = std::fs::read_dir(directory) else {
-        return None;
-    };
-    let mut matches: Vec<PathBuf> = entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.is_file()
-                && path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name == stem || name.starts_with(&prefix))
-        })
-        .collect();
-    matches.sort();
-    matches.into_iter().next()
-}
-
-pub fn bundled_sidecar_path_from(stem: &str, directory: Option<&Path>) -> PathBuf {
-    if let Some(dir) = directory {
-        return find_bundled_sidecar_in(dir, stem).unwrap_or_else(|| dir.join(stem));
-    }
-    PathBuf::from(format!("/nonexistent/ro-launcher/{stem}"))
-}
-
-pub fn bundled_sidecar_path(stem: &str) -> PathBuf {
+/// Next to the launcher, where the package puts it. Never looked up in `PATH`: without a directory it
+/// is a path that cannot exist.
+pub fn bundled_sidecar_path(name: &str) -> PathBuf {
     let directory = std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(Path::to_path_buf));
-    bundled_sidecar_path_from(stem, directory.as_deref())
+    sidecar_in(directory, name)
+}
+
+fn sidecar_in(directory: Option<PathBuf>, name: &str) -> PathBuf {
+    directory
+        .unwrap_or_else(|| "/nonexistent/ro-launcher".into())
+        .join(name)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn unique_dir() -> PathBuf {
@@ -171,26 +147,9 @@ mod tests {
 
     #[test]
     fn bundled_sidecar_never_falls_back_to_path() {
-        let dir = unique_dir();
-        let missing = bundled_sidecar_path_from("ro-inputd", Some(&dir));
-        assert!(missing.is_absolute());
-        assert_eq!(missing, dir.join("ro-inputd"));
-        assert!(!missing.as_os_str().eq("ro-inputd"));
-
-        let no_exe_dir = bundled_sidecar_path_from("ro-sessiond", None);
-        assert!(no_exe_dir.is_absolute());
-        assert_eq!(
-            no_exe_dir,
-            PathBuf::from("/nonexistent/ro-launcher/ro-sessiond")
-        );
-
-        let binary = dir.join("ro-sessiond-x86_64-unknown-linux-gnu");
-        std::fs::write(&binary, b"sidecar").unwrap();
-        let mut perms = std::fs::metadata(&binary).unwrap().permissions();
-        perms.set_mode(0o755);
-        std::fs::set_permissions(&binary, perms).unwrap();
-        let found = find_bundled_sidecar_in(&dir, "ro-sessiond").unwrap();
-        assert_eq!(found, binary);
-        std::fs::remove_dir_all(dir).unwrap();
+        let found = sidecar_in(Some("/opt/launcher".into()), "ro-inputd");
+        assert_eq!(found, PathBuf::from("/opt/launcher/ro-inputd"));
+        assert!(sidecar_in(None, "ro-sessiond").is_absolute());
+        assert!(!sidecar_in(None, "ro-sessiond").exists());
     }
 }

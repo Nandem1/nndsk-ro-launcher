@@ -15,11 +15,9 @@ import {
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { loadFiles, readVersion } from './bump-version.mjs'
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const tauriConfig = JSON.parse(
-  readFileSync(join(projectRoot, 'src-tauri', 'tauri.conf.json'), 'utf8'),
-)
 const appImageArchitecture = {
   arm64: 'aarch64',
   x64: 'amd64',
@@ -29,12 +27,8 @@ if (!appImageArchitecture) {
   throw new Error(`Arquitectura no soportada para AppImage: ${process.arch}`)
 }
 
-const { productName, version } = tauriConfig
-if (typeof productName !== 'string' || typeof version !== 'string') {
-  throw new Error(
-    'productName y version deben estar definidos en src-tauri/tauri.conf.json',
-  )
-}
+const productName = 'RO-Launcher'
+const version = readVersion(loadFiles())
 
 const artifactPath = join(
   projectRoot,

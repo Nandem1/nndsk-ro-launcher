@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Release-side mirror of tauri-plugin-updater's signature check, plus the latest.json writer.
+// Release-side mirror of the launcher's signature check, plus the latest.json writer.
 //
 // The signing job only signs. The publish job, which never sees the private key, uses this script
-// to prove that the detached signature verifies against the pubkey embedded in tauri.conf.json and
-// that its trusted comment binds the exact release version (`requireSignedVersion`). Only then is
-// latest.json written. The checks follow tauri-plugin-updater 2.12 `verify_signature` and
-// minisign-verify: Ed25519 over BLAKE2b-512(file) for prehashed `ED` signatures (or the raw file
-// for legacy `Ed`), then a global Ed25519 signature over `signature || trusted_comment`.
+// to prove that the detached signature verifies against the pubkey embedded in the launcher and
+// that its trusted comment binds the exact release version. Only then is latest.json
+// written. The checks follow updater/release.rs and minisign-verify: Ed25519 over
+// BLAKE2b-512(file), for prehashed `ED` signatures only, as
+// installed launchers do, then a global Ed25519 signature over `signature || trusted_comment`.
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import { createReadStream, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex')
-// tauri-plugin-updater looks for `{os}-{arch}-{installer}` first and then `{os}-{arch}`.
+// Launchers up to 0.4.1 look for `{os}-{arch}-{installer}` first and then `{os}-{arch}`.
 export const UPDATER_PLATFORMS = ['linux-x86_64', 'linux-x86_64-appimage']
 
 function fail(message) {
@@ -50,8 +50,8 @@ export function parseSignature(signatureB64) {
   const bin = Buffer.from((lines[1] ?? '').trim(), 'base64')
   if (bin.length !== 74) fail('signature line has the wrong length')
   const algorithm = bin.subarray(0, 2).toString('latin1')
-  if (algorithm !== 'Ed' && algorithm !== 'ED')
-    fail(`unsupported signature algorithm ${algorithm}`)
+  // Installed launchers reject the legacy algorithm.
+  if (algorithm !== 'ED') fail(`unsupported signature algorithm ${algorithm}`)
   const trustedLine = lines[2] ?? ''
   if (!trustedLine.startsWith('trusted comment: '))
     fail('signature has no trusted comment line')
@@ -59,7 +59,6 @@ export function parseSignature(signatureB64) {
   if (globalSignature.length !== 64)
     fail('global signature has the wrong length')
   return {
-    prehashed: algorithm === 'ED',
     keyId: bin.subarray(2, 10),
     signature: bin.subarray(10),
     trustedComment: trustedLine.slice('trusted comment: '.length),
@@ -67,7 +66,7 @@ export function parseSignature(signatureB64) {
   }
 }
 
-/** Same parsing as tauri-plugin-updater `signed_version`: tab separated `key:value` fields. */
+/** Same parsing as updater/release.rs: tab separated `key:value` fields. */
 export function signedVersion(trustedComment) {
   for (const field of trustedComment.split('\t')) {
     if (field.startsWith('version:')) return field.slice('version:'.length)
@@ -95,10 +94,8 @@ export async function verifyUpdaterSignature({
   const sig = parseSignature(signatureB64)
   if (!pub.keyId.equals(sig.keyId))
     fail('signature key id does not match the updater pubkey')
-  const message = sig.prehashed
-    ? await blake2b512File(filePath)
-    : readFileSync(filePath)
-  if (!verify(null, message, pub.key, sig.signature))
+  const digest = await blake2b512File(filePath)
+  if (!verify(null, digest, pub.key, sig.signature))
     fail('file signature is invalid')
   const global = Buffer.concat([
     sig.signature,
@@ -136,13 +133,14 @@ export function buildUpdaterManifest({ version, signatureB64, url, pubDate }) {
   }
 }
 
+/** The key installed launchers trust, from the source they are built from. */
 function configuredPubkey() {
-  const conf = JSON.parse(
-    readFileSync(join(root, 'src-tauri', 'tauri.conf.json'), 'utf8'),
+  const source = readFileSync(
+    join(root, 'crates/ro-launcher-app/src/updater/release.rs'),
+    'utf8',
   )
-  const pubkey = conf.plugins?.updater?.pubkey
-  if (typeof pubkey !== 'string' || pubkey.trim() === '')
-    fail('tauri.conf.json has no pubkey')
+  const pubkey = source.match(/^const PUBLIC_KEY: &str = "([^"]+)";$/m)?.[1]
+  if (!pubkey) fail('updater/release.rs has no PUBLIC_KEY')
   return pubkey
 }
 

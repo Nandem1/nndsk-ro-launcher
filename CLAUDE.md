@@ -14,19 +14,18 @@ The final design and audit record for Wine session supervision lives in
 
 ## Project orientation
 
-RO-Launcher is a Linux-first Tauri v2 application for Ragnarok Online:
+RO-Launcher is a Linux-first Rust application for Ragnarok Online:
 
-- React 18, TypeScript, Tailwind, Zustand, and Vite in `src/`;
+- the GPUI window, and the program players open, in `crates/ro-launcher-desktop`;
 - launcher backend without any UI dependency in `crates/ro-launcher-app`;
-- Tauri host (window, thin commands, event mapping, signed updates) in `src-tauri/src/`;
 - platform-neutral contracts in `crates/ro-tools-core`;
 - Linux process, memory, evdev, and uinput adapters in `crates/ro-tools-linux`;
 - input sidecar in `crates/ro-inputd`;
 - Wine session protocol in `crates/ro-session-protocol`;
 - POSIX subreaper sidecar in `crates/ro-sessiond`.
 
-Keep Tauri commands thin, feature behavior in `tools/` or `src/features/<domain>/`, serialized IPC
-models in `models/`, and genuinely shared infrastructure in `utils/` or `src/shared/`.
+Node only runs the release scripts in `scripts/` and the signer in `packaging/signer`. Keep the window
+thin: feature behavior lives in the backend's `tools/`, and the window calls `api`.
 
 ## Required completion workflow
 
@@ -50,25 +49,19 @@ shutdown, and repeated cycles without zombies.
 ## Commands
 
 ```bash
-# Desktop development smoke; builds both sidecars first
-npm run tauri:dev
+# Open the window; the sidecars must be next to it
+cargo build -p ro-inputd -p ro-sessiond && cargo run -p ro-launcher-desktop
 
-# Frontend gate
-npm run lint
-npm run format:check
-npm test
-npm run build
-
-# Rust gate, including integration fixtures hidden behind features
+# Gate, including integration fixtures hidden behind features
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
+node --test "scripts/tests/*.test.mjs"
+node scripts/check-release-invariants.mjs
 
-# Production artifacts
-npm run tauri:build
-npm run tauri:build:appimage
-RO_LAUNCHER_DISCORD_APPLICATION_ID=<id> npm run tauri:build:appimage
-npm run install:nndsk
+# Production artifact
+RO_LAUNCHER_DISCORD_APPLICATION_ID=<id> scripts/build-appimage.sh
+node scripts/install-nndsk.mjs
 ```
 
 Generated bundles belong under `target/release/bundle/` and must never be committed. For sidecar or

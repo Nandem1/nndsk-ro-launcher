@@ -1,0 +1,20 @@
+[package]
+name = "ro-launcher-desktop"
+# The version players see and the updater compares. scripts/bump-version.mjs keeps it in step.
+version = "0.5.0"
+edition = "2024"
+description = "RO-Launcher: the window."
+
+[dependencies]
+ro-launcher-app = { path = "../ro-launcher-app" }
+ro-tools-core = { path = "../ro-tools-core" }
+gpui-kit = { version = "1.2", default-features = false, features = ["gpui-pre", "component", "assets", "x11"] }
+# gpui-kit only forwards `x11`; Wayland has to be switched on here.
+gpui_platform = { version = "0.3", features = ["wayland", "x11"] }
+futures = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+gpui-kit = { version = "1.2", default-features = false, features = ["test-support"] }

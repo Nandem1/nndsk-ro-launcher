@@ -139,7 +139,7 @@ patcher handoff -> Handoff(new identity)
 cambio de config -> ApplyOverrides(server)
 cliente termina -> Unregister(client)
 último cliente / disable -> clear_activity
-cierre Tauri -> Shutdown
+cierre del launcher -> Shutdown
 ```
 
 `client_id` es la clave lógica y `(pid, start_time)` protege el acceso al proceso. Handoff invalida
@@ -192,7 +192,7 @@ release validada para esta feature se debe comprobar con el AppImage instalado:
 El Application ID debe inyectarse al build o al proceso mediante environment, por ejemplo:
 
 ```bash
-RO_LAUNCHER_DISCORD_APPLICATION_ID=<id> npm run tauri:build:appimage
+RO_LAUNCHER_DISCORD_APPLICATION_ID=<id> scripts/build-appimage.sh
 ```
 
 No se hardcodea en settings ni se solicita al usuario final.

@@ -33,57 +33,27 @@ function stepContaining(jobText, needle) {
   return steps.find((step) => step.includes(needle)) ?? null
 }
 
-export const FIXTURE_FEATURE = 'updater-e2e'
-const RELEASE_BUILD =
-  'run: npx --no-install tauri build --bundles appimage --config \'{"bundle":{"createUpdaterArtifacts":false}}\''
+const RELEASE_BUILD = 'run: scripts/build-appimage.sh'
 
-/**
- * The self-updating fixture must be unreachable from a release: not a default feature, not
- * requested by the Tauri config, an npm script or the release and CI build jobs.
- */
-export function updaterFixtureErrors({
-  cargoToml,
-  tauriConf,
-  packageJson,
-  releaseYaml,
-  tauriConfigs,
-}) {
+/** What ships must come from one build, by the packaging script, without optional code in it. */
+export function releaseBuildErrors({ releaseYaml, manifest }) {
   const errors = []
-  // Compared whole: TOML allows arrays over several lines, so a line-based search can be evaded.
-  const features = cargoToml.match(/^\[features\]\n([\s\S]*?)(?=^\[|$(?![\s\S]))/m)
-  const declared = (features?.[1] ?? '')
-    .replace(/#.*$/gm, '')
-    .replace(/\s+/g, '')
-  if (declared !== 'updater-e2e=[]')
-    errors.push(
-      `Cargo.toml: features must be exactly the empty ${FIXTURE_FEATURE}; nothing may enable it`,
-    )
-  if (tauriConf.build?.features !== undefined)
-    errors.push('tauri.conf.json: build.features must stay unset')
-  for (const [name, command] of Object.entries(packageJson.scripts ?? {})) {
-    if (command.includes(FIXTURE_FEATURE) || command.includes('--all-features'))
-      errors.push(`package.json scripts.${name}: must not build the fixture`)
-  }
-  // The release may lint every feature, but only this exact command may produce the binary. An
-  // extra --config could replace the trusted key or endpoint without touching tauri.conf.json.
+  if (/^\[features\]/m.test(manifest))
+    errors.push('ro-launcher-desktop must not have optional features')
   const lines = releaseYaml
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => !line.startsWith('#'))
-  const builds = lines.filter((line) => /\btauri\b.*\bbuild\b/.test(line))
+  const builds = lines.filter((line) => line.includes('build-appimage'))
   if (builds.length !== 1 || builds[0] !== RELEASE_BUILD)
-    errors.push(`release.yml: the only app build must be exactly: ${RELEASE_BUILD}`)
-  for (const line of lines) {
-    if (
-      line.includes(FIXTURE_FEATURE) ||
-      /RO_UPDATER_E2E|TAURI_CONFIG/.test(line) ||
-      (/cargo build/.test(line) && /--all-features|--features|\s-F\s/.test(line))
+    errors.push(
+      `release.yml: the only app build must be exactly: ${RELEASE_BUILD}`,
     )
-      errors.push(`release.yml: not allowed in a release: ${line}`)
-  }
-  for (const file of tauriConfigs)
-    if (file !== 'tauri.conf.json')
-      errors.push(`src-tauri/${file}: would override tauri.conf.json in a release`)
+  for (const line of lines)
+    if (/\bcargo (build|rustc|run)\b|RUSTFLAGS|CARGO_/.test(line))
+      errors.push(
+        `release.yml: only ${RELEASE_BUILD} may shape the build: ${line}`,
+      )
   return errors
 }
 
@@ -225,14 +195,9 @@ export function releaseWorkflowErrors(yaml) {
   } else if (/npm (ci|install|run)|cargo |npx /.test(signStep)) {
     errors.push('the signing step must not run npm, npx or cargo')
   }
-  if (!/npm ci --ignore-scripts/.test(jobs.sign)) {
+  if (!/npm ci --prefix packaging\/signer --ignore-scripts/.test(jobs.sign)) {
     errors.push(
-      'the sign job must install the CLI with npm ci --ignore-scripts',
-    )
-  }
-  if (!jobs.build.includes('createUpdaterArtifacts":false')) {
-    errors.push(
-      'the build job must produce an unsigned AppImage (createUpdaterArtifacts false)',
+      'the sign job must install the CLI with npm ci --prefix packaging/signer --ignore-scripts',
     )
   }
   if (!jobs.build.includes('scripts/smoke-release-artifact.sh')) {

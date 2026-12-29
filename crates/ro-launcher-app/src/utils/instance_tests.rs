@@ -144,7 +144,7 @@ fn instance_child() {
             let mut line = String::new();
             std::io::stdin().lock().read_line(&mut line).unwrap();
             assert_eq!(line, "exit\n");
-            // Model Tauri's final process::exit: no Drop, only kernel release of ownership.
+            // A final process::exit: no Drop, only kernel release of ownership.
             std::process::exit(0);
         }
         Err(OperationLockError::Busy(_)) => {

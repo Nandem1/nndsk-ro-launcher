@@ -5,7 +5,7 @@ name: Release
 # The AppImage that passes the smoke test is uploaded once as a workflow artifact and its SHA-256
 # travels through job outputs. sign and publish re-check that hash, so the published bytes are the
 # tested bytes. The signing key is referenced in exactly one step of the sign job, which runs only
-# the Tauri CLI signer; no npm install script, build.rs, Vite or cargo build runs with it.
+# the Tauri CLI signer; no npm install script, build.rs or cargo build runs with it.
 #
 # Every `uses:` is pinned to a full commit SHA. To update one, resolve the tag you reviewed and
 # replace both the SHA and the trailing comment, for example:
@@ -60,7 +60,7 @@ jobs:
 
       # The full quality gate (tests included) already ran in ci.yml for this commit.
       # Require that evidence instead of repeating it; it also guarantees the release
-      # cache from ci.yml's release-cache job was saved.
+      # cache from ci.yml's appimage job was saved.
       - name: Require green CI on main for this commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -77,14 +77,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-          cache: npm
 
       - name: Install repository Rust toolchain
         run: rustup self update && rustup toolchain install --no-self-update
 
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
-          # Warmed by the release-cache job of ci.yml on main. A tag-scoped cache could
+          # Warmed by the appimage job of ci.yml on main. A tag-scoped cache could
           # not be restored by the next tag, so never save one from here.
           shared-key: release-ubuntu-24.04
           save-if: false
@@ -100,38 +99,26 @@ jobs:
       - name: Tag matches version files
         run: node scripts/check-release-invariants.mjs --tag "${GITHUB_REF_NAME}"
 
-      - name: Runtime dependency audit (npm)
+      - name: Signer dependency audit (npm)
         run: node scripts/dependency-audit-policy.mjs npm
-      - run: npm ci
-      - run: npm run build
-      - run: npm run lint
-      - run: npm run format:check
       - run: cargo fmt --all -- --check
-      - name: Build sidecars
-        run: cargo build -p ro-inputd -p ro-sessiond
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - name: RustSec audit
         run: |
           cargo install cargo-audit --locked --version 0.22.2
           node scripts/dependency-audit-policy.mjs cargo
-      - name: Build release sidecars
-        run: cargo build -p ro-inputd -p ro-sessiond --release
-
-      # Unsigned on purpose: the updater signature is produced by the sign job. Overriding
-      # createUpdaterArtifacts only skips the in-build signer; the AppImage bytes are the same
-      # updater artifact that tauri build would have signed.
+      # Unsigned on purpose: the updater signature is produced by the sign job.
       - name: Build unsigned AppImage
         env:
           RO_LAUNCHER_DISCORD_APPLICATION_ID: ${{ needs.release-config.outputs.discord_application_id }}
           DISCORD_APPLICATION_ID: ''
-          NO_STRIP: 'true'
-        run: npx --no-install tauri build --bundles appimage --config '{"bundle":{"createUpdaterArtifacts":false}}'
+        run: scripts/build-appimage.sh
 
       - name: Smoke-test the AppImage that will be published
         id: artifact
         run: |
           set -euo pipefail
-          version=$(node -p "require('./package.json').version")
+          version=$(node scripts/bump-version.mjs --show)
           appimage="RO-Launcher_${version}_amd64.AppImage"
           shopt -s nullglob
           images=(target/release/bundle/appimage/RO-Launcher_*_amd64.AppImage)
@@ -177,7 +164,7 @@ jobs:
           node-version-file: .nvmrc
 
       # Installs the lockfile-pinned Tauri CLI. --ignore-scripts: no dependency code runs here.
-      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix packaging/signer --ignore-scripts --no-audit --no-fund
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
@@ -203,7 +190,7 @@ jobs:
             echo "::error::TAURI_SIGNING_PRIVATE_KEY must be non-empty in the release environment"
             exit 1
           fi
-          ./node_modules/.bin/tauri signer sign --app-version "$VERSION" "dist-release/$APPIMAGE" > /dev/null
+          packaging/signer/node_modules/.bin/tauri signer sign --app-version "$VERSION" "dist-release/$APPIMAGE" > /dev/null
           test -s "dist-release/$APPIMAGE.sig"
 
       - name: Verify signature against the embedded updater pubkey

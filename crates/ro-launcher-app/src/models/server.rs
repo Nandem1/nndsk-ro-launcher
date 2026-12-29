@@ -36,6 +36,24 @@ pub struct ServerConfig {
 }
 
 impl ServerConfig {
+    /// A direct launch in its own managed environment, with the global runner.
+    pub fn new(name: impl Into<String>, executable_path: impl Into<String>) -> Self {
+        Self {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: name.into(),
+            executable_path: executable_path.into(),
+            patcher_path: None,
+            wine_prefix: None,
+            prefix_mode: Some(PrefixMode::Isolated),
+            runner: None,
+            installation: None,
+            launch: LaunchConfig::default(),
+            autopot: AutopotConfig::default(),
+            spammer: SpammerConfig::default(),
+            autobuff: AutobuffConfig::default(),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         validate_required("El identificador del servidor", &self.id, 128)?;
         validate_required("El nombre del servidor", &self.name, 80)?;

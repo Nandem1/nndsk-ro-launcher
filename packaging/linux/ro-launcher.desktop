@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=RO-Launcher
+Comment=Launcher de Ragnarok Online para Linux
+Exec=ro-launcher
+Icon=ro-launcher
+Terminal=false
+Categories=Game;
+StartupWMClass=ro-launcher

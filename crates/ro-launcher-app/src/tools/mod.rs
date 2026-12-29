@@ -14,7 +14,7 @@
 //! Añadir una feature nueva:
 //! 1. Dominio reutilizable → `crates/ro-tools-*` (si aplica)
 //! 2. Orquestación → `tools/<feature>/session.rs` (+ módulos internos)
-//! 3. Operación → `api/<feature>.rs` + comando en `src-tauri/src/commands/`
+//! 3. Operación → `api/<feature>.rs` + su uso en `crates/ro-launcher-desktop`
 
 pub(crate) mod artifacts;
 pub mod autobuff;

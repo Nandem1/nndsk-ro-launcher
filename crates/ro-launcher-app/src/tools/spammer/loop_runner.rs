@@ -228,7 +228,9 @@ pub async fn run(
         return;
     }
 
-    let mut child = match tokio::process::Command::new(&inputd_path)
+    let mut command = tokio::process::Command::new(&inputd_path);
+    crate::platform::sanitize_appimage_env(&mut command);
+    let mut child = match command
         .arg("--triggers")
         .arg(&triggers_arg)
         .arg("--json")

@@ -1,11 +1,11 @@
 # ADR-008: capas del backend y ventana reemplazable
 
-| Campo                 | Valor                                                                     |
-| --------------------- | ------------------------------------------------------------------------- |
-| Estado                | Backend aceptado e implementado; el host GPUI es un plan, no una decisión |
-| Fecha                 | 2026-12-28                                                                |
-| Decisión              | Un solo crate de backend, un solo dueño del estado y límites comprobados  |
-| Autoridad relacionada | [`AGENTS.md`](../../AGENTS.md)                                            |
+| Campo                 | Valor                                                                    |
+| --------------------- | ------------------------------------------------------------------------ |
+| Estado                | Aceptado e implementado                                                  |
+| Fecha                 | 2026-12-28                                                               |
+| Decisión              | Un solo crate de backend, un solo dueño del estado y límites comprobados |
+| Autoridad relacionada | [`AGENTS.md`](../../AGENTS.md)                                           |
 
 ## Contexto
 
@@ -16,9 +16,8 @@ bien.
 
 ## Decisión
 
-1. `crates/ro-launcher-app` contiene la lógica de backend y no conoce Tauri ni otra interfaz. `src-tauri`
-   se queda con la ventana, la descarga firmada de actualizaciones y el reinicio. Parte del flujo sigue
-   en TypeScript; abajo está lo que falta por mover.
+1. `crates/ro-launcher-app` contiene la lógica de backend y no conoce ninguna interfaz. Incluye la descarga
+   firmada de actualizaciones. `crates/ro-launcher-desktop` se queda con la ventana y el reinicio.
 2. Un host crea un `Application` y llama a `api`. No accede a repositorios, sesiones ni
    leases; sólo conserva el permiso de reinicio que `api` le entrega.
 3. Los avisos a la ventana son de mejor esfuerzo: no cambian el resultado de una operación.
@@ -35,22 +34,30 @@ bien.
 - Cambiar locks, leases, recuperación, fingerprints o selección de runner a la vez que se mueve código.
 - Mantener dos implementaciones de la misma lógica.
 
-## Plan para GPUI
+## Ventana GPUI
 
-Primero, un binario aparte en Linux con un recorrido completo: arrancar, cargar servidores y settings,
-resolver runner, comprobar, preparar, lanzar, observar, detener y cerrar. Tauri sigue siendo lo que se
-publica hasta decidir con ese resultado.
+`crates/ro-launcher-desktop` reemplazó a Tauri, React y Node. No había usuarios ni datos que conservar, así
+que se retiraron sin convivencia ni migraciones. Queda Node para los scripts de publicación, sin
+paquetes, y el firmador en `packaging/signer`: cambiar de firmador es otra decisión.
 
-Con ese recorrido pasa de TypeScript a Rust la lógica que ambas ventanas necesitan:
+Reglas de esa ventana:
 
-- protección contra copias antiguas al guardar servidores (`servers.store.ts`), lo más urgente;
-- comprobar, preparar y volver a comprobar antes de jugar (`useLaunchGame.ts`);
-- orden de escritura de settings (`settings.store.ts`);
-- selección del runner efectivo (`resolveRunner.ts`);
-- orden entre snapshot y eventos de clientes (`launcher.store.ts`).
-
-Reglas para ese host: el backend corre en Tokio y la interfaz recibe resultados en su propio executor;
-los logs tienen límite, el progreso se agrupa por operación, el estado conserva sólo lo último. Hoy
-cualquier evento puede perderse, así que la vida de un cliente se entrega en orden o se concilia con el
-estado que devuelve `api`; las operaciones síncronas que bloquean se sacan del hilo de la
-interfaz. El updater se porta al final.
+- El backend corre en Tokio; la ventana sólo espera resultados. Lo que bloquea va a un hilo aparte.
+- Los logs tienen límite, el progreso guarda sólo lo último y las salidas de juegos se entregan una a
+  una. La lista de clientes se pide al backend; los eventos sólo avisan de que cambió.
+- Preparar y lanzar son operaciones distintas (`api::prepare_play` y `api::launch_prepared`). Un entorno
+  recién preparado nunca abre el juego solo, y ambas fallan si la configuración guardada cambió.
+- Agregar o quitar un servidor espera al disco. Los ajustes se ven al instante y se escriben en orden; una
+  escritura fallida queda pendiente y se reintenta. Si la lista no se pudo leer, no se escribe.
+- La ventana manda sólo los servidores que cambiaron (`api::change_servers`), nunca la lista completa: así no
+  puede deshacer lo que agregó una instalación.
+- Rearmar lleva la configuración y la carpeta que el jugador confirmó, y se rechaza si el juego está dentro.
+- Un cambio de ajustes lleva el cliente para el que se hizo: nunca llega a otro juego.
+- Los interruptores muestran lo que el backend dice que está corriendo, y lo encendido siempre se puede
+  apagar.
+- Al cerrar se guarda, se deja terminar un cambio de entorno en curso, se detiene todo y se espera un
+  momento al resto.
+- Sólo se reemplaza el AppImage montado que contiene a este programa, y sólo si el archivo es el mismo que
+  al abrir. La ruta la da el runtime del AppImage; uno extraído no se actualiza. La versión que cuenta es la del comentario firmado, no la de `latest.json`.
+- Al reiniciar tras actualizar, el proceso se convierte en la versión nueva y suelta la anterior.
+- Los benchmarks A/B siguen en el backend, pero no tienen pantalla aquí.

@@ -1,4 +1,4 @@
-//! Post-verification activation only. Tauri authenticates the bytes before this call.
+//! Post-verification activation only. `release` authenticates the bytes before this call.
 //! The caller holds F-01's operation gate; cross-process exclusion belongs to F-04.
 
 use std::ffi::OsString;
@@ -8,6 +8,13 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use super::backend::BackendError;
+
+/// `e_machine` of the AppImages this build can run. The manifest says which processor a download is
+/// for, but it is not signed, and an AppImage for another one would leave a launcher that cannot open.
+#[cfg(target_arch = "x86_64")]
+pub(super) const MACHINE: [u8; 2] = 62_u16.to_le_bytes();
+#[cfg(target_arch = "aarch64")]
+pub(super) const MACHINE: [u8; 2] = 183_u16.to_le_bytes();
 
 /// Format defense, not a second authenticity check or a full ELF/filesystem parser.
 /// Releases ship raw ELF64 little-endian type-2 AppImages, not updater archives.
@@ -27,6 +34,11 @@ fn validate_payload(bytes: &[u8]) -> Result<(), BackendError> {
         return Err(BackendError::Install(
             "El updater requiere una cabecera AppImage ELF64 type-2 válida; no acepta tar ni otros paquetes"
                 .into(),
+        ));
+    }
+    if bytes[18..20] != MACHINE {
+        return Err(BackendError::Install(
+            "El AppImage descargado es para otro tipo de procesador".into(),
         ));
     }
     Ok(())

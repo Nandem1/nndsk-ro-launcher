@@ -1,8 +1,8 @@
 //! Launcher backend: servers, prefixes, runners, game sessions, tools and the update state machine.
 //!
 //! This crate must not depend on a UI toolkit. A desktop host implements [`host::HostAdapter`] and
-//! calls [`api`]; `src-tauri` is the only host today. `tools` and `utils` stay private so the
-//! compiler keeps reporting code that no operation reaches.
+//! calls [`api`]. `tools` and `utils` stay private so the compiler keeps reporting code that no
+//! operation reaches.
 
 pub mod api;
 mod application;

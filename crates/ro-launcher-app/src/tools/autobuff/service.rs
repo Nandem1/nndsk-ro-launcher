@@ -48,10 +48,6 @@ impl AutobuffHandle {
         }
     }
 
-    pub fn status(&self) -> AutobuffStatusEvent {
-        self.status.lock().unwrap().clone()
-    }
-
     pub fn update_config(&self, config: AutobuffConfig) -> Result<(), String> {
         self.config_tx
             .lock()
@@ -60,6 +56,10 @@ impl AutobuffHandle {
             .ok_or_else(|| "AutoBuff no está activo".to_string())?
             .send(config.clamped())
             .map_err(|_| "AutoBuff no está activo".to_string())
+    }
+
+    pub async fn is_running(&self) -> bool {
+        self.session.is_running().await
     }
 
     pub async fn stop(&self) -> Result<(), String> {

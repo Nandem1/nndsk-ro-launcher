@@ -5,10 +5,6 @@ use crate::host::AppHost;
 use crate::models::update::UpdateSnapshot;
 use crate::updater::{RelaunchAdmission, UpdateBackend};
 
-pub async fn update_snapshot(state: &Application) -> UpdateSnapshot {
-    state.updates.snapshot().await
-}
-
 /// An unpackaged process reports itself as such and never reaches `backend`.
 pub async fn check_for_update(
     app: AppHost,

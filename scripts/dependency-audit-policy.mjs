@@ -5,11 +5,9 @@
 // was swallowed. This script runs the audit itself, refuses any report it cannot parse, and then
 // applies an explicit policy:
 //
-// - npm runtime graph (`--omit=dev`, conservatively the frontend dependencies used by the
-//   bundled WebView assets, not node_modules shipped as a Node runtime): moderate or worse
-//   blocks; low is reported.
-// - npm dev/build toolchain only: critical blocks; high/moderate/low are reported as warnings so
-//   they stay visible without making every toolchain ReDoS a release blocker.
+// - npm runtime graph (`--omit=dev`) of packaging/signer, the only npm package left. It runs next to
+//   the signing key: moderate or worse blocks; low is reported.
+// - npm development dependencies, if it ever has any: critical blocks; the rest is reported.
 // - RustSec: every vulnerability blocks (Cargo.lock is the shipped binary plus its build graph).
 //   Informational warnings (unmaintained, unsound, yanked) are reported, never hidden.
 import { spawnSync } from 'node:child_process'
@@ -18,6 +16,8 @@ import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
+
+const SIGNER = resolve('packaging/signer')
 
 const SEVERITY_RANK = { info: 0, low: 1, moderate: 2, high: 3, critical: 4 }
 
@@ -262,6 +262,7 @@ function run(command, args) {
     }
   }
   const result = spawnSync(command, args, {
+    cwd: command === 'npm' ? SIGNER : undefined,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   })

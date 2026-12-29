@@ -1,13 +1,8 @@
 node_modules
-dist
-src-tauri/target
 /target
 
 # Claude Code — settings locales (permisos del harness, no compartir)
 .claude/
-
-# Tauri — schemas auto-generados por `cargo build`
-src-tauri/binaries/
 
 # Logs
 *.log
@@ -22,7 +17,7 @@ src-tauri/binaries/
 # Notas locales de auditoría y evidencia de builds (no el producto)
 .audit/
 
-# Claves privadas del updater. El pubkey va en tauri.conf.json.
+# Claves privadas del updater. La pública va en updater/release.rs.
 *.key
 
 # Artefactos AppImage copiados al árbol por error

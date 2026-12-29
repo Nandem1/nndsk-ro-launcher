@@ -15,6 +15,13 @@ use crate::models::{
 use crate::tools::runners::managed_proton_path;
 use crate::utils::{data_file, load_json_recovering, JsonLoadStatus};
 
+/// Edits to the server list, one server at a time.
+#[derive(Debug, Default, Clone)]
+pub struct ServerChanges {
+    pub put: Vec<ServerConfig>,
+    pub removed: Vec<String>,
+}
+
 pub struct ServerRepository {
     lock: Mutex<()>,
     path: PathBuf,
@@ -43,16 +50,7 @@ impl ServerRepository {
             .lock
             .lock()
             .map_err(|_| "El repositorio de servidores está bloqueado")?;
-        let loaded = load_json_recovering(&self.path, |servers: &Vec<ServerConfig>| {
-            validate_servers(servers)
-        })?;
-        notices.record_status(
-            loaded.status,
-            StorageNoticeSource::Servers,
-            "La configuración de servidores fue migrada al formato actual",
-            "Se recuperaron los servidores desde el backup; el archivo dañado fue preservado",
-        )?;
-        let mut servers = loaded.value;
+        let mut servers = self.read(notices)?;
         if let Some(existing) = servers.iter().find(|existing| existing.id == server.id) {
             if existing.installation == server.installation {
                 return Ok(existing.clone());
@@ -72,6 +70,30 @@ impl ServerRepository {
             .lock
             .lock()
             .map_err(|_| "El repositorio de servidores está bloqueado".to_string())?;
+        self.read(notices)
+    }
+
+    /// Writes only what changed over what is on disk now, so a list read earlier can never undo
+    /// what someone else added since, such as a finished installation.
+    pub fn change(&self, changes: &ServerChanges, notices: &StorageNotices) -> Result<(), String> {
+        let _guard = self
+            .lock
+            .lock()
+            .map_err(|_| "El repositorio de servidores está bloqueado".to_string())?;
+        let mut servers = self.read(notices)?;
+        servers.retain(|server| !changes.removed.contains(&server.id));
+        for changed in &changes.put {
+            match servers.iter_mut().find(|server| server.id == changed.id) {
+                Some(server) => *server = changed.clone(),
+                None => servers.push(changed.clone()),
+            }
+        }
+        validate_servers(&servers)?;
+        crate::utils::write_json(&self.path, &servers)
+    }
+
+    /// The caller holds the lock.
+    fn read(&self, notices: &StorageNotices) -> Result<Vec<ServerConfig>, String> {
         let loaded = load_json_recovering(&self.path, |servers: &Vec<ServerConfig>| {
             validate_servers(servers)
         })?;
@@ -202,6 +224,33 @@ mod tests {
             "executablePath": "/games/test/Ragexe.exe"
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn a_change_keeps_what_was_added_since_the_list_was_read() {
+        let repository = repository(test_path("change"));
+        let notices = StorageNotices::default();
+        repository.save(&[server("a"), server("b")]).unwrap();
+        // Someone else adds one after the window read the list.
+        repository
+            .save(&[server("a"), server("b"), server("installed")])
+            .unwrap();
+
+        let mut edited = server("a");
+        edited.name = "Edited".into();
+        let changes = ServerChanges {
+            put: vec![edited, server("new")],
+            removed: vec!["b".into()],
+        };
+        repository.change(&changes, &notices).unwrap();
+
+        let names: Vec<_> = repository
+            .list(&notices)
+            .unwrap()
+            .into_iter()
+            .map(|server| server.name)
+            .collect();
+        assert_eq!(names, ["Edited", "Server installed", "Server new"]);
     }
 
     #[test]

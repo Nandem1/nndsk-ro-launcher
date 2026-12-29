@@ -21,7 +21,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-          cache: npm
 
       - name: Install repository Rust toolchain
         run: rustup self update && rustup toolchain install --no-self-update
@@ -33,28 +32,20 @@ jobs:
 
       - uses: ./.github/actions/linux-build-deps
 
-      - run: npm ci
       - run: node scripts/check-release-invariants.mjs
-      - run: npm run check:design
-      - run: npm test
-      - run: npm run build
-      - run: npm run lint
-      - run: npm run format:check
+      - run: node --test "scripts/tests/*.test.mjs"
       - run: cargo fmt --all -- --check
       - name: Build sidecars
         run: cargo build -p ro-inputd -p ro-sessiond
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --all-features
 
-  # A tag can only restore caches saved on its own ref or on the default branch, so the
-  # release build cache must be produced here. This job compiles exactly what release.yml
-  # compiles (debug sidecars + clippy, cargo-audit, release sidecars, release app, smoke suite)
-  # under the cache key that release.yml restores. Both jobs install Rust from
-  # rust-toolchain.toml; rust-cache also keys on rustc identity. release.yml refuses to
-  # run unless this whole workflow is green for the tagged commit, so the cache is
-  # always saved before a tag uses it.
-  release-cache:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+  # Builds and opens the AppImage of every change, exactly as release.yml does.
+  #
+  # It also warms the cache that release.yml restores: a tag only sees caches saved on its own ref or
+  # on the default branch, so main has to produce it. release.yml refuses to run unless this whole
+  # workflow is green for the tagged commit, so the cache is always saved before a tag uses it.
+  appimage:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -62,7 +53,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-          cache: npm
 
       - name: Install repository Rust toolchain
         run: rustup self update && rustup toolchain install --no-self-update
@@ -70,21 +60,12 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
         with:
           shared-key: release-ubuntu-24.04
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: ./.github/actions/linux-build-deps
 
-      - run: npm ci
-      - run: npm run build
-      - run: node scripts/check-toolchain-invariants.mjs
-      - name: Build sidecars
-        run: cargo build -p ro-inputd -p ro-sessiond
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - name: Build release sidecars
-        run: cargo build -p ro-inputd -p ro-sessiond --release
-      - name: Build release app without bundling
-        run: npx --no-install tauri build --no-bundle --config '{"bundle":{"createUpdaterArtifacts":false}}'
-      # release.yml installs cargo-audit and runs the orphan_reparent suite against the
-      # sidecar extracted from the AppImage; warm both here.
+      - run: scripts/build-appimage.sh
+      - run: scripts/smoke-release-artifact.sh target/release/bundle/appimage/RO-Launcher_*_amd64.AppImage "$RUNNER_TEMP/smoke.txt"
+      # release.yml installs it too.
       - run: cargo install cargo-audit --locked --version 0.22.2
-      - name: Build release smoke suite
-        run: cargo test -p ro-sessiond --all-features --test orphan_reparent --no-run
