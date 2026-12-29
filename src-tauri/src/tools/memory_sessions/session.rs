@@ -99,11 +99,6 @@ impl MemorySession {
         })
     }
 
-    #[allow(dead_code)]
-    pub fn identity(&self) -> ProcessIdentity {
-        self.identity
-    }
-
     pub fn access(&self) -> MemoryAccess {
         *self
             .access

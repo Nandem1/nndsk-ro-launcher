@@ -54,7 +54,6 @@ enum ProcessState {
         controller: Option<ProcessIdentity>,
         runtime_plan_id: String,
         observation_id: Option<String>,
-        #[allow(dead_code)]
         runtime: ClientRuntimeGuard,
         stop_requested: bool,
     },

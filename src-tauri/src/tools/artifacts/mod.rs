@@ -16,14 +16,14 @@ use tauri::AppHandle;
 
 use crate::utils::{app_data_dir, OperationGuard};
 
-#[allow(unused_imports)]
 pub(crate) use descriptor::{
-    catalog_all, catalog_descriptor, decode_hex_digest, expected_digest_hex, ArtifactDescriptor,
-    ArtifactKind, ArtifactSource, ExpectedDigest, DXVK_SHA256, LEGACY_MANAGED_RUNNER_ID,
-    LEGACY_MANAGED_RUNNER_LABEL, LOCAL_MANAGED_RUNNER_ID, MANAGED_DXVK_ID, MANAGED_RUNNER_ID,
-    MANAGED_RUNNER_LABEL, MANAGED_WINE716_ID, MANAGED_WINE716_LABEL, NNDSK_RUNTIME_SHA256,
-    NNDSK_RUNTIME_SOURCE_COMMIT, PREVIOUS_MANAGED_RUNNER_ID, PROTON_SHA512, UMU_ID, UMU_SHA256,
+    catalog_descriptor, decode_hex_digest, expected_digest_hex, ArtifactDescriptor, ArtifactSource,
+    ExpectedDigest, DXVK_SHA256, LEGACY_MANAGED_RUNNER_ID, LOCAL_MANAGED_RUNNER_ID,
+    MANAGED_DXVK_ID, MANAGED_RUNNER_ID, MANAGED_RUNNER_LABEL, MANAGED_WINE716_ID,
+    MANAGED_WINE716_LABEL, PREVIOUS_MANAGED_RUNNER_ID, UMU_ID,
 };
+#[cfg(test)]
+pub(crate) use descriptor::{LEGACY_MANAGED_RUNNER_LABEL, PROTON_SHA512, UMU_SHA256};
 pub(crate) use fetch::{
     download_pinned_https, pinned_https_url_allowed, verify_archive_file, PinnedHttpsFile,
 };

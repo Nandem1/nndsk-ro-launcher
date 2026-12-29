@@ -90,6 +90,7 @@ pub struct ProcessExit {
 }
 
 pub struct ClientRuntimeGuard {
+    /// Never read: owning it keeps the session alive while the client runs.
     #[allow(dead_code)]
     #[cfg(not(test))]
     pub(crate) session: ClientLease,
@@ -142,7 +143,6 @@ impl std::fmt::Debug for ClientRuntimeGuard {
 }
 
 pub struct ClientLease {
-    #[allow(dead_code)]
     session: Arc<RunnerSessionInner>,
 }
 
@@ -403,7 +403,7 @@ impl RunnerSessionRegistry {
         }
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn with_sidecar_for_test(path: PathBuf) -> Self {
         let registry = Self::new();
         *registry.inner.sidecar_override.lock().unwrap() = Some(path);
@@ -612,7 +612,6 @@ impl RunnerSessionRegistry {
         })
     }
 
-    #[allow(dead_code)] // fase 4 idle prefix shutdown.
     pub async fn shutdown_prefix(&self, ctx: &WineContext) -> Result<(), SessionError> {
         let prefix = canonicalize_prefix_path(Path::new(&ctx.prefix))
             .ok_or_else(|| SessionError::validation("prefix path could not be canonicalized"))?;

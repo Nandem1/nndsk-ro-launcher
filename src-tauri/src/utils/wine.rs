@@ -5,7 +5,6 @@ use tokio::process::Command;
 
 pub trait ProcessEnv {
     fn set_env(&mut self, key: impl AsRef<OsStr>, val: impl AsRef<OsStr>);
-    #[allow(dead_code)]
     fn unset_env(&mut self, key: impl AsRef<OsStr>);
 }
 
@@ -24,13 +23,6 @@ pub fn apply_prefix_env<E: ProcessEnv>(env: &mut E, prefix_path: &str) {
     env.set_env("WAYLAND_DISPLAY", "");
 }
 
-/// Variante para `Command` directo: sanea AppImage además del prefix.
-#[allow(dead_code)]
-pub fn apply_prefix_env_command(cmd: &mut Command, prefix_path: &str) {
-    sanitize_appimage_env(cmd);
-    apply_prefix_env(cmd, prefix_path);
-}
-
 pub fn dxvk_config_path(prefix_path: &str) -> PathBuf {
     dxvk_state_root(prefix_path).join("dxvk.conf")
 }
@@ -45,11 +37,6 @@ pub fn dxvk_cache_path(prefix_path: &str) -> PathBuf {
 
 pub fn dxvk_state_root(prefix_path: &str) -> PathBuf {
     Path::new(prefix_path).join(".ro-launcher-dxvk")
-}
-
-pub fn pipe_output(cmd: &mut Command) {
-    cmd.stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped());
 }
 
 const APPIMAGE_PATH_ENV: &[&str] = &[

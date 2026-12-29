@@ -20,9 +20,6 @@ mod resolver;
 mod runtime_fingerprint;
 mod session_anchor;
 
-#[cfg(test)]
-mod d7vk_spike;
-
 pub(crate) use apply::{
     apply_graphics_environment_to_invocation, build_runtime_plan_summary, resolve_operational_plan,
     resolve_operational_plan_with_profile, InvocationPlan, OperationalRuntimeInput,

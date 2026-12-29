@@ -13,9 +13,6 @@ export const LAUNCHER_EVENTS = {
 /** Debe coincidir con MANAGED_RUNNER_ID en el backend. */
 export const MANAGED_RUNTIME_ID = 'nndsk-ro-proton-0.1.0-dev.3' as const
 
-/** Ruta por defecto del WINEPREFIX (solo para mensajes al usuario). */
-export const DEFAULT_PREFIX_PATH = '~/.local/share/ro-launcher/prefix'
-
 export const LEGACY_DEFAULT_WINE = '/usr/bin/wine'
 
 export const POT_KEYS = [

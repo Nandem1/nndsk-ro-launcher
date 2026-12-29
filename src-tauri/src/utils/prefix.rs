@@ -223,7 +223,7 @@ pub fn v3_path_digest_prefix24(prefix_fingerprint_digest_hex: &str) -> &str {
         .unwrap_or(prefix_fingerprint_digest_hex)
 }
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn digests_share_v3_path_suffix(left_hex: &str, right_hex: &str) -> bool {
     v3_path_digest_prefix24(left_hex) == v3_path_digest_prefix24(right_hex)
 }
@@ -250,13 +250,6 @@ pub fn is_v3_managed_prefix_path(path: &Path, server_id: &str) -> bool {
         return false;
     };
     suffix.len() == 24 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
-/// Compatibilidad temporal para call sites legacy. La resolución completa por servidor vive en
-/// `resolve_server_prefix` una vez que se dispone del modo shared/isolated/custom.
-#[allow(dead_code)]
-pub fn effective_prefix(wine_prefix: Option<String>) -> String {
-    wine_prefix.unwrap_or_else(prefix_path)
 }
 
 pub fn resolve_server_prefix(server: Option<&ServerConfig>) -> Result<PrefixLocation, String> {
@@ -634,11 +627,6 @@ pub fn stored_manifest_matches_runner(
         && canonical_or_original(manifest.runner_path()) == canonical_or_original(expected_path)
 }
 
-#[allow(dead_code)]
-pub fn manifest_matches_location(manifest: &PrefixManifest, location: &PrefixLocation) -> bool {
-    manifest_matches_stored_location(&StoredPrefixManifest::V2(manifest.clone()), location)
-}
-
 pub fn manifest_matches_stored_location(
     manifest: &StoredPrefixManifest,
     location: &PrefixLocation,
@@ -1002,7 +990,10 @@ mod tests {
             managed: true,
             server_id: Some("server-b".to_string()),
         };
-        assert!(!manifest_matches_location(&manifest, &location));
+        assert!(!manifest_matches_stored_location(
+            &StoredPrefixManifest::V2(manifest),
+            &location
+        ));
     }
 
     #[test]

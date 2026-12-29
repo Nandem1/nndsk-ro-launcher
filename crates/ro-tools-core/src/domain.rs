@@ -21,18 +21,6 @@ pub struct ClientProfile {
 }
 
 impl ClientProfile {
-    pub fn max_hp_address(&self) -> u32 {
-        self.hp_base + 4
-    }
-
-    pub fn cur_sp_address(&self) -> u32 {
-        self.hp_base + 8
-    }
-
-    pub fn max_sp_address(&self) -> u32 {
-        self.hp_base + 12
-    }
-
     pub fn status_buffer_address(&self) -> u32 {
         self.hp_base + 0x474
     }
@@ -109,9 +97,6 @@ mod tests {
     #[test]
     fn offsets_match_4rtools_layout() {
         let p = default_profile();
-        assert_eq!(p.max_hp_address(), 0x10DCE14);
-        assert_eq!(p.cur_sp_address(), 0x10DCE18);
-        assert_eq!(p.max_sp_address(), 0x10DCE1C);
         assert_eq!(p.status_buffer_address(), 0x10DD284);
         assert_eq!(p.name_address, 0x10DF5D8);
     }

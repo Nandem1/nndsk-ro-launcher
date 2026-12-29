@@ -26,11 +26,6 @@ impl MemoryLease {
             },
         }
     }
-
-    #[allow(dead_code)]
-    pub fn identity(&self) -> ProcessIdentity {
-        self.inner.identity
-    }
 }
 
 impl Drop for MemoryLease {

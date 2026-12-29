@@ -12,7 +12,7 @@ pub(crate) const LEGACY_MANAGED_RUNNER_ID: &str = "ro-proton-cachyos-11.0-202607
 pub(crate) const LEGACY_MANAGED_RUNNER_LABEL: &str = "proton-cachyos-11.0-20260702-slr-x86_64";
 pub(crate) const NNDSK_RUNTIME_SOURCE_COMMIT: &str = "93bda981a6e8b7bdadb46fa3497f84df8dfc6fe2";
 pub(crate) const NNDSK_DEV3_SOURCE_COMMIT: &str = "5855cfe862b1bc58f8bec75c51669153934116ca";
-pub(crate) const NNDSK_RUNTIME_SHA256: &str =
+const NNDSK_RUNTIME_SHA256: &str =
     "441d2d237649a7a84f7074e94173ded91ee3a593f29156531b6427e3dd631a14";
 const PREVIOUS_NNDSK_RUNTIME_SHA256: &str =
     "208e6d4735c9a25c4f14b6465712a1069ce53aaf4d5a12eb5a3967abe962ead4";
@@ -277,7 +277,7 @@ static CATALOG: [ArtifactDescriptor; 7] = [
     NNDSK_PREVIOUS_DESCRIPTOR,
 ];
 
-#[allow(dead_code)]
+#[cfg(test)]
 pub(crate) fn catalog_all() -> &'static [ArtifactDescriptor] {
     &CATALOG
 }

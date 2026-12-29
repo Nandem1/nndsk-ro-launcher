@@ -48,7 +48,6 @@ gtk = { version = "0.18", features = ["v3_24"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
-zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 # Updater qualification only: mock runtime, a loopback HTTPS server and disposable signing keys.
 tauri = { version = "2.12.4", features = ["test"] }
 base64 = "0.22"

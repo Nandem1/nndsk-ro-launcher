@@ -27,20 +27,3 @@ fn read_sha256(path: &Path) -> Option<Vec<u8>> {
     let bytes = std::fs::read(path).ok()?;
     Some(Sha256::digest(bytes).to_vec())
 }
-
-#[cfg(not(target_os = "linux"))]
-pub(crate) fn file_cache_key(path: &Path) -> Option<String> {
-    let canonical = std::fs::canonicalize(path).ok()?;
-    let metadata = std::fs::metadata(&canonical).ok()?;
-    let modified = metadata
-        .modified()
-        .ok()
-        .map(|time| format!("{time:?}"))
-        .unwrap_or_default();
-    Ok(format!(
-        "{}:{}:{}",
-        canonical.display(),
-        metadata.len(),
-        modified
-    ))
-}

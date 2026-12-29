@@ -13,8 +13,9 @@ use crate::utils::sanitize_appimage_env;
 
 use super::diagnostics::RunnerOutputHub;
 use super::diagnostics::{emit_session_line, handle_stderr_line, path_log_token, prefix_log_token};
-use super::protocol::SessionProtocol;
-use super::protocol::{canonicalize_prefix_path, ReadyInfo};
+#[cfg(test)]
+use super::protocol::ReadyInfo;
+use super::protocol::{canonicalize_prefix_path, SessionProtocol};
 use super::SessionError;
 use tauri::AppHandle;
 
@@ -47,10 +48,8 @@ pub type SessionRedactions = Arc<StdMutex<Vec<String>>>;
 
 pub struct SpawnedSupervisor {
     pub protocol: Arc<SessionProtocol>,
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub ready: ReadyInfo,
-    #[allow(dead_code)]
-    pub prefix: PathBuf,
     pub child: Child,
     pub supervisor_identity: ProcessIdentity,
     pub redactions: SessionRedactions,
@@ -202,8 +201,8 @@ pub async fn spawn_supervisor(
 
     Ok(SpawnedSupervisor {
         protocol,
+        #[cfg(test)]
         ready,
-        prefix: canonical,
         child,
         supervisor_identity,
         redactions,

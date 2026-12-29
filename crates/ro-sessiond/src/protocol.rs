@@ -16,18 +16,6 @@ impl EventWriter {
     }
 
     #[cfg(test)]
-    #[allow(dead_code)]
-    pub fn null_sink() -> Self {
-        let sink = fs::OpenOptions::new()
-            .write(true)
-            .open("/dev/null")
-            .unwrap_or_else(|_| fs::File::create("/dev/null").expect("/dev/null"));
-        Self {
-            inner: Mutex::new(Box::new(sink)),
-        }
-    }
-
-    #[cfg(test)]
     pub fn collecting() -> (SharedWriter, Arc<Mutex<Vec<String>>>) {
         let lines = Arc::new(Mutex::new(Vec::new()));
         let capture = lines.clone();

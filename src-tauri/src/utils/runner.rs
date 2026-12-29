@@ -490,7 +490,6 @@ impl ResolvedRunner {
         Ok(invocation)
     }
 
-    #[allow(dead_code)] // fase 4 y tests; producción usa *_invocation.
     #[cfg(test)]
     pub fn game_command<I, S>(
         &self,
@@ -870,7 +869,6 @@ pub struct WineContext {
     pub location: PrefixLocation,
     pub resolved: ResolvedRunner,
     pub identity: PrefixBinding,
-    #[allow(dead_code)]
     pub probe: RunnerProbe,
 }
 

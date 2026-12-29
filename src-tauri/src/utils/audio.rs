@@ -4,7 +4,6 @@ use tauri::AppHandle;
 
 use crate::tools::runner_sessions::RunnerOperation;
 use crate::utils::emit_log_opt;
-use crate::utils::ResolvedRunner;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -173,12 +172,6 @@ fn read_current_driver_from_registry(prefix_path: &str) -> Option<AudioDriver> {
         };
     }
     None
-}
-
-/// Lee el driver configurado en `user.reg` (sin invocar Wine).
-#[allow(dead_code)]
-pub fn read_current_driver(prefix_path: &str, _runner: &ResolvedRunner) -> Option<AudioDriver> {
-    read_current_driver_from_registry(prefix_path)
 }
 
 async fn set_audio_driver(op: &RunnerOperation, driver: AudioDriver) -> Result<(), String> {

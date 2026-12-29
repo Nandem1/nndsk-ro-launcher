@@ -419,7 +419,7 @@ mod tests {
     }
 
     #[test]
-    fn dgvoodoo_and_d7vk_spike_cannot_share_ddraw() {
+    fn two_overlays_cannot_share_ddraw() {
         let mut overrides = DllOverrideSet::default();
         overrides
             .claim(
@@ -439,21 +439,21 @@ mod tests {
             .claim(
                 "ddraw.dll",
                 DllLoadOrder::NativeThenBuiltin,
-                owner(OwnershipDomain::GameDirOverlay, "game-dir/d7vk-spike"),
+                owner(OwnershipDomain::GameDirOverlay, "game-dir/other"),
             )
             .unwrap_err();
         assert_eq!(conflict.dll, "ddraw.dll");
     }
 
     #[test]
-    fn same_d7vk_owner_claim_is_idempotent() {
+    fn same_owner_claim_is_idempotent() {
         let mut overrides = DllOverrideSet::default();
-        let spike = owner(OwnershipDomain::GameDirOverlay, "game-dir/d7vk-spike");
+        let overlay = owner(OwnershipDomain::GameDirOverlay, "game-dir/dgvoodoo");
         overrides
-            .claim("ddraw", DllLoadOrder::NativeThenBuiltin, spike.clone())
+            .claim("ddraw", DllLoadOrder::NativeThenBuiltin, overlay.clone())
             .unwrap();
         overrides
-            .claim("DDRAW", DllLoadOrder::NativeThenBuiltin, spike)
+            .claim("DDRAW", DllLoadOrder::NativeThenBuiltin, overlay)
             .unwrap();
         assert_eq!(overrides.render_wine(), "ddraw=n,b");
     }

@@ -45,16 +45,6 @@ pub const MAX_MESSAGE_BYTES: usize = 1_048_576;
 pub const MAX_LAUNCH_ARGS: usize = 4096;
 pub const MAX_IN_FLIGHT_LAUNCHES: usize = 32;
 
-pub const ERROR_STAGES: &[&str] = &[
-    "handshake",
-    "validation",
-    "launch",
-    "reap",
-    "shutdown",
-    "protocol",
-    "internal",
-];
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessSpec {

@@ -1,9 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { toErrorMessage } from '../errors'
 
-export type { AsyncResult } from '../async'
-export { runSafely } from '../async'
-
 /** Estado de busy/error para acciones async con claves opcionales. */
 export function useAsyncAction<K extends string>() {
   const [busyKey, setBusyKey] = useState<K | null>(null)

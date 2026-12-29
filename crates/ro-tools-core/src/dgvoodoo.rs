@@ -7,8 +7,6 @@ pub const TEMPLATE_FILES: &[&str] = &[
     "dgVoodooCpl.exe",
 ];
 
-pub const REQUIRED_FILES: &[&str] = &["D3DImm.dll", "DDraw.dll", "dgVoodoo.conf"];
-
 pub fn validate_conf(content: &str, issues: &mut Vec<String>) {
     if conf_value_anywhere(content, "Version").is_none() {
         issues.push("dgVoodoo.conf no parece válido (falta Version)".to_string());

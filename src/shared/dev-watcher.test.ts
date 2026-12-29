@@ -24,7 +24,6 @@ async function fixture() {
     '.audit/prefix/dosdevices',
     'target/debug',
     'src-tauri/resources',
-    'd7vk-spike-cache',
   ]) {
     await mkdir(join(root, directory), { recursive: true })
     await writeFile(join(root, directory, 'own-fixture.txt'), 'before')
@@ -61,12 +60,7 @@ describe('frontend watcher scope', () => {
     for (const directory of Object.keys(server.watcher.getWatched())) {
       const path = resolve(directory)
       expect(path.startsWith(mapped)).toBe(false)
-      for (const ignored of [
-        '.audit',
-        'target',
-        'src-tauri',
-        'd7vk-spike-cache',
-      ]) {
+      for (const ignored of ['.audit', 'target', 'src-tauri']) {
         const excluded = join(root, ignored)
         expect(path === excluded || path.startsWith(`${excluded}/`)).toBe(false)
       }

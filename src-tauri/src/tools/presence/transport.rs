@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -269,13 +269,6 @@ fn ensure_peer_uid(stream: &UnixStream, expected_uid: u32) -> Result<(), String>
     Ok(())
 }
 
-#[allow(dead_code)]
-fn is_socket_path(path: &Path) -> bool {
-    path.file_name()
-        .and_then(|name| name.to_str())
-        .is_some_and(|name| name.starts_with("discord-ipc-"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,7 +276,10 @@ mod tests {
     #[test]
     fn socket_paths_include_the_runtime_directory() {
         let paths = socket_paths();
-        assert!(paths.iter().any(|path| is_socket_path(path)));
+        assert!(paths.iter().any(|path| path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("discord-ipc-"))));
     }
 
     #[test]

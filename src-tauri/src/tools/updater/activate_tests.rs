@@ -138,11 +138,9 @@ fn tar_is_rejected_without_mutation() {
 
 #[test]
 fn zip_is_rejected_without_mutation() {
-    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    zip.start_file("new.AppImage", zip::write::SimpleFileOptions::default())
-        .unwrap();
-    zip.write_all(&appimage(2)).unwrap();
-    rejects_without_mutation(&zip.finish().unwrap().into_inner());
+    let mut zip = b"PK\x03\x04".to_vec();
+    zip.extend(appimage(2));
+    rejects_without_mutation(&zip);
 }
 
 #[test]
