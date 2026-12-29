@@ -885,13 +885,9 @@ mod tests {
         };
         let probe = crate::tools::runtime::probe_runner(&resolved);
         let server = serde_json::from_value(serde_json::json!({"id": "first-run", "name": "first-run", "executablePath": "/unused/game.exe", "prefixMode": "isolated"})).unwrap();
-        let identity = crate::tools::runtime::resolve_prefix_binding(
-            Some(&server),
-            &resolved,
-            &probe,
-            resolved.is_wine_7_16(),
-        )
-        .unwrap();
+        let identity =
+            crate::tools::runtime::resolve_prefix_binding(Some(&server), &resolved, &probe)
+                .unwrap();
         let ctx = WineContext {
             prefix: identity.location.path.clone(),
             location: identity.location.clone(),
@@ -1003,6 +999,8 @@ mod tests {
 
     #[test]
     fn legacy_dxvk_provision_is_characterized_for_each_runner_family() {
+        use crate::tools::runtime::probe_runner;
+
         let root = test_dir("dxvk-policy");
         let wine_716 = wine_runner(&root.join("wine-716"), "wine-7.16");
         let current_wine = wine_runner(&root.join("wine-current"), "wine-10.0");
@@ -1012,12 +1010,16 @@ mod tests {
             root.join("umu-run"),
         );
 
-        assert_eq!(DxvkProvision::for_runner(&proton), DxvkProvision::Runner);
-        assert_eq!(DxvkProvision::for_runner(&wine_716), DxvkProvision::Managed);
-        assert_eq!(
-            DxvkProvision::for_runner(&current_wine),
-            DxvkProvision::Winetricks
-        );
+        let provision = |runner: &ResolvedRunner| {
+            DxvkProvision::for_runner(runner, &probe_runner(runner).capabilities)
+        };
+        assert_eq!(provision(&proton), DxvkProvision::Runner);
+        assert_eq!(provision(&wine_716), DxvkProvision::Managed);
+        assert_eq!(provision(&current_wine), DxvkProvision::Winetricks);
+        // Not installed, so it reports no version: the catalog alone must be enough.
+        let pinned = crate::tools::runners::managed_wine716_path();
+        let pinned = ResolvedRunner::test_wine(pinned.clone(), pinned.with_file_name("wineserver"));
+        assert_eq!(provision(&pinned), DxvkProvision::Managed);
         fs::remove_dir_all(root).unwrap();
     }
 

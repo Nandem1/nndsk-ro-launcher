@@ -70,7 +70,7 @@ impl Fixture {
         let resolved = resolve_runner(runner.join("wine").to_str().unwrap()).unwrap();
         let probe = crate::tools::runtime::probe_runner(&resolved);
         let identity =
-            crate::tools::runtime::resolve_prefix_binding(None, &resolved, &probe, false).unwrap();
+            crate::tools::runtime::resolve_prefix_binding(None, &resolved, &probe).unwrap();
         WineContext {
             prefix: prefix.to_string_lossy().into(),
             location: PrefixLocation {

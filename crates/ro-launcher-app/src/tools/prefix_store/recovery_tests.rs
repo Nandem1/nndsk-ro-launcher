@@ -1873,8 +1873,7 @@ fn inert_runner_context_with(
     let resolved =
         crate::tools::runners::resolve_runner(runner_dir.join("wine").to_str().unwrap()).unwrap();
     let probe = crate::tools::runtime::probe_runner(&resolved);
-    let identity =
-        crate::tools::runtime::resolve_prefix_binding(None, &resolved, &probe, false).unwrap();
+    let identity = crate::tools::runtime::resolve_prefix_binding(None, &resolved, &probe).unwrap();
     assert_eq!(
         identity.location, *location,
         "shared binding must be the managed path"
@@ -2077,13 +2076,7 @@ fn binding_scenario() {
     }))
     .unwrap();
     let resolve = || {
-        resolve_prefix_binding(
-            Some(&server),
-            &ctx.resolved,
-            &probe_runner(&ctx.resolved),
-            false,
-        )
-        .unwrap()
+        resolve_prefix_binding(Some(&server), &ctx.resolved, &probe_runner(&ctx.resolved)).unwrap()
     };
     let fresh = resolve();
     let digest = fresh.desired_fingerprint.digest.hex_digest();
@@ -2247,7 +2240,6 @@ fn existing_prefixes_scenario() {
         Some(&server),
         &ctx.resolved,
         &crate::tools::runtime::probe_runner(&ctx.resolved),
-        false,
     )
     .unwrap();
     child_print(format!(
@@ -3243,7 +3235,6 @@ fn fp_resolve(
         Some(&fp_server()),
         &ctx.resolved,
         &crate::tools::runtime::probe_runner(&ctx.resolved),
-        false,
     )
 }
 

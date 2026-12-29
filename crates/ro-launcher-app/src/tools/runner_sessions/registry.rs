@@ -1108,13 +1108,9 @@ mod integration {
 
         let other_resolved = other_runner(&ctx.resolved);
         let other_probe = crate::tools::runtime::probe_runner(&other_resolved);
-        let other_identity = crate::tools::runtime::resolve_prefix_binding(
-            None,
-            &other_resolved,
-            &other_probe,
-            other_resolved.is_wine_7_16(),
-        )
-        .expect("other prefix binding");
+        let other_identity =
+            crate::tools::runtime::resolve_prefix_binding(None, &other_resolved, &other_probe)
+                .expect("other prefix binding");
         let other_ctx = WineContext {
             prefix: ctx.prefix.clone(),
             location: ctx.location.clone(),
@@ -1164,13 +1160,8 @@ mod integration {
         let resolved =
             resolve_runner(wine_path.to_string_lossy().as_ref()).expect("fake wine runner");
         let probe = crate::tools::runtime::probe_runner(&resolved);
-        let identity = crate::tools::runtime::resolve_prefix_binding(
-            None,
-            &resolved,
-            &probe,
-            resolved.is_wine_7_16(),
-        )
-        .expect("test prefix binding");
+        let identity = crate::tools::runtime::resolve_prefix_binding(None, &resolved, &probe)
+            .expect("test prefix binding");
         WineContext {
             prefix: prefix.to_string_lossy().into_owned(),
             location: PrefixLocation {

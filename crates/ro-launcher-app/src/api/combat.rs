@@ -7,12 +7,7 @@ use crate::host::AppHost;
 use crate::models::game_client::{GameClientSnapshot, GameClientStatus};
 use crate::models::server::ServerConfig;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CombatTool {
-    Autopot,
-    Autobuff,
-    Spammer,
-}
+pub use crate::models::combat::CombatTool;
 
 /// New settings for the tools acting on one client.
 #[derive(Debug, Default, Clone)]
@@ -31,7 +26,7 @@ pub async fn playing_now(
     // that it is closing. Looking again until the clients did not change gives the same answer.
     let mut clients = state.game.snapshots()?;
     loop {
-        let running = running_tools(state).await;
+        let running = state.combat.running().await;
         let after = state.game.snapshots()?;
         let same = clients
             .iter()
@@ -42,20 +37,6 @@ pub async fn playing_now(
         }
         clients = after;
     }
-}
-
-async fn running_tools(state: &Application) -> Vec<CombatTool> {
-    let mut running = Vec::new();
-    if state.autopot.is_running().await {
-        running.push(CombatTool::Autopot);
-    }
-    if state.autobuff.is_running().await {
-        running.push(CombatTool::Autobuff);
-    }
-    if state.spammer.is_running().await {
-        running.push(CombatTool::Spammer);
-    }
-    running
 }
 
 /// Under `tool_lifecycle`: a request only acts on the client it was made for.
@@ -96,9 +77,9 @@ pub async fn stop_tool(
         return Ok(());
     }
     match tool {
-        CombatTool::Autopot => state.autopot.stop().await,
-        CombatTool::Autobuff => state.autobuff.stop().await,
-        CombatTool::Spammer => state.spammer.stop().await,
+        CombatTool::Autopot => state.combat.autopot.stop().await,
+        CombatTool::Autobuff => state.combat.autobuff.stop().await,
+        CombatTool::Spammer => state.combat.spammer.stop().await,
     }
 }
 
@@ -112,38 +93,45 @@ pub async fn update_running_tools(
     changes: ToolChanges,
 ) -> Vec<(CombatTool, String)> {
     let _tool_lifecycle = state.tool_lifecycle.lock().await;
-    if !is_sole_client(state, &changes.client_id) {
+    // Without `..`, so that a new tool's settings cannot be left out here.
+    let ToolChanges {
+        client_id,
+        autopot,
+        autobuff,
+        spammer,
+    } = changes;
+    if !is_sole_client(state, &client_id) {
         return Vec::new();
     }
     let mut failures = Vec::new();
     let mut note = |tool, result: Result<(), String>| {
         failures.extend(result.err().map(|error| (tool, error)));
     };
-    if let Some(config) = changes.autopot {
-        if state.autopot.is_running().await {
+    if let Some(config) = autopot {
+        if state.combat.autopot.is_running().await {
             note(
                 CombatTool::Autopot,
                 super::autopot::update_autopot_config(state, config),
             );
         }
     }
-    if let Some(config) = changes.autobuff {
-        if state.autobuff.is_running().await {
+    if let Some(config) = autobuff {
+        if state.combat.autobuff.is_running().await {
             note(
                 CombatTool::Autobuff,
                 super::autobuff::update_autobuff_config(state, config),
             );
         }
     }
-    if let Some(config) = changes.spammer {
-        if state.spammer.is_running().await {
+    if let Some(config) = spammer {
+        if state.combat.spammer.is_running().await {
             // Restarting with no keys is refused, which would leave the old key armed.
             let result = if config.keys.is_empty() {
-                state.spammer.stop().await
+                state.combat.spammer.stop().await
             } else {
                 crate::tools::spammer::start_session(
                     app,
-                    &state.spammer,
+                    &state.combat.spammer,
                     state.input.clone(),
                     config,
                 )

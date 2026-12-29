@@ -542,7 +542,7 @@ fn context(root: &Path) -> WineContext {
     }
     let resolved = resolve_runner(bin.join("wine").to_str().unwrap()).unwrap();
     let probe = probe_runner(&resolved);
-    let mut identity = resolve_prefix_binding(None, &resolved, &probe, false).unwrap();
+    let mut identity = resolve_prefix_binding(None, &resolved, &probe).unwrap();
     let prefix = root.join("prefix");
     fs::create_dir_all(&prefix).unwrap();
     let location = PrefixLocation {
@@ -602,13 +602,7 @@ fn draft_and_final_server_resolve_the_same_isolated_environment() {
         "runner": ctx.resolved.runner_path(),
     }))
     .unwrap();
-    let finished = resolve_prefix_binding(
-        Some(&server),
-        &ctx.resolved,
-        &ctx.probe,
-        ctx.resolved.is_wine_7_16(),
-    )
-    .unwrap();
+    let finished = resolve_prefix_binding(Some(&server), &ctx.resolved, &ctx.probe).unwrap();
     assert_eq!(draft.location.path, finished.location.path);
     assert_eq!(
         draft.desired_fingerprint.digest.hex_digest(),

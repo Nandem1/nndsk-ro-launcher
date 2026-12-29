@@ -131,7 +131,8 @@ async fn resolve_leg() -> (ResolvedRunner, &'static str) {
     use crate::tools::artifacts;
     if std::env::var_os(WINE).is_some() {
         assert!(
-            crate::tools::environment::host::wine716_loader_check(
+            crate::tools::environment::host::i386_loader_check(
+                "7.16",
                 Path::new("/lib/ld-linux.so.2").is_file()
             )
             .is_none(),
@@ -164,8 +165,7 @@ fn resolve_context(resolved: &ResolvedRunner) -> WineContext {
     }))
     .unwrap();
     let probe = crate::tools::runtime::probe_runner(resolved);
-    let identity =
-        resolve_prefix_binding(Some(&server), resolved, &probe, resolved.is_wine_7_16()).unwrap();
+    let identity = resolve_prefix_binding(Some(&server), resolved, &probe).unwrap();
     WineContext {
         prefix: identity.location.path.clone(),
         location: identity.location.clone(),

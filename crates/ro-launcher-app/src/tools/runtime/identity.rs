@@ -11,11 +11,12 @@ use crate::tools::runners::{managed_proton_id_for_path, managed_proton_path_for_
 use crate::tools::runners::{ResolvedRunner, RunnerKind};
 
 use super::fingerprint::{
-    compute_prefix_fingerprint, prefix_fingerprint_from_plan, prefix_owned_graphics_for_dxvk,
+    compute_prefix_fingerprint, prefix_fingerprint_from_plan, prefix_owned_graphics,
     ExternalRoleMaterial, PrefixFingerprint, RunnerLocatorIdentity, RunnerPrefixIdentity,
     Wow64LayoutFingerprint,
 };
 use super::managed_identity::managed_proton_artifact_identity_for_id;
+use super::model::DxvkProvision;
 use super::probe::RunnerProbe;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PrefixIdentityStatus {
@@ -53,9 +54,8 @@ pub(crate) fn resolve_prefix_binding(
     server: Option<&ServerConfig>,
     resolved: &ResolvedRunner,
     probe: &RunnerProbe,
-    wine_7_16: bool,
 ) -> Result<PrefixBinding, String> {
-    let desired = desired_prefix_fingerprint(resolved, probe, wine_7_16)?;
+    let desired = desired_prefix_fingerprint(resolved, probe)?;
     let base_location = crate::tools::prefix_store::resolve_server_prefix_with_runner(
         server,
         Some(
@@ -75,7 +75,7 @@ pub(crate) fn resolve_installation_prefix_binding(
     resolved: &ResolvedRunner,
     probe: &RunnerProbe,
 ) -> Result<PrefixBinding, String> {
-    let desired = desired_prefix_fingerprint(resolved, probe, resolved.is_wine_7_16())?;
+    let desired = desired_prefix_fingerprint(resolved, probe)?;
     let runner = std::fs::canonicalize(resolved.runner_path())
         .unwrap_or_else(|_| resolved.runner_path().to_path_buf());
     let location = PrefixLocation {
@@ -299,9 +299,6 @@ fn try_legacy_v2_match(server_id: &str, resolved: &ResolvedRunner, v2_path: &str
     if manifest.server_id() != Some(server_id) {
         return false;
     }
-    if !legacy_topology(resolved, resolved.is_wine_7_16()) {
-        return false;
-    }
     manifest.runner_kind() == resolved.kind_label()
         && crate::tools::prefix_store::manifest_matches_runner(
             manifest.as_v2().expect("schema 2"),
@@ -310,17 +307,12 @@ fn try_legacy_v2_match(server_id: &str, resolved: &ResolvedRunner, v2_path: &str
         )
 }
 
-fn legacy_topology(resolved: &ResolvedRunner, wine_7_16: bool) -> bool {
-    resolved.is_proton() || wine_7_16 || resolved.kind() == RunnerKind::Wine
-}
-
 fn desired_prefix_fingerprint(
     resolved: &ResolvedRunner,
     probe: &RunnerProbe,
-    wine_7_16: bool,
 ) -> Result<PrefixFingerprint, String> {
     let (locator, prefix_identity, wow64) = runner_material(resolved, probe)?;
-    let graphics = prefix_owned_graphics_for_dxvk(resolved.kind(), wine_7_16);
+    let graphics = prefix_owned_graphics(DxvkProvision::for_runner(resolved, &probe.capabilities));
     Ok(prefix_fingerprint_from_plan(
         resolved.kind(),
         locator,
@@ -401,6 +393,28 @@ fn role_label(role: super::model::ObservedMaterialRole) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// These digests name directories on disk: moving one strands every game installed there.
+    #[test]
+    fn every_managed_proton_keeps_the_prefix_identity_it_shipped_with() {
+        let identity = |id: &str| {
+            let binding = resolve_prefix_binding_for_managed_descriptor_id(None, id).unwrap();
+            binding.desired_fingerprint.digest.hex_digest()
+        };
+        assert_eq!(
+            [
+                "nndsk-ro-proton-0.1.0-dev.1",
+                "nndsk-ro-proton-0.1.0-dev.2",
+                "nndsk-ro-proton-0.1.0-dev.3",
+            ]
+            .map(identity),
+            [
+                "8125bd07b57bf45d594e9e6f648e4cd471b369a02c3965caac7eba3f82d28ca7",
+                "e6842d2fdf5bd870f8d810b0f4081d9d63da39907937ae78329f596831a5a40f",
+                "28503fb035c34503aa80854e0fc345a4665e48730c258853e55e5bf201ab8ee6"
+            ]
+        );
+    }
 
     #[test]
     fn managed_descriptor_binding_uses_golden_proton_fingerprint() {

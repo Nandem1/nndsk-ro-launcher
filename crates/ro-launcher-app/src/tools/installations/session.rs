@@ -115,7 +115,7 @@ async fn run(
     }
     let requirements = RuntimeRequirements {
         webview2: draft.require_webview2,
-        dxvk: DxvkProvision::for_runner(&ctx.resolved),
+        dxvk: DxvkProvision::for_runner(&ctx.resolved, &ctx.probe.capabilities),
     };
     if validate_runtime_prefix(&ctx).is_err()
         || !crate::tools::server_tools::missing_runtime_components_for_executable(

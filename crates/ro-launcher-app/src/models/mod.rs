@@ -1,6 +1,7 @@
 pub mod autobuff;
 pub mod autopot;
 pub mod benchmark;
+pub mod combat;
 pub mod dependency;
 pub mod environment;
 pub mod game_client;

@@ -3,15 +3,12 @@ use std::sync::Arc;
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::storage::{ServerRepository, SettingsRepository, StorageNotices};
-use crate::tools::autobuff::AutobuffHandle;
-use crate::tools::autopot::AutopotHandle;
 use crate::tools::input::InputGateway;
 use crate::tools::installations::InstallationManager;
 use crate::tools::launcher::CombatTools;
 use crate::tools::memory_sessions::MemorySessionRegistry;
 use crate::tools::presence::PresenceHandle;
 use crate::tools::runner_sessions::{GameProcessHandle, RunnerSessionRegistry};
-use crate::tools::spammer::SpammerHandle;
 use crate::updater::UpdateLease;
 
 /// Everything a running launcher owns. A host builds exactly one, under the instance guard, and
@@ -19,9 +16,7 @@ use crate::updater::UpdateLease;
 pub struct Application {
     pub(crate) game: GameProcessHandle,
     pub(crate) tool_lifecycle: Arc<AsyncMutex<()>>,
-    pub(crate) autopot: AutopotHandle,
-    pub(crate) autobuff: AutobuffHandle,
-    pub(crate) spammer: SpammerHandle,
+    pub(crate) combat: CombatTools,
     pub(crate) input: InputGateway,
     pub(crate) presence: PresenceHandle,
     pub(crate) sessions: RunnerSessionRegistry,
@@ -40,9 +35,7 @@ impl Application {
         Self {
             game: GameProcessHandle::new(),
             tool_lifecycle: Arc::new(AsyncMutex::new(())),
-            autopot: AutopotHandle::new(memory.clone()),
-            autobuff: AutobuffHandle::new(memory.clone()),
-            spammer: SpammerHandle::new(),
+            combat: CombatTools::new(&memory),
             input: InputGateway::new(),
             presence: PresenceHandle::new(memory.clone()),
             sessions: RunnerSessionRegistry::new(),
@@ -55,31 +48,12 @@ impl Application {
         }
     }
 
-    pub(crate) fn combat_tools(&self) -> CombatTools<'_> {
-        CombatTools {
-            autopot: &self.autopot,
-            autobuff: &self.autobuff,
-            spammer: &self.spammer,
-        }
-    }
-
     /// Actual service shutdown belongs only to the host's exit event.
     pub async fn shutdown(&self) {
         self.installations.request_shutdown();
         self.presence.shutdown();
-        let (autopot, autobuff, spammer) = tokio::join!(
-            self.autopot.stop(),
-            self.autobuff.stop(),
-            self.spammer.stop()
-        );
-        for (scope, result) in [
-            ("exit/autopot", autopot),
-            ("exit/autobuff", autobuff),
-            ("exit/spammer", spammer),
-        ] {
-            if let Err(error) = result {
-                crate::utils::report(scope, error);
-            }
+        for (tool, error) in self.combat.stop_all().await {
+            crate::utils::report(&format!("exit/{}", tool.id()), error);
         }
         for error in self.sessions.shutdown_all().await {
             crate::utils::report("exit/sessions", error);

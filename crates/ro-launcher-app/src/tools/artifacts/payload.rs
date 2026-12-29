@@ -33,18 +33,9 @@ pub(crate) fn payload_ready(descriptor: &ArtifactDescriptor, root: &Path) -> boo
                         let path = root.join(entrypoint);
                         regular_path_inside_root(root, &path) && is_executable(&path)
                     })
-                && match descriptor.version {
-                    "0.1.0-dev.1" | "0.1.0-dev.2" => {
-                        nndsk_manifest_ready(root, &NNDSK_MODULES, &[], descriptor.version)
-                    }
-                    "0.1.0-dev.3" => nndsk_manifest_ready(
-                        root,
-                        &NNDSK_DEV3_MODULES,
-                        &NNDSK_DEV3_ASSETS,
-                        descriptor.version,
-                    ),
-                    _ => false,
-                }
+                && nndsk_release(descriptor.version).is_some_and(|release| {
+                    nndsk_manifest_ready(root, release.modules, release.assets, descriptor.version)
+                })
         }
     }
 }
@@ -298,6 +289,32 @@ struct ManifestSource {
     repository: String,
 }
 
+/// What a published nndsk-ro-proton must contain, pinned from the accepted archive.
+struct NndskRelease {
+    source_commit: &'static str,
+    patchset_revision: u64,
+    modules: &'static [ModuleIdentity],
+    assets: &'static [ModuleIdentity],
+}
+
+fn nndsk_release(version: &str) -> Option<NndskRelease> {
+    match version {
+        "0.1.0-dev.1" | "0.1.0-dev.2" => Some(NndskRelease {
+            source_commit: NNDSK_RUNTIME_SOURCE_COMMIT,
+            patchset_revision: 1,
+            modules: &NNDSK_MODULES,
+            assets: &[],
+        }),
+        "0.1.0-dev.3" => Some(NndskRelease {
+            source_commit: NNDSK_DEV3_SOURCE_COMMIT,
+            patchset_revision: 2,
+            modules: &NNDSK_DEV3_MODULES,
+            assets: &NNDSK_DEV3_ASSETS,
+        }),
+        _ => None,
+    }
+}
+
 fn nndsk_manifest_ready(
     root: &Path,
     modules: &[ModuleIdentity],
@@ -306,10 +323,13 @@ fn nndsk_manifest_ready(
 ) -> bool {
     use std::os::unix::fs::PermissionsExt;
 
-    let (source_commit, revision) = match expected_version {
-        "0.1.0-dev.1" | "0.1.0-dev.2" => (NNDSK_RUNTIME_SOURCE_COMMIT, 1),
-        "0.1.0-dev.3" => (NNDSK_DEV3_SOURCE_COMMIT, 2),
-        _ => return false,
+    let Some(NndskRelease {
+        source_commit,
+        patchset_revision: revision,
+        ..
+    }) = nndsk_release(expected_version)
+    else {
+        return false;
     };
 
     let manifest_path = root.join("nndsk-runtime.json");
@@ -464,6 +484,18 @@ mod tests {
         catalog_descriptor, LEGACY_MANAGED_RUNNER_ID, MANAGED_DXVK_ID,
     };
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn every_nndsk_build_in_the_catalog_can_be_verified() {
+        for descriptor in crate::tools::artifacts::catalog() {
+            assert_eq!(
+                descriptor.payload == PayloadValidatorId::NndskRoProton,
+                nndsk_release(descriptor.version).is_some(),
+                "{} would download and never pass its own check",
+                descriptor.id
+            );
+        }
+    }
 
     #[test]
     fn proton_readiness_requires_both_dxvk_architectures_and_d3d11() {

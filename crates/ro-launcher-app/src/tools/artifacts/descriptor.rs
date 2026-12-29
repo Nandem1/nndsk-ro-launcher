@@ -80,6 +80,18 @@ pub(crate) enum ArtifactKind {
     Dxvk,
 }
 
+impl ArtifactKind {
+    /// What a runner of this kind is started through, inside its own directory. `None` for the
+    /// artifacts that are not runners. `proton` means it goes through UMU.
+    pub(crate) fn runner_entrypoint(self) -> Option<&'static str> {
+        match self {
+            Self::ProtonCachyos | Self::NndskRoProton => Some("proton"),
+            Self::WineTkg716 => Some("bin/wine"),
+            Self::UmuLauncher | Self::Dxvk => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ArtifactSource {
     Https { url: &'static str },
@@ -280,6 +292,10 @@ static CATALOG: [ArtifactDescriptor; 7] = [
     WINE716_DESCRIPTOR,
     NNDSK_PREVIOUS_DESCRIPTOR,
 ];
+
+pub(crate) fn catalog() -> impl Iterator<Item = &'static ArtifactDescriptor> {
+    CATALOG.iter()
+}
 
 #[cfg(test)]
 pub(crate) fn catalog_all() -> &'static [ArtifactDescriptor] {

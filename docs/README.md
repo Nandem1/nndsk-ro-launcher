@@ -11,6 +11,8 @@ La documentación se divide por autoridad, no por la fase en que se implementó:
 - [`NNDSK_RO_PROTON.md`](NNDSK_RO_PROTON.md) y [`WINE_716_RUNTIME.md`](WINE_716_RUNTIME.md): los dos
   runners que ofrece el launcher.
 - [`FIRST_RUN.md`](FIRST_RUN.md): primer arranque, qué revisar si la preparación falla y su aceptación.
+- [`HOW_TO_ADD.md`](HOW_TO_ADD.md): agregar un runner, una versión de nndsk-ro-proton o una herramienta de
+  combate; sólo los pasos que nadie avisa.
 - [`features/GAME_INSTALLERS.md`](features/GAME_INSTALLERS.md): instalar un juego desde su `.exe`.
 - [`features/DISCORD_RICH_PRESENCE_PLAN.md`](features/DISCORD_RICH_PRESENCE_PLAN.md): diseño de la
   integración Discord Rich Presence.
