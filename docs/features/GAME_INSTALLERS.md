@@ -21,7 +21,7 @@ instalación; cambiar el predeterminado global no la modifica.
 - `destinationPath` es opcional/nulo para nuevas instalaciones en el entorno administrado.
   Los drafts anteriores con una ruta externa conservan su valor, mapeo e identidad, sin
   migrar archivos ni adoptar otro prefijo.
-- La operación pertenece al backend y continúa al cerrar el modal. Conserva el lease del
+- La operación pertenece al backend y continúa al salir de su página. Conserva el lease del
   supervisor y el bloqueo exclusivo del prefijo hasta que terminan los procesos de
   aplicación, incluidos hijos cuyo bootstrapper terminó y borró `WINEPREFIX`.
 - La cancelación durante preparación espera que termine el paso transaccional. Durante la
@@ -48,8 +48,8 @@ instalación; cambiar el predeterminado global no la modifica.
 - La confirmación verifica la identidad y el manifiesto del prefijo. Persiste primero el
   servidor y después el estado completado. El reintento reconoce la misma instalación y
   conserva cualquier edición del servidor existente, sin duplicarlo ni sobrescribir otro.
-  El frontend serializa confirmación y guardados de servidores; si falla la escritura final
-  del draft, recupera el servidor persistido antes de permitir guardados locales pendientes.
+  La ventana escribe los servidores en orden y manda sólo los que cambiaron, así que un guardado
+  pendiente no puede deshacer el servidor que agregó la instalación.
 
 ## Preservación y reparación
 

@@ -7,7 +7,7 @@ selecciones guardadas ni ownership.
 
 ## Entrega 1: implementada
 
-- `models/environment.rs`: contrato IPC camelCase versionado (`schemaVersion: 1`).
+- `models/environment.rs`: contrato serializado, camelCase y versionado (`schemaVersion: 1`).
 - `tools/environment/host.rs`: comprobaciones de capacidades con el PATH base sanitizado
   del host que reciben los procesos externos. No cuenta herramientas de directorios adicionales
   que Winetricks no podría encontrar. El script efectivo usa el mismo resolver que la ejecución.
@@ -16,12 +16,12 @@ selecciones guardadas ni ownership.
 - `tools/environment/guidance.rs`: guía de paquetes por `ID`/`ID_LIKE` de os-release;
   inicialmente Arch y derivados. Una distribución desconocida conserva instrucciones
   generales; el nombre de la distro no determina capacidades.
-- `features/environment/`: diálogo accesible con todos los problemas, grupos,
-  alcance, detalles técnicos expandibles y comprobación explícita. Conserva los
-  tokens y primitivos del diseño grafito. Un único cuerpo tiene scroll.
+- `ui/play.rs`, en `ro-launcher-desktop`: la tarjeta del servidor dice si está listo y qué hacer. Los
+  problemas, con su alcance y su solución, se abren con **Detalles** o **Avisos del entorno**; los que
+  el jugador debe resolver se muestran siempre. **Volver a comprobar** está en el menú **…**.
 
 `check_dependencies` conserva la respuesta legacy y añade `environment`. Los consumidores
-anteriores siguen funcionando; la UI nueva tolera la ausencia del campo. El frontend
+anteriores siguen funcionando; la ventana tolera la ausencia del campo y
 no interpreta textos de error para decidir qué acción ejecutar.
 
 Las ausencias de cabextract, unzip, downloader y Winetricks bloquean preparación y
@@ -31,7 +31,7 @@ Los warnings de compatibilidad y funciones opcionales no se promueven a bloqueos
 
 La disponibilidad del runner/prefix se conserva independientemente del host. El backend
 recomprueba los requisitos de preparación en setup/reset, antes de descargar artefactos
-o modificar un prefix: invocar IPC directamente no omite el control. Los guards,
+o modificar un prefix: llamar a `api` directamente no omite el control. Los guards,
 leases, supervisor obligatorio y restauración transaccional de prefixes siguen siendo la
 autoridad de ejecución.
 Los fallos de host conservan todos los bloqueos en la respuesta de error.
@@ -47,8 +47,7 @@ La UI permite copiar esos nombres e indica cómo continuar con el administrador 
 paquetes. No instala paquetes privilegiados ni modifica políticas del host.
 
 El diagnóstico está asociado a la configuración efectiva del servidor/runner. Cambiarla
-cierra la ayuda anterior. Las respuestas tardías siguen el control de request/key de
-settings; volver a comprobar no inicia una instalación ni abre un cliente.
+descarta la respuesta anterior, y una que llegue tarde se ignora; volver a comprobar no inicia una instalación ni abre un cliente.
 
 ## Entregas siguientes
 

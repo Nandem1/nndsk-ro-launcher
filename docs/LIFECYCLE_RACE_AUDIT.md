@@ -1,5 +1,9 @@
 # Auditoría adversarial de ciclo de vida — 2026-10-02
 
+> **Registro histórico.** Describe el launcher con Tauri, React y Node, retirados en la 0.5.0. Las rutas
+> `src-tauri/` están ahora en `crates/ro-launcher-app/` y los comandos `npm run` ya no existen. Los
+> vigentes están en [`AGENTS.md`](../AGENTS.md).
+
 ## Alcance y baseline
 
 Baseline: `main` en `86a3cbd`, coincidente con `origin/main`, versión 0.1.1. Se leyó

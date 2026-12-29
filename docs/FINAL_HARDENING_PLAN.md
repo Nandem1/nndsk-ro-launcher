@@ -9,6 +9,9 @@
 > per-draft evidence in §14, now in the
 > [release skill](../.cursor/skills/release-ro-launcher/SKILL.md#qualification-record).
 
+> Tauri, React and Node were removed in 0.5.0: `src-tauri/` is now `crates/ro-launcher-app/`, and the current
+> commands are in [`AGENTS.md`](../AGENTS.md).
+
 Status: final planning pass. No product code, tests, or other audit documents were modified.
 Source of truth: repository code at the SHA below. Codex/consolidated IDs are cited in brackets
 for traceability only; this plan uses its own Final IDs (`F-xx`).

@@ -35,7 +35,7 @@ Linux.
 - D7VK. ADR-005 lo cerró en `no-go`: otro `ddraw.dll` no sustituye al de dgVoodoo.
 - D3DMetal, CrossOver y Game Porting Toolkit.
 - Patcher, OpenSetup y WebView2. La primera serie lanza el ejecutable directo.
-- Integrar la ranura ganadora en Tauri, en el catálogo de ADR-004 o en el enum de ADR-001.
+- Integrar la ranura ganadora en el launcher, en el catálogo de ADR-004 o en el enum de ADR-001.
 
 ## 3. Hechos que esta prueba no reabre
 
@@ -49,9 +49,9 @@ Linux.
   prueba reutiliza esos archivos. No los reemplaza, mueve ni disfraza.
 - La plantilla empaquetada, en `crates/ro-tools-core/src/dgvoodoo.rs`, es `D3DImm.dll`,
   `DDraw.dll`, `dgVoodoo.conf` y `dgVoodooCpl.exe`. El instalador de
-  `src-tauri/src/tools/server_tools/dgvoodoo.rs` escribe el manifest
+  `crates/ro-launcher-app/src/tools/server_tools/dgvoodoo.rs` escribe el manifest
   `.ro-launcher-dgvoodoo.json` en el directorio del juego.
-- `src-tauri/resources/dgvoodoo/dgVoodoo.conf` deja `OutputAPI = bestavailable`. Ese valor puede
+- `resources/dgvoodoo/dgVoodoo.conf` deja `OutputAPI = bestavailable`. Ese valor puede
   elegir Direct3D 12. DXMT sólo consume Direct3D 11.
 - El cliente es un PE de 32 bits. Las DLL que cargue el proceso tienen que ser PE32. El puente Unix
   de DXMT es de 64 bits y tiene que estar compilado contra el Wine de la ranura.

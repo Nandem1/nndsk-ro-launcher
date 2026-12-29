@@ -288,8 +288,8 @@ exports ni configuración del host.
 
 ## 13. Validación requerida
 
-Los cambios del runtime deben probar primero la seam afectada y luego las gates completas frontend y
-Rust definidas por `AGENTS.md`. Los cambios de runner, prefix, gráficos, WebView2, procesos o sidecars
+Los cambios del runtime deben probar primero la seam afectada y luego las gates completas
+definidas por `AGENTS.md`. Los cambios de runner, prefix, gráficos, WebView2, procesos o sidecars
 también requieren smoke real de la ventana y, si afectan distribución, AppImage instalada.
 
 La matriz manual mínima conserva ambos anchors:
