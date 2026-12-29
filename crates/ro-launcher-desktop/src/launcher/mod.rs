@@ -91,6 +91,9 @@ pub struct Launcher {
     pub runners: Vec<RunnerInfo>,
     pub clients: Vec<GameClientSnapshot>,
     pub environment: Environment,
+    /// What the combat tools lack to use the keyboard. It is the same for every server, so it stays
+    /// on screen while one is being checked.
+    pub missing_input: Option<String>,
     /// Last answer for each server since the settings changed.
     standings: HashMap<String, Standing>,
     pub activity: Activity,
@@ -134,6 +137,7 @@ impl Launcher {
             runners: Vec::new(),
             clients: Vec::new(),
             environment: Environment::Unknown,
+            missing_input: None,
             standings: HashMap::new(),
             activity: Activity::Loading,
             progress: None,
@@ -348,7 +352,11 @@ impl Launcher {
                 if check == this.check {
                     this.standings.insert(id, standing(&result));
                     this.environment = match result {
-                        Ok(status) => Environment::Known(Box::new(status)),
+                        Ok(status) => {
+                            this.missing_input = (!status.uinput_input_ok)
+                                .then(|| status.uinput_input_warning.clone().unwrap_or_default());
+                            Environment::Known(Box::new(status))
+                        }
                         Err(error) => Environment::Failed(error),
                     };
                     this.survey(cx);

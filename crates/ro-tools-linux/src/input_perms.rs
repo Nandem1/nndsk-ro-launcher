@@ -3,9 +3,9 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 const INPUT_GROUP: &str = "input";
-const INPUT_GROUP_HINT: &str = "sudo usermod -aG input $USER y reinicia sesión";
-const RELOGIN_HINT: &str =
-    "Estás en el grupo input pero los permisos no aplicaron. Cierra sesión y vuelve a entrar.";
+const JOIN_GROUP: &str =
+    "En una terminal ejecuta: sudo usermod -aG input $USER. Luego cierra sesión y vuelve a entrar.";
+const ALREADY_IN_GROUP: &str = "Ya estás en el grupo input: cierra sesión y vuelve a entrar. Si sigue igual, tu sistema no le da ese acceso al grupo.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputPermStatus {
@@ -13,27 +13,7 @@ pub struct InputPermStatus {
     pub warning: Option<String>,
 }
 
-pub fn detect_input_permissions() -> InputPermStatus {
-    if !is_member_of_group(INPUT_GROUP) {
-        return InputPermStatus {
-            ok: false,
-            warning: Some(INPUT_GROUP_HINT.to_string()),
-        };
-    }
-
-    if uinput_writable() && evdev_accessible() {
-        return InputPermStatus {
-            ok: true,
-            warning: None,
-        };
-    }
-
-    InputPermStatus {
-        ok: true,
-        warning: Some(RELOGIN_HINT.to_string()),
-    }
-}
-
+/// Whether the combat tools can press keys and see the ones the player holds.
 pub fn detect_uinput_permissions() -> InputPermStatus {
     let uinput = uinput_writable();
     let evdev = evdev_accessible();
@@ -54,9 +34,19 @@ pub fn detect_uinput_permissions() -> InputPermStatus {
     InputPermStatus {
         ok: false,
         warning: Some(format!(
-            "uinput no disponible: {}. {INPUT_GROUP_HINT}",
+            "{} ({}).",
+            advice(is_member_of_group(INPUT_GROUP)),
             missing.join("; ")
         )),
+    }
+}
+
+/// Joining the group again helps nobody who is already in it.
+fn advice(in_group: bool) -> &'static str {
+    if in_group {
+        ALREADY_IN_GROUP
+    } else {
+        JOIN_GROUP
     }
 }
 
@@ -126,6 +116,12 @@ fn evdev_accessible() -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn someone_already_in_the_group_is_not_told_to_join_it() {
+        assert!(super::advice(false).contains("usermod -aG input"));
+        assert!(!super::advice(true).contains("usermod"));
+    }
+
     #[test]
     fn parses_group_membership_from_content() {
         assert!(group_membership_from_content(

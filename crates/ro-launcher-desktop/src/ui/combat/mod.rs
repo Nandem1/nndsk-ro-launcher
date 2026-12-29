@@ -14,8 +14,8 @@ use ro_launcher_app::api::CombatTool;
 use ro_launcher_app::models::memory::MemoryAccess;
 use ro_launcher_app::models::server::ServerConfig;
 
-use super::caption;
 use super::controls::{Dial, Draft};
+use super::{caption, notice};
 use crate::launcher::{Activity, Launcher};
 use crate::theme::*;
 use autobuff::RuleDrafts;
@@ -190,6 +190,8 @@ impl CombatView {
             && Some(&client.server_id) != launcher.selected.as_ref()
         {
             Some("Hay otro servidor en juego")
+        } else if launcher.missing_input.is_some() {
+            Some("Faltan permisos")
         } else {
             Some("Se activa al abrir el juego")
         }
@@ -370,6 +372,15 @@ impl Render for CombatView {
                 .child(self.render_spammer(&server, cx).flex_1().min_w_0())
                 .into_any_element(),
         };
-        v_flex().gap_3().child(tabs).child(body)
+        let missing = self.launcher.read(cx).missing_input.clone().map(|advice| {
+            notice(WARN).child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child("Faltan permisos: AutoPot, AutoBuff y Spammer no funcionarán")
+                    .child(caption(advice)),
+            )
+        });
+        v_flex().gap_3().child(tabs).children(missing).child(body)
     }
 }
