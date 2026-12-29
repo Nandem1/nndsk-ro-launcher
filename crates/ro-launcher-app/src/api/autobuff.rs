@@ -12,7 +12,7 @@ pub(super) async fn start_autobuff(
     state.game.sole_running_pid_for(&server.id)?;
     start_session(
         app,
-        &state.autobuff,
+        &state.combat.autobuff,
         state.input.clone(),
         &state.game,
         &state.memory,
@@ -25,5 +25,5 @@ pub(super) fn update_autobuff_config(
     config: ro_tools_core::AutobuffConfig,
 ) -> Result<(), String> {
     config.validate().map_err(|e| e.to_string())?;
-    state.autobuff.update_config(config)
+    state.combat.autobuff.update_config(config)
 }

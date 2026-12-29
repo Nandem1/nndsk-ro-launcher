@@ -15,7 +15,7 @@ pub(super) async fn start_spammer(
 
     start_session(
         app,
-        &state.spammer,
+        &state.combat.spammer,
         state.input.clone(),
         server.spammer.clone(),
     )

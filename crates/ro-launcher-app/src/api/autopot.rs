@@ -20,7 +20,7 @@ pub(super) async fn start_autopot(
 
     start_session(
         app,
-        &state.autopot,
+        &state.combat.autopot,
         state.input.clone(),
         &state.game,
         &state.memory,
@@ -34,7 +34,7 @@ pub(super) fn update_autopot_config(
     config: ro_tools_core::AutopotConfig,
 ) -> Result<(), String> {
     config.validate().map_err(|error| error.to_string())?;
-    state.autopot.update_config(config)
+    state.combat.autopot.update_config(config)
 }
 
 pub fn list_client_profiles() -> Vec<ro_tools_core::ClientProfile> {
@@ -46,7 +46,7 @@ pub async fn begin_autopot_memory_scan(
     state: &Application,
     current_hp: u32,
 ) -> Result<MemoryScanProgress, String> {
-    if state.autopot.status().active {
+    if state.combat.autopot.status().active {
         return Err("Detén AutoPot antes de buscar una dirección de memoria".into());
     }
     let identity = state.game.sole_running_identity()?;
@@ -58,6 +58,7 @@ pub async fn begin_autopot_memory_scan(
         ),
     );
     let result = state
+        .combat
         .autopot
         .begin_memory_scan(identity, current_hp)
         .await?;
@@ -76,10 +77,10 @@ pub async fn refine_autopot_memory_scan(
     state: &Application,
     current_hp: u32,
 ) -> Result<MemoryScanProgress, String> {
-    if state.autopot.status().active {
+    if state.combat.autopot.status().active {
         return Err("Detén AutoPot antes de continuar el escaneo de memoria".into());
     }
-    let result = state.autopot.refine_memory_scan(current_hp).await?;
+    let result = state.combat.autopot.refine_memory_scan(current_hp).await?;
     if let Some(layout) = &result.confirmed {
         emit_tool_log_opt(
             Some(&app),
@@ -101,7 +102,7 @@ pub async fn refine_autopot_memory_scan(
 }
 
 pub fn cancel_autopot_memory_scan(state: &Application) {
-    state.autopot.cancel_memory_scan();
+    state.combat.autopot.cancel_memory_scan();
 }
 
 pub async fn find_autopot_name_address(
@@ -110,11 +111,12 @@ pub async fn find_autopot_name_address(
     character_name: String,
     hp_base: Option<String>,
 ) -> Result<DetectedNameAddress, String> {
-    if state.autopot.status().active {
+    if state.combat.autopot.status().active {
         return Err("Detén AutoPot antes de buscar la dirección del nombre".into());
     }
     let identity = state.game.sole_running_identity()?;
     let result = state
+        .combat
         .autopot
         .find_name_address(
             identity,
@@ -139,7 +141,7 @@ pub async fn begin_autopot_level_scan(
     name_address: Option<String>,
     hp_base: Option<String>,
 ) -> Result<LevelScanProgress, String> {
-    if state.autopot.status().active {
+    if state.combat.autopot.status().active {
         return Err("Detén AutoPot antes de buscar una dirección de memoria".into());
     }
     let identity = state.game.sole_running_identity()?;
@@ -151,6 +153,7 @@ pub async fn begin_autopot_level_scan(
         ),
     );
     let result = state
+        .combat
         .autopot
         .begin_level_scan(
             identity,
@@ -174,10 +177,14 @@ pub async fn refine_autopot_level_scan(
     state: &Application,
     current_level: u32,
 ) -> Result<LevelScanProgress, String> {
-    if state.autopot.status().active {
+    if state.combat.autopot.status().active {
         return Err("Detén AutoPot antes de continuar el escaneo de memoria".into());
     }
-    let result = state.autopot.refine_level_scan(current_level).await?;
+    let result = state
+        .combat
+        .autopot
+        .refine_level_scan(current_level)
+        .await?;
     if let Some(found) = &result.confirmed {
         emit_tool_log_opt(
             Some(&app),
@@ -207,7 +214,7 @@ pub async fn begin_autopot_map_scan(
     hp_base: Option<String>,
     level_address: Option<String>,
 ) -> Result<MapScanProgress, String> {
-    if state.autopot.status().active {
+    if state.combat.autopot.status().active {
         return Err("Detén AutoPot antes de buscar una dirección de memoria".into());
     }
     let identity = state.game.sole_running_identity()?;
@@ -219,6 +226,7 @@ pub async fn begin_autopot_map_scan(
         ),
     );
     let result = state
+        .combat
         .autopot
         .begin_map_scan(
             identity,
@@ -243,10 +251,10 @@ pub async fn refine_autopot_map_scan(
     state: &Application,
     map_name: String,
 ) -> Result<MapScanProgress, String> {
-    if state.autopot.status().active {
+    if state.combat.autopot.status().active {
         return Err("Detén AutoPot antes de continuar el escaneo de memoria".into());
     }
-    let result = state.autopot.refine_map_scan(map_name).await?;
+    let result = state.combat.autopot.refine_map_scan(map_name).await?;
     if let Some(found) = &result.confirmed {
         emit_tool_log_opt(
             Some(&app),

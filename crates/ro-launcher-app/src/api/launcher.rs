@@ -23,7 +23,7 @@ pub(super) async fn launch_game(
             .begin_launch(client_id.clone(), server.id.clone(), server.name.clone())?;
     let _pending_launch = state.game.guard_pending_launch(reservation);
     if had_clients {
-        if let Err(error) = launcher::stop_tools_for_additional_client(state.combat_tools()).await {
+        if let Err(error) = launcher::stop_tools_for_additional_client(&state.combat).await {
             return Err(format!(
                 "No se pudieron detener las herramientas antes de abrir otro cliente: {error}"
             ));
@@ -36,9 +36,7 @@ pub(super) async fn launch_game(
         reservation,
         launcher::LaunchTools {
             tool_lifecycle: &state.tool_lifecycle,
-            autopot: &state.autopot,
-            autobuff: &state.autobuff,
-            spammer: &state.spammer,
+            combat: &state.combat,
             input: &state.input,
             presence: &state.presence,
             sessions: &state.sessions,
@@ -54,5 +52,5 @@ pub(super) async fn launch_game(
 
 pub async fn stop_game(state: &Application, client_id: String) -> Result<(), String> {
     let _tool_lifecycle = state.tool_lifecycle.lock().await;
-    launcher::stop_game(&state.game, state.combat_tools(), &client_id).await
+    launcher::stop_game(&state.game, &state.combat, &client_id).await
 }

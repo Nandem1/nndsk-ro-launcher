@@ -8,11 +8,11 @@ use ro_tools_linux::{
 };
 use tokio::time::{sleep, Instant};
 
+use super::combat::CombatTools;
 use crate::models::game_client::GameClientSnapshot;
 use crate::models::launch::{LaunchStrategy, LaunchValues};
 use crate::models::server::ServerConfig;
-use crate::tools::autobuff::AutobuffHandle;
-use crate::tools::autopot::{load_profiles, resolve_profile, AutopotHandle};
+use crate::tools::autopot::{load_profiles, resolve_profile};
 use crate::tools::environment::ensure_selected_runtime;
 use crate::tools::input::InputGateway;
 use crate::tools::memory_sessions::{MemoryAncestor, MemorySessionRegistry};
@@ -35,7 +35,6 @@ use crate::tools::runtime::{
 };
 use crate::tools::runtime::{resolve_server_wine_context_with_runner, validate_runtime_prefix};
 use crate::tools::server_tools;
-use crate::tools::spammer::SpammerHandle;
 use crate::utils::{emit_tool_log_opt, required_game_dir, work_dir_from_exe, OperationGuard};
 
 fn graphics_environment_error_message(
@@ -69,9 +68,7 @@ fn launch_input_diagnostic(result: Result<String, ro_tools_core::ToolsError>) ->
 
 pub struct LaunchTools<'a> {
     pub tool_lifecycle: &'a std::sync::Arc<tokio::sync::Mutex<()>>,
-    pub autopot: &'a AutopotHandle,
-    pub autobuff: &'a AutobuffHandle,
-    pub spammer: &'a SpammerHandle,
+    pub combat: &'a CombatTools,
     pub input: &'a InputGateway,
     pub presence: &'a PresenceHandle,
     pub sessions: &'a RunnerSessionRegistry,
@@ -105,9 +102,7 @@ pub async fn launch_game(
 ) -> Result<GameClientSnapshot, String> {
     let LaunchTools {
         tool_lifecycle,
-        autopot,
-        autobuff,
-        spammer,
+        combat,
         input,
         presence,
         sessions,
@@ -437,9 +432,7 @@ pub async fn launch_game(
         baseline,
         identity,
         launch_snapshot.clone(),
-        autopot.clone(),
-        autobuff.clone(),
-        spammer.clone(),
+        combat.clone(),
         presence.clone(),
         memory.clone(),
         memory_ancestor,
@@ -542,9 +535,7 @@ fn spawn_exit_task(
     baseline: HashSet<ProcessIdentity>,
     identity: ProcessIdentity,
     snapshot: GameClientSnapshot,
-    autopot: AutopotHandle,
-    autobuff: AutobuffHandle,
-    spammer: SpammerHandle,
+    combat: CombatTools,
     presence: PresenceHandle,
     memory: MemorySessionRegistry,
     memory_ancestor: MemoryAncestor,
@@ -614,8 +605,7 @@ fn spawn_exit_task(
                 break;
             }
             presence.handoff(&presence_client_id, replacement);
-            autopot.handoff(replacement);
-            autobuff.handoff(replacement);
+            combat.handoff(replacement);
             if let Some(client_snapshot) = game.snapshot_for(reservation) {
                 app_for_exit.emit(AppEvent::GameClient(client_snapshot));
             }
@@ -664,18 +654,14 @@ fn spawn_exit_task(
         if let Some(finished) = game.finish(reservation) {
             presence.unregister(&finished.client_id);
             if finished.remaining_clients == 0 {
-                let stops = tokio::join!(autopot.stop(), autobuff.stop(), spammer.stop());
-                let errors: Vec<_> = [stops.0.err(), stops.1.err(), stops.2.err()]
-                    .into_iter()
-                    .flatten()
-                    .collect();
+                let errors = combat.stop_all().await;
                 if errors.is_empty() {
                     emit_tool_log_opt(
                         Some(&app_for_exit),
                         "[Launch] Último cliente terminado; herramientas de combate detenidas",
                     );
                 }
-                for error in errors {
+                for (_, error) in errors {
                     crate::utils::report("launcher/tools", error);
                 }
             }
@@ -782,17 +768,9 @@ async fn wait_for_process_handoff(
     }
 }
 
-/// The tools that act on a running client and stop with the last one.
-#[derive(Clone, Copy)]
-pub struct CombatTools<'a> {
-    pub autopot: &'a AutopotHandle,
-    pub autobuff: &'a AutobuffHandle,
-    pub spammer: &'a SpammerHandle,
-}
-
 pub async fn stop_game(
     game: &GameProcessHandle,
-    tools: CombatTools<'_>,
+    tools: &CombatTools,
     client_id: &str,
 ) -> Result<(), String> {
     let request = game.request_stop(client_id)?;
@@ -805,20 +783,13 @@ pub async fn stop_game(
     combine_stop_errors(process_errors, tool_errors)
 }
 
-pub async fn stop_tools_for_additional_client(tools: CombatTools<'_>) -> Result<(), String> {
+pub async fn stop_tools_for_additional_client(tools: &CombatTools) -> Result<(), String> {
     combine_stop_errors(Vec::new(), stop_combat_tools(tools).await)
 }
 
-async fn stop_combat_tools(tools: CombatTools<'_>) -> Vec<String> {
-    let stops = tokio::join!(
-        tools.autopot.stop(),
-        tools.autobuff.stop(),
-        tools.spammer.stop()
-    );
-    [stops.0.err(), stops.1.err(), stops.2.err()]
-        .into_iter()
-        .flatten()
-        .collect()
+async fn stop_combat_tools(tools: &CombatTools) -> Vec<String> {
+    let errors = tools.stop_all().await;
+    errors.into_iter().map(|(_, error)| error).collect()
 }
 
 fn terminate_processes(identities: Vec<ProcessIdentity>) -> Vec<String> {
