@@ -172,9 +172,8 @@ async fn check_runtime_dependencies(
     };
     let managed_dxvk_available = dxvk_provision != DxvkProvision::Managed || managed_dxvk_ready();
     if !managed_dxvk_available {
-        prefix_issues.push(
-            "DXVK 2.6.2 se descargará y verificará al preparar el entorno Wine 7.16".to_string(),
-        );
+        prefix_issues
+            .push("DXVK 2.6.2 se descargará y verificará al preparar el entorno".to_string());
     }
     let missing_components = server
         .as_ref()

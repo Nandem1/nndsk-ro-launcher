@@ -73,6 +73,11 @@ pub(crate) fn managed_proton_id_for_path(path: &Path) -> Option<&'static str> {
         .filter(|id| managed_proton_path_for_id(id).is_some())
 }
 
+/// A Wine the launcher installed, by its own path; the player's copies never qualify.
+pub(crate) fn is_managed_wine(path: &Path) -> bool {
+    managed_runner_for_path(path).is_some() && managed_proton_id_for_path(path).is_none()
+}
+
 pub(crate) fn managed_proton_ready(id: &str) -> bool {
     managed_proton_path_for_id(id).is_some() && catalog_descriptor(id).is_some_and(artifact_ready)
 }

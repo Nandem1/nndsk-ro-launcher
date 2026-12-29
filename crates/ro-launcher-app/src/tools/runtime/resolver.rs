@@ -2,14 +2,14 @@ use crate::tools::prefix_store::PrefixLocation;
 use crate::tools::runners::managed_proton_id_for_path;
 #[cfg(test)]
 use crate::tools::runners::MANAGED_RUNNER_ID;
-use crate::tools::runners::{is_wine_7_16_version, ResolvedRunner, RunnerKind};
+use crate::tools::runners::{ResolvedRunner, RunnerKind};
 use crate::tools::runtime::MANAGED_DXVK_COMPONENT;
 
 use super::model::{
     ArtifactId, CapabilityEvidence, ComponentId, ComponentProvenance, DgVoodooOverlayPlan,
-    DxvkProvider, GraphicsPlan, GraphicsProfile, LegacyUnpinned, PrefixArchitecture, RunnerPlan,
-    RunnerRequest, RunnerSelectionSource, RuntimePlan, RuntimeProfile, SyncPlan, SyncSupport,
-    Wow64Layout,
+    DxvkProvider, DxvkProvision, GraphicsPlan, GraphicsProfile, LegacyUnpinned, PrefixArchitecture,
+    RunnerPlan, RunnerRequest, RunnerSelectionSource, RuntimePlan, RuntimeProfile, SyncPlan,
+    SyncSupport, Wow64Layout,
 };
 use super::probe::{paths_match, RunnerProbe};
 
@@ -248,28 +248,21 @@ fn validate_capabilities(
 }
 
 fn resolve_dxvk_provider(runner: &RunnerPlan) -> Result<DxvkProvider, RuntimeResolutionError> {
-    match runner.resolved.kind() {
-        RunnerKind::Proton => Ok(DxvkProvider::runner_owned(
+    match DxvkProvision::for_runner(&runner.resolved, &runner.capabilities) {
+        DxvkProvision::Runner => Ok(DxvkProvider::runner_owned(
             ComponentId::new(RUNNER_DXVK_COMPONENT)
                 .map_err(|_| RuntimeResolutionError::InvalidKnownId)?,
         )),
-        RunnerKind::Wine if reported_wine_7_16(runner) => Ok(DxvkProvider::managed_prefix(
+        DxvkProvision::Managed => Ok(DxvkProvider::managed_prefix(
             ArtifactId::new(MANAGED_DXVK_COMPONENT)
                 .map_err(|_| RuntimeResolutionError::InvalidKnownId)?,
         )),
-        RunnerKind::Wine => Ok(DxvkProvider::winetricks_prefix(
+        DxvkProvision::Winetricks => Ok(DxvkProvider::winetricks_prefix(
             ComponentProvenance::LegacyUnpinned(LegacyUnpinned {
                 recipe_id: WINETRICKS_DXVK_RECIPE.to_string(),
             }),
         )),
     }
-}
-
-fn reported_wine_7_16(runner: &RunnerPlan) -> bool {
-    matches!(
-        &runner.capabilities.reported_version,
-        CapabilityEvidence::Known { value, .. } if is_wine_7_16_version(value)
-    )
 }
 
 #[cfg(test)]
@@ -316,8 +309,6 @@ mod tests {
 
     #[test]
     fn dxvk_provision_kind_matches_legacy_for_runner_policy() {
-        use crate::tools::runtime::DxvkProvision;
-
         let proton = ResolvedRunner::test_proton(
             managed_proton_path().join("proton"),
             managed_proton_path(),

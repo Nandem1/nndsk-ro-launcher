@@ -114,7 +114,7 @@ pub async fn resolve_wine_context(
 ) -> Result<WineContext, String> {
     let resolved = resolve_effective_runner(runner).await?;
     let probe = probe_runner(&resolved);
-    let identity = resolve_prefix_binding(None, &resolved, &probe, resolved.is_wine_7_16())?;
+    let identity = resolve_prefix_binding(None, &resolved, &probe)?;
     let location = identity.location.clone();
     let prefix = location.path.clone();
     Ok(WineContext {
@@ -133,7 +133,7 @@ pub async fn resolve_server_wine_context_with_runner(
     let selected_runner = select_effective_runner(server, default_runner);
     let resolved = resolve_effective_runner(selected_runner).await?;
     let probe = probe_runner(&resolved);
-    let identity = resolve_prefix_binding(server, &resolved, &probe, resolved.is_wine_7_16())?;
+    let identity = resolve_prefix_binding(server, &resolved, &probe)?;
     if let Some(binding) = server.and_then(|server| server.installation.as_ref()) {
         validate_installation_context(binding, &identity)?;
     }
@@ -192,8 +192,7 @@ mod tests {
     fn legacy_prefix_without_runner_identity_is_blocked_until_rearm() {
         let resolved = resolved_managed_proton_descriptor();
         let probe = probe_runner(&resolved);
-        let identity = resolve_prefix_binding(None, &resolved, &probe, resolved.is_wine_7_16())
-            .expect("test binding");
+        let identity = resolve_prefix_binding(None, &resolved, &probe).expect("test binding");
         let location = PrefixLocation {
             path: "/tmp/legacy-prefix".to_string(),
             scope: PrefixScope::Shared,

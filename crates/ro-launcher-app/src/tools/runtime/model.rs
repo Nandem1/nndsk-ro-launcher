@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use crate::tools::artifacts::ArtifactArchitecture;
 use crate::tools::prefix_store::PrefixLocation;
-use crate::tools::runners::{ResolvedRunner, RunnerKind};
+use crate::tools::runners::{is_managed_wine, is_wine_7_16_version, ResolvedRunner, RunnerKind};
 
 pub(crate) const PREFIX_MATERIAL_RECIPE_REVISION: u64 = 1;
 pub(crate) const RUNTIME_PLAN_RECIPE_REVISION: u64 = 1;
@@ -487,13 +487,20 @@ pub enum DxvkProvision {
 }
 
 impl DxvkProvision {
-    pub fn for_runner(runner: &ResolvedRunner) -> Self {
-        if runner.is_proton() {
-            Self::Runner
-        } else if runner.is_wine_7_16() {
-            Self::Managed
-        } else {
-            Self::Winetricks
+    /// Which DXVK a prefix of this runner carries. It is part of the prefix identity, so the plan,
+    /// the installer and the fingerprint must all take the answer from here.
+    pub(crate) fn for_runner(runner: &ResolvedRunner, capabilities: &RunnerCapabilities) -> Self {
+        let is_wine_7_16 = matches!(
+            &capabilities.reported_version,
+            CapabilityEvidence::Known { value, .. } if is_wine_7_16_version(value)
+        );
+        match runner.kind() {
+            RunnerKind::Proton => Self::Runner,
+            // Every Wine pinned in the catalog gets the pinned DXVK; so does a portable 7.16.
+            RunnerKind::Wine if is_managed_wine(runner.runner_path()) || is_wine_7_16 => {
+                Self::Managed
+            }
+            RunnerKind::Wine => Self::Winetricks,
         }
     }
 

@@ -207,7 +207,7 @@ pub async fn launch_tool(
         && !manifest_has_managed_dxvk
     {
         return Err(
-            "El entorno Wine 7.16 no registra DXVK 2.6.2; rearma este entorno antes de abrir herramientas"
+            "El entorno no registra DXVK 2.6.2; rearma este entorno antes de abrir herramientas"
                 .to_string(),
         );
     }

@@ -207,14 +207,13 @@ pub async fn launch_game(
     {
         if !manifest_has_managed_dxvk {
             return Err(
-                "El entorno Wine 7.16 no registra DXVK 2.6.2; rearma este entorno antes de jugar"
-                    .to_string(),
+                "El entorno no registra DXVK 2.6.2; rearma este entorno antes de jugar".to_string(),
             );
         }
         let prefix_token = prefix_log_token(std::path::Path::new(&ctx.prefix));
         emit_tool_log_opt(
             Some(&app),
-            format!("[Graphics] Wine 7.16 old WoW64 + DXVK 2.6.2 | prefix={prefix_token}"),
+            format!("[Graphics] Wine + DXVK 2.6.2 | prefix={prefix_token}"),
         );
     }
     if wine_7_16 {

@@ -619,8 +619,7 @@ mod tests {
         let resolved =
             crate::tools::runners::resolve_runner(root.join("wine").to_str().unwrap()).unwrap();
         let probe = super::super::probe_runner(&resolved);
-        let identity =
-            super::super::resolve_prefix_binding(None, &resolved, &probe, false).unwrap();
+        let identity = super::super::resolve_prefix_binding(None, &resolved, &probe).unwrap();
         let ctx = crate::tools::runtime::WineContext {
             prefix: identity.location.path.clone(),
             location: identity.location.clone(),

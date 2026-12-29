@@ -165,8 +165,7 @@ fn resolve_context(resolved: &ResolvedRunner) -> WineContext {
     }))
     .unwrap();
     let probe = crate::tools::runtime::probe_runner(resolved);
-    let identity =
-        resolve_prefix_binding(Some(&server), resolved, &probe, resolved.is_wine_7_16()).unwrap();
+    let identity = resolve_prefix_binding(Some(&server), resolved, &probe).unwrap();
     WineContext {
         prefix: identity.location.path.clone(),
         location: identity.location.clone(),

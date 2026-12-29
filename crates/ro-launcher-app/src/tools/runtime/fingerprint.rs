@@ -10,7 +10,7 @@ use crate::tools::runners::MANAGED_RUNNER_ID;
 use super::encode::RUNTIME_FINGERPRINT_DOMAIN;
 use super::encode::{fingerprint_digest, CanonicalValue, PREFIX_FINGERPRINT_DOMAIN};
 use super::model::{
-    ArtifactIdentity, FingerprintDigest, FINGERPRINT_SCHEMA_VERSION,
+    ArtifactIdentity, DxvkProvision, FingerprintDigest, FINGERPRINT_SCHEMA_VERSION,
     PREFIX_MATERIAL_RECIPE_REVISION,
 };
 use super::resolver::WINETRICKS_DXVK_RECIPE;
@@ -314,16 +314,13 @@ pub(crate) fn prefix_fingerprint_from_plan(
     })
 }
 
-pub(crate) fn prefix_owned_graphics_for_dxvk(
-    runner_kind: RunnerKind,
-    wine_7_16: bool,
-) -> PrefixOwnedGraphics {
-    match runner_kind {
-        RunnerKind::Proton => PrefixOwnedGraphics::None,
-        RunnerKind::Wine if wine_7_16 => {
+pub(crate) fn prefix_owned_graphics(dxvk: DxvkProvision) -> PrefixOwnedGraphics {
+    match dxvk {
+        DxvkProvision::Runner => PrefixOwnedGraphics::None,
+        DxvkProvision::Managed => {
             PrefixOwnedGraphics::ManagedDxvk(managed_dxvk_artifact_identity())
         }
-        RunnerKind::Wine => PrefixOwnedGraphics::WinetricksDxvk {
+        DxvkProvision::Winetricks => PrefixOwnedGraphics::WinetricksDxvk {
             recipe_id: WINETRICKS_DXVK_RECIPE.to_string(),
         },
     }

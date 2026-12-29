@@ -19,7 +19,7 @@ use super::model::{
 #[derive(Debug, Clone)]
 pub(crate) struct RunnerProbe {
     pub(super) identity: RunnerIdentity,
-    pub(super) capabilities: RunnerCapabilities,
+    pub(crate) capabilities: RunnerCapabilities,
     pub(super) sync: SyncPlan,
 }
 
