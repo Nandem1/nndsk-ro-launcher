@@ -1,8 +1,7 @@
 mod commands;
-mod models;
-mod state;
-mod tools;
-mod utils;
+mod host;
+mod updater;
+mod webview;
 
 use tauri::{Manager, RunEvent};
 
@@ -40,21 +39,17 @@ use commands::{
         check_for_update, get_update_snapshot, install_checked_update, relaunch_updated_app,
     },
 };
-use state::{GameState, ServerRepository, SettingsRepository, StorageNotices};
-use tools::{
-    autobuff::AutobuffHandle,
-    autopot::AutopotHandle,
-    input::InputGateway,
-    presence::PresenceHandle,
-    spammer::SpammerHandle,
-    updater::{OfficialUpdaterBackend, UpdateLease},
+use host::host;
+use ro_launcher_app::state::{
+    shutdown_launcher_services, GameState, ServerRepository, SettingsRepository, StorageNotices,
 };
-use utils::configure_linux_webview_env;
+use ro_launcher_app::updater::UpdateLease;
+use updater::OfficialUpdaterBackend;
 
 /// Headless entrypoint for local checksum-pinned runtime deployment.
 /// Uses exactly the same transaction and validation as the desktop importer.
 pub async fn import_runtime_archive(path: &std::path::Path) -> Result<std::path::PathBuf, String> {
-    tools::artifacts::import_managed_runtime_archive(path).await
+    ro_launcher_app::api::import_runtime_archive(path).await
 }
 
 #[tauri::command]
@@ -66,7 +61,9 @@ async fn show_main_window(app: tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    if let Err(error) = utils::with_desktop_instance(&utils::app_data_dir(), run_desktop) {
+    if let Err(error) =
+        ro_launcher_app::with_desktop_instance(&ro_launcher_app::app_data_dir(), run_desktop)
+    {
         // A losing process must not initialize/rotate shared diagnostics or build Tauri.
         eprintln!("[ro-launcher] [instance] {error}");
         std::process::exit(1);
@@ -74,40 +71,28 @@ pub fn run() {
 }
 
 fn run_desktop() {
-    configure_linux_webview_env();
+    webview::configure_linux_webview_env();
 
     let context = tauri::generate_context!();
     // Same source the updater plugin compares against.
     let version = context.package_info().version.to_string();
-    let memory = tools::memory_sessions::MemorySessionRegistry::new();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .manage(GameState {
-            game: state::GameProcessHandle::new(),
-            tool_lifecycle: std::sync::Arc::new(tokio::sync::Mutex::new(())),
-            autopot: AutopotHandle::new(memory.clone()),
-            autobuff: AutobuffHandle::new(memory.clone()),
-            spammer: SpammerHandle::new(),
-            input: InputGateway::new(),
-            presence: PresenceHandle::new(memory.clone()),
-            sessions: tools::runner_sessions::RunnerSessionRegistry::new(),
-            memory,
-            installations: tools::installations::InstallationManager::default(),
-        })
+        .manage(GameState::default())
         .manage(ServerRepository::default())
         .manage(SettingsRepository)
         .manage(StorageNotices::default())
         .manage(UpdateLease::new(version))
         .setup(|app| {
-            utils::init_diagnostics(app.handle());
+            ro_launcher_app::init_diagnostics(&host(app.handle().clone()));
             app.manage(OfficialUpdaterBackend::new(app.handle().clone()));
             #[cfg(target_os = "linux")]
             if let Some(window) = app.get_webview_window("main") {
-                utils::hide_native_titlebar(&window);
+                webview::hide_native_titlebar(&window);
             }
             #[cfg(feature = "updater-e2e")]
-            tools::updater::e2e::start(app.handle().clone());
+            updater::e2e::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -181,11 +166,11 @@ fn run_desktop() {
             if let RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<GameState>() {
                     tauri::async_runtime::block_on(async {
-                        tools::updater::shutdown_launcher_services(&state).await;
+                        shutdown_launcher_services(&state).await;
                     });
                 }
                 #[cfg(feature = "updater-e2e")]
-                tools::updater::e2e::stopped(app);
+                updater::e2e::stopped(app);
             }
         });
 }

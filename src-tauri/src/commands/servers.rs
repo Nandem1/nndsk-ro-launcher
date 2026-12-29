@@ -1,15 +1,14 @@
+use ro_launcher_app::api;
+use ro_launcher_app::models::server::ServerConfig;
+use ro_launcher_app::state::{GameState, ServerRepository, StorageNotices};
 use tauri::State;
-
-use crate::models::server::ServerConfig;
-use crate::state::{GameState, ServerRepository, StorageNotices};
-use crate::tools::presence::overrides_from_autopot;
 
 #[tauri::command]
 pub fn list_servers(
     repository: State<'_, ServerRepository>,
     notices: State<'_, StorageNotices>,
 ) -> Result<Vec<ServerConfig>, String> {
-    repository.list(&notices)
+    api::list_servers(&repository, &notices)
 }
 
 #[tauri::command]
@@ -18,11 +17,5 @@ pub fn save_servers(
     state: State<'_, GameState>,
     servers: Vec<ServerConfig>,
 ) -> Result<(), String> {
-    repository.save(&servers)?;
-    for server in &servers {
-        state
-            .presence
-            .apply_overrides(&server.id, overrides_from_autopot(&server.autopot));
-    }
-    Ok(())
+    api::save_servers(&repository, &state, servers)
 }

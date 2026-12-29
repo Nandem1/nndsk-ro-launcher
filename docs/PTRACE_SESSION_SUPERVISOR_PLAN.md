@@ -3,13 +3,13 @@
 > El nombre del archivo se conserva por compatibilidad. La implementación quedó cerrada el
 > 15 de septiembre de 2026; este documento describe su contrato operativo vigente.
 
-| Campo                   | Estado                                            |
-| ----------------------- | ------------------------------------------------- |
+| Campo                   | Estado                                             |
+| ----------------------- | -------------------------------------------------- |
 | Plataforma              | Linux; Wine, Proton y UMU                          |
 | Activación              | Obligatoria; sin spawn directo alternativo         |
 | Recuperación de release | Reinstalar la AppImage anterior                    |
-| Política de host        | `kernel.yama.ptrace_scope=1`, sin cambios globales  |
-| Sidecar                 | `ro-sessiond`, uno por prefix canónico activo       |
+| Política de host        | `kernel.yama.ptrace_scope=1`, sin cambios globales |
+| Sidecar                 | `ro-sessiond`, uno por prefix canónico activo      |
 
 ## 1. Problema y solución
 
@@ -48,13 +48,13 @@ La solución preserva la topología de procesos; no intenta ocultarla ni evadir 
 
 ## 3. Componentes y ownership
 
-| Componente                                                         | Responsabilidad                                                  |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------- |
-| [`crates/ro-session-protocol`](../crates/ro-session-protocol/)     | Tipos Serde, límites y validaciones compartidas                  |
-| [`crates/ro-sessiond`](../crates/ro-sessiond/)                     | Subreaper, spawn, reaping y shutdown de descendientes            |
-| [`tools/runner_sessions`](../src-tauri/src/tools/runner_sessions/) | Cliente Tokio, registry, leases y empaquetado                    |
-| [`tools/memory_sessions`](../src-tauri/src/tools/memory_sessions/) | Sesión de lectura compartida por `ProcessIdentity`               |
-| [`ro-tools-linux`](../crates/ro-tools-linux/)                      | Identidad estable, `/proc`, `process_vm_readv` y señales seguras |
+| Componente                                                                      | Responsabilidad                                                  |
+| ------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| [`crates/ro-session-protocol`](../crates/ro-session-protocol/)                  | Tipos Serde, límites y validaciones compartidas                  |
+| [`crates/ro-sessiond`](../crates/ro-sessiond/)                                  | Subreaper, spawn, reaping y shutdown de descendientes            |
+| [`tools/runner_sessions`](../crates/ro-launcher-app/src/tools/runner_sessions/) | Cliente Tokio, registry, leases y empaquetado                    |
+| [`tools/memory_sessions`](../crates/ro-launcher-app/src/tools/memory_sessions/) | Sesión de lectura compartida por `ProcessIdentity`               |
+| [`ro-tools-linux`](../crates/ro-tools-linux/)                                   | Identidad estable, `/proc`, `process_vm_readv` y señales seguras |
 
 `ro-sessiond` es distinto de `ro-inputd`: no comparten privilegios, protocolo ni lifecycle. El
 binario se empaqueta como `externalBin`; desarrollo y build lo compilan junto con `ro-inputd`.

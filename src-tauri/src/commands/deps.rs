@@ -1,7 +1,9 @@
-use crate::models::dependency::DependencyStatus;
-use crate::models::server::ServerConfig;
-use crate::tools::deps;
+use ro_launcher_app::api;
+use ro_launcher_app::models::dependency::DependencyStatus;
+use ro_launcher_app::models::server::ServerConfig;
 use tauri::AppHandle;
+
+use crate::host::host;
 
 #[tauri::command]
 pub async fn check_dependencies(
@@ -9,8 +11,5 @@ pub async fn check_dependencies(
     server: Option<ServerConfig>,
     runner: Option<String>,
 ) -> Result<DependencyStatus, String> {
-    if let Some(server) = &server {
-        server.validate()?;
-    }
-    deps::check_dependencies(&app, server, runner).await
+    api::check_dependencies(host(app), server, runner).await
 }

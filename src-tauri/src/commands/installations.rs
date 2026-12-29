@@ -1,16 +1,14 @@
-use crate::{
-    models::{
-        installation::{CreateInstallation, InstallationDraft},
-        server::ServerConfig,
-    },
-    state::{GameState, ServerRepository, StorageNotices},
-    tools::installations,
-};
+use ro_launcher_app::api;
+use ro_launcher_app::models::installation::{CreateInstallation, InstallationDraft};
+use ro_launcher_app::models::server::ServerConfig;
+use ro_launcher_app::state::{GameState, ServerRepository, StorageNotices};
 use tauri::{AppHandle, State};
+
+use crate::host::host;
 
 #[tauri::command]
 pub fn list_installations(state: State<'_, GameState>) -> Result<Vec<InstallationDraft>, String> {
-    state.installations.list()
+    api::list_installations(&state)
 }
 
 #[tauri::command]
@@ -18,7 +16,7 @@ pub fn create_installation(
     state: State<'_, GameState>,
     input: CreateInstallation,
 ) -> Result<InstallationDraft, String> {
-    state.installations.create(input)
+    api::create_installation(&state, input)
 }
 
 #[tauri::command]
@@ -27,13 +25,7 @@ pub fn start_installation(
     state: State<'_, GameState>,
     id: String,
 ) -> Result<InstallationDraft, String> {
-    installations::start(
-        state.installations.clone(),
-        app,
-        state.game.clone(),
-        state.sessions.clone(),
-        &id,
-    )
+    api::start_installation(host(app), &state, id)
 }
 
 #[tauri::command]
@@ -41,7 +33,7 @@ pub fn cancel_installation(
     state: State<'_, GameState>,
     id: String,
 ) -> Result<InstallationDraft, String> {
-    state.installations.cancel(&id)
+    api::cancel_installation(&state, id)
 }
 
 #[tauri::command]
@@ -49,7 +41,7 @@ pub fn scan_installation_candidates(
     state: State<'_, GameState>,
     id: String,
 ) -> Result<Vec<String>, String> {
-    installations::scan_candidates(&state.installations, &id)
+    api::scan_installation_candidates(&state, id)
 }
 
 #[tauri::command]
@@ -61,11 +53,11 @@ pub async fn confirm_installation(
     executable_path: String,
     patcher_path: Option<String>,
 ) -> Result<ServerConfig, String> {
-    installations::confirm(
-        &state.installations,
+    api::confirm_installation(
+        &state,
         &servers,
         &notices,
-        &id,
+        id,
         executable_path,
         patcher_path,
     )

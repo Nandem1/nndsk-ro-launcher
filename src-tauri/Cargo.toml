@@ -15,8 +15,6 @@ path = "src/main.rs"
 tauri-build = { version = "2", features = [] }
 
 [features]
-# Explicit ignored qualification only; never downloads or executes Wine in the ordinary suite.
-real-runtime = []
 # Self-driving fixture for scripts/updater-e2e.mjs. Release checks reject it.
 updater-e2e = []
 
@@ -25,32 +23,22 @@ tauri = { version = "2.12.4", features = [] }
 tauri-plugin-dialog = "2"
 # Only download/authenticate raw AppImages; archive installation is not used.
 tauri-plugin-updater = { version = "2.14.0", default-features = false, features = ["rustls-tls", "system-proxy"] }
-serde = { version = "1", features = ["derive"] }
 async-trait = "0.1"
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
-crossbeam-channel = "0.5"
-libc = "0.2"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
-sha2 = "0.10"
-tar = "0.4"
-flate2 = "1"
-xz2 = "0.1"
-zstd = "0.13.3"
+ro-launcher-app = { path = "../crates/ro-launcher-app" }
 ro-tools-core = { path = "../crates/ro-tools-core" }
-ro-tools-linux = { path = "../crates/ro-tools-linux" }
-ro-session-protocol = { path = "../crates/ro-session-protocol" }
-uuid = { version = "1", features = ["v4"] }
-chrono = { version = "0.4", features = ["serde"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = { version = "0.18", features = ["v3_24"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["test-util"] }
 # Updater qualification only: mock runtime, a loopback HTTPS server and disposable signing keys.
 tauri = { version = "2.12.4", features = ["test"] }
 base64 = "0.22"
 minisign = "0.7"
+libc = "0.2"
+serde = "1"
+uuid = { version = "1", features = ["v4"] }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }

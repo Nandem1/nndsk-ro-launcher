@@ -30,11 +30,11 @@ rechazaría todos los updates.
 
 ## Secretos y variables de GitHub
 
-| Nombre | Tipo | Uso |
-| --- | --- | --- |
-| `TAURI_SIGNING_PRIVATE_KEY` | Secret del entorno `release` | Contenido del `.key` privado |
+| Nombre                               | Tipo                         | Uso                                                                     |
+| ------------------------------------ | ---------------------------- | ----------------------------------------------------------------------- |
+| `TAURI_SIGNING_PRIVATE_KEY`          | Secret del entorno `release` | Contenido del `.key` privado                                            |
 | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Secret del entorno `release` | Contraseña de la clave. Vacío solo si la clave se generó sin contraseña |
-| `RO_LAUNCHER_DISCORD_APPLICATION_ID` | Variable del repositorio | Solo dígitos; se embebe en el binario de release |
+| `RO_LAUNCHER_DISCORD_APPLICATION_ID` | Variable del repositorio     | Solo dígitos; se embebe en el binario de release                        |
 
 No subas el privado, la contraseña ni un Application Secret / bot token.
 
@@ -43,12 +43,12 @@ No subas el privado, la contraseña ni un Application Secret / bot token.
 Se configuran una vez, en Settings. `node scripts/check-github-protection.mjs` comprueba antes de cada
 release que siguen puestas; solo lee.
 
-| Dónde | Configuración |
-| --- | --- |
+| Dónde                          | Configuración                                                                                                                                   |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Ruleset de la rama por defecto | PR obligatorio con 0 aprobaciones; checks `quality`, `npm-dependency-audit` y `rustsec-dependency-audit`; sin force-push ni borrado; sin bypass |
-| Ruleset de tags `v*.*.*` | Sin mover ni borrar; sin bypass |
-| Entorno `release` | Aprobación del mantenedor; solo tags `v*.*.*` |
-| Releases | Inmutables una vez publicadas |
+| Ruleset de tags `v*.*.*`       | Sin mover ni borrar; sin bypass                                                                                                                 |
+| Entorno `release`              | Aprobación del mantenedor; solo tags `v*.*.*`                                                                                                   |
+| Releases                       | Inmutables una vez publicadas                                                                                                                   |
 
 - Se piden 0 aprobaciones porque hay un solo mantenedor y GitHub no deja aprobar un PR propio.
 - La aprobación del entorno llega cuando el AppImage ya está compilado y probado. Es la autorización
@@ -160,7 +160,7 @@ usuarios: también hay que poder publicar en GitHub Releases. En este orden:
 
 Hay dos niveles y ninguno usa la clave de producción.
 
-- **L1, en cada `cargo test`** (`tools/updater/qualification_tests.rs`): el plugin real contra un
+- **L1, en cada `cargo test`** (`src-tauri/src/updater/qualification_tests.rs`): el plugin real contra un
   servidor HTTPS local, con claves desechables. Cubre la actualización válida, firmas y versiones
   que deben rechazarse y la activación del fichero.
 - **L2, manual** (`updater-e2e.yml` o `node scripts/updater-e2e.mjs --evidence=/ruta/absoluta.json`

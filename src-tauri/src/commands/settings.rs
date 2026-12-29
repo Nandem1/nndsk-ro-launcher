@@ -1,7 +1,7 @@
+use ro_launcher_app::api;
+use ro_launcher_app::models::settings::AppSettings;
+use ro_launcher_app::state::{GameState, SettingsRepository, StorageNotices};
 use tauri::State;
-
-use crate::models::settings::AppSettings;
-use crate::state::{GameState, SettingsRepository, StorageNotices};
 
 #[tauri::command]
 pub async fn load_settings(
@@ -9,9 +9,7 @@ pub async fn load_settings(
     notices: State<'_, StorageNotices>,
     state: State<'_, GameState>,
 ) -> Result<AppSettings, String> {
-    let settings = repository.load(&notices)?;
-    state.presence.set_enabled(settings.rich_presence_enabled);
-    Ok(settings)
+    api::load_settings(&repository, &notices, &state).await
 }
 
 #[tauri::command]
@@ -20,7 +18,5 @@ pub async fn save_settings(
     state: State<'_, GameState>,
     settings: AppSettings,
 ) -> Result<(), String> {
-    repository.save(&settings)?;
-    state.presence.set_enabled(settings.rich_presence_enabled);
-    Ok(())
+    api::save_settings(&repository, &state, settings).await
 }

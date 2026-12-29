@@ -88,7 +88,7 @@ runner efectivo; no se vuelve a decidir durante el spawn.
 
 ## 4. Modelo de dominio
 
-El dominio vive en [`src-tauri/src/tools/runtime/`](../src-tauri/src/tools/runtime/):
+El dominio vive en [`crates/ro-launcher-app/src/tools/runtime/`](../crates/ro-launcher-app/src/tools/runtime/):
 
 - `RuntimeProfile` expresa intención: runner solicitado, fuente de selección y perfil gráfico.
 - `RunnerPlan` contiene runner resuelto, identidad observada, capabilities y política de sync.
@@ -156,7 +156,7 @@ La decisión y el encoding están en [ADR-002](adr/ADR-002-runtime-prefix-identi
 
 ## 6. Provisioning y artefactos
 
-El catálogo común en [`src-tauri/src/tools/artifacts/`](../src-tauri/src/tools/artifacts/) administra
+El catálogo común en [`crates/ro-launcher-app/src/tools/artifacts/`](../crates/ro-launcher-app/src/tools/artifacts/) administra
 UMU, Proton-CachyOS y DXVK 2.6.2 mediante:
 
 ```text

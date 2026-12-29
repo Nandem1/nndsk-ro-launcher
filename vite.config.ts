@@ -20,7 +20,12 @@ export default defineConfig({
     // Tauri watches Rust itself. These generated/private trees may contain Wine
     // drive symlinks and must not be traversed by the frontend watcher.
     watch: {
-      ignored: ['**/.audit/**', '**/target/**', '**/src-tauri/**'],
+      ignored: [
+        '**/.audit/**',
+        '**/target/**',
+        '**/src-tauri/**',
+        '**/d7vk-spike-cache/**',
+      ],
     },
   },
   envPrefix: ['VITE_', 'TAURI_ENV_*'],

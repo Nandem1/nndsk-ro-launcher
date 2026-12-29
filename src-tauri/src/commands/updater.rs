@@ -1,9 +1,12 @@
 use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 
-use crate::models::update::UpdateSnapshot;
-use crate::state::GameState;
-use crate::tools::updater::{check_for_packaged_update, OfficialUpdaterBackend, UpdateLease};
+use ro_launcher_app::models::update::UpdateSnapshot;
+use ro_launcher_app::state::GameState;
+use ro_launcher_app::updater::{check_for_packaged_update, UpdateLease};
+
+use crate::host::host;
+use crate::updater::{relaunch, OfficialUpdaterBackend};
 
 #[tauri::command]
 pub async fn get_update_snapshot(lease: State<'_, UpdateLease>) -> Result<UpdateSnapshot, String> {
@@ -16,7 +19,7 @@ pub async fn check_for_update(
     lease: State<'_, UpdateLease>,
     backend: State<'_, OfficialUpdaterBackend>,
 ) -> Result<UpdateSnapshot, String> {
-    Ok(check_for_packaged_update(&lease, &app, Arc::new(backend.inner().clone())).await)
+    Ok(check_for_packaged_update(&lease, &host(app), Arc::new(backend.inner().clone())).await)
 }
 
 #[tauri::command]
@@ -26,9 +29,9 @@ pub async fn install_checked_update(
     backend: State<'_, OfficialUpdaterBackend>,
 ) -> Result<UpdateSnapshot, String> {
     let census_app = app.clone();
-    let census = move || census_app.state::<GameState>().game.active_count();
+    let census = move || census_app.state::<GameState>().active_clients();
     Ok(lease
-        .install(Some(app), Arc::new(backend.inner().clone()), census)
+        .install(Some(host(app)), Arc::new(backend.inner().clone()), census)
         .await)
 }
 
@@ -38,9 +41,7 @@ pub async fn relaunch_updated_app(
     lease: State<'_, UpdateLease>,
     state: State<'_, GameState>,
 ) -> Result<(), String> {
-    lease
-        .relaunch(&app, &state.game, &state.installations)
-        .await
+    relaunch(&app, &lease, &state).await
 }
 
 #[cfg(test)]

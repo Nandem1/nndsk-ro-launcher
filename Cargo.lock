@@ -3036,13 +3036,32 @@ version = "0.4.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
- "chrono",
- "crossbeam-channel",
- "flate2",
  "gtk",
  "libc",
  "minisign",
  "rcgen",
+ "ro-launcher-app",
+ "ro-tools-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-updater",
+ "tokio",
+ "tokio-rustls",
+ "uuid",
+]
+
+[[package]]
+name = "ro-launcher-app"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "crossbeam-channel",
+ "flate2",
+ "libc",
  "reqwest 0.12.28",
  "ro-session-protocol",
  "ro-tools-core",
@@ -3051,12 +3070,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tar",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-updater",
  "tokio",
- "tokio-rustls",
  "uuid",
  "xz2",
  "zstd",

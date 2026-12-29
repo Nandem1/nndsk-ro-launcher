@@ -2,7 +2,7 @@
 //
 // This is a normal module (not a *.test.ts file), so the repository `tsc` gate
 // typechecks it. Rust verifies the fixture against the real serde output
-// (src-tauri/src/models/ipc_golden.rs); the types below verify that the fixture
+// (crates/ro-launcher-app/src/models/ipc_golden.rs); the types below verify that the fixture
 // field names are exactly the ones the declared TypeScript contracts expect.
 // Case names in the fixture are the `kind` values; ipcGolden.test.ts asserts that.
 import type corpusJson from '../../contract-fixtures/ipc-tagged-enums-v1.json'
