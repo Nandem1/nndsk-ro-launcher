@@ -2,10 +2,11 @@ use crate::models::dependency::{
     CompatibilityAssessmentIpc, CompatibilityRecommendationIpc, CompatibilityStatus, RuntimeCheck,
     RuntimeCheckSeverity,
 };
+use crate::tools::artifacts::ArtifactKind;
 use crate::tools::gepard::{GepardInspection, GEPARD_HONEY_SHA256, GEPARD_SAKURA_SHA256};
 use crate::tools::runners::{
-    managed_proton_id_for_path, LEGACY_MANAGED_RUNNER_ID, LOCAL_MANAGED_RUNNER_ID,
-    PREVIOUS_MANAGED_RUNNER_ID,
+    managed_proton_id_for_path, managed_runner_for_path, ResolvedRunner, RunnerKind,
+    LEGACY_MANAGED_RUNNER_ID, LOCAL_MANAGED_RUNNER_ID, PREVIOUS_MANAGED_RUNNER_ID,
 };
 use crate::tools::runtime::MANAGED_DXVK_COMPONENT;
 
@@ -372,21 +373,54 @@ fn recommended_profile_ipc(profile: RecommendedProfileId) -> String {
     }
 }
 
-fn recommendation_profile_label(profile: RecommendedProfileId) -> &'static str {
-    match profile {
-        RecommendedProfileId::ManagedNndskRoProton => "nndsk-ro-proton administrado",
-        RecommendedProfileId::ManagedProtonCachyos11 => "proton-cachyos-11 administrado",
-        RecommendedProfileId::Wine716OldWow64ManagedDxvk => "Wine 7.16 old-WoW64 + DXVK 2.6.2",
+/// The exact build the evidence was taken with, as a player would name it.
+fn tested_with(record: &CompatibilityRecordV1) -> &'static str {
+    match record.runtime {
+        CompatibilityRuntimeSpec::ManagedNndskRoProton => "nndsk-ro-proton 0.1.0-dev.1",
+        CompatibilityRuntimeSpec::ManagedProtonCachyos11 => "Proton-CachyOS 11",
+        CompatibilityRuntimeSpec::Wine716OldWow64ManagedDxvk => "Wine 7.16 con DXVK 2.6.2",
     }
 }
 
-pub(crate) fn gepard_runtime_check(snapshot: &CompatibilitySnapshot) -> Option<RuntimeCheck> {
+/// The runner in use as a player would name it, and the product it is a build of.
+fn in_use(runner: &ResolvedRunner) -> (String, Option<RecommendedProfileId>) {
+    let Some(descriptor) = managed_runner_for_path(runner.runner_path()) else {
+        let name = match runner.kind() {
+            RunnerKind::Proton => "un Proton propio",
+            RunnerKind::Wine => "un Wine propio",
+        };
+        return (name.to_string(), None);
+    };
+    let version = descriptor.version;
+    match descriptor.kind {
+        ArtifactKind::NndskRoProton => (
+            format!("nndsk-ro-proton {version}"),
+            Some(RecommendedProfileId::ManagedNndskRoProton),
+        ),
+        ArtifactKind::ProtonCachyos => (
+            format!("Proton-CachyOS {version}"),
+            Some(RecommendedProfileId::ManagedProtonCachyos11),
+        ),
+        ArtifactKind::WineTkg716 => (
+            format!("Wine {version}"),
+            Some(RecommendedProfileId::Wine716OldWow64ManagedDxvk),
+        ),
+        ArtifactKind::UmuLauncher | ArtifactKind::Dxvk => (descriptor.id.to_string(), None),
+    }
+}
+
+/// Informs, never blocks: a build without its own evidence is not known to fail either.
+pub(crate) fn gepard_runtime_check(
+    snapshot: &CompatibilitySnapshot,
+    runner: &ResolvedRunner,
+) -> Option<RuntimeCheck> {
     match &snapshot.subject {
         SubjectObservation::Absent => None,
         SubjectObservation::Unreadable => Some(RuntimeCheck {
             id: "gepard-runner".to_string(),
             severity: RuntimeCheckSeverity::Warning,
-            message: "No se pudo leer gepard.dll · Unknown".to_string(),
+            message: "No se pudo leer gepard.dll, así que no se sabe con qué runner se probó"
+                .to_string(),
             remediation: None,
         }),
         SubjectObservation::Hash { sha256_lowercase } => {
@@ -396,8 +430,11 @@ pub(crate) fn gepard_runtime_check(snapshot: &CompatibilitySnapshot) -> Option<R
                 return Some(RuntimeCheck {
                     id: "gepard-runner".to_string(),
                     severity: RuntimeCheckSeverity::Warning,
-                    message: format!("Gepard SHA-256 {prefix}… sin record curated · Unknown"),
-                    remediation: Some("Conserva un prefix separado al probar runners".to_string()),
+                    message: format!("Este Gepard (SHA-256 {prefix}…) todavía no se probó con ningún runner"),
+                    remediation: Some(
+                        "Si no funciona, prueba otro runner en la configuración del servidor; cada uno usa su propio entorno"
+                            .to_string(),
+                    ),
                 });
             }
             let record = record.expect("record");
@@ -436,26 +473,29 @@ pub(crate) fn gepard_runtime_check(snapshot: &CompatibilitySnapshot) -> Option<R
                     })
                 }
                 _ => {
-                    let remediation = match record.recommendation_profile {
-                        RecommendedProfileId::ManagedNndskRoProton => {
-                            "Selecciona el nndsk-ro-proton administrado"
-                        }
-                        RecommendedProfileId::ManagedProtonCachyos11 => {
-                            "Selecciona el Proton-CachyOS 11 administrado"
-                        }
-                        RecommendedProfileId::Wine716OldWow64ManagedDxvk => {
-                            "Selecciona Wine 7.16 portable old-WoW64; DXVK 2.6.2 conservará Vulkan moderno"
+                    let (running, product) = in_use(runner);
+                    let remediation = if product == Some(record.recommendation_profile) {
+                        "No hace falta cambiar de runner: esta versión aún no tiene su propia prueba con este Gepard"
+                    } else {
+                        match record.recommendation_profile {
+                            RecommendedProfileId::ManagedNndskRoProton => {
+                                "Elige nndsk-ro-proton en la configuración del servidor"
+                            }
+                            RecommendedProfileId::ManagedProtonCachyos11 => {
+                                "Elige Proton-CachyOS 11 en la configuración del servidor"
+                            }
+                            RecommendedProfileId::Wine716OldWow64ManagedDxvk => {
+                                "Elige Wine 7.16 en la configuración del servidor"
+                            }
                         }
                     };
                     Some(RuntimeCheck {
                         id: "gepard-runner".to_string(),
                         severity: RuntimeCheckSeverity::Warning,
                         message: format!(
-                            "Gepard {} build {} recomienda {} · evidence {}",
-                            record.gepard_product_version,
+                            "Este Gepard ({}) se probó con {}. Este servidor usa {running}",
                             record.gepard_file_version,
-                            recommendation_profile_label(record.recommendation_profile),
-                            record.evidence_id.as_str()
+                            tested_with(record),
                         ),
                         remediation: Some(remediation.to_string()),
                     })
@@ -471,21 +511,20 @@ pub(crate) fn gepard_subject_warnings(gepard: Option<GepardInspection>) -> Vec<S
     };
 
     match &gepard.sha256 {
-        None => vec!["No se pudo leer gepard.dll; compatibilidad Unknown.".to_string()],
+        None => vec![
+            "No se pudo leer gepard.dll, así que no se sabe con qué runner se probó.".to_string(),
+        ],
         Some(sha256) => {
             if let Some(record) = find_shipped_record_by_hash(sha256) {
-                let prefix = sha256.get(..12).unwrap_or(sha256.as_str());
                 vec![format!(
-                    "Gepard Shield {} (FileVersion {}, SHA-256 {}…) reconocido; recomendación {}. Validated se confirma en Dependencias si el runtime coincide.",
-                    record.gepard_product_version,
+                    "Este Gepard ({}) se probó con {}.",
                     record.gepard_file_version,
-                    prefix,
-                    recommendation_profile_label(record.recommendation_profile),
+                    tested_with(record),
                 )]
             } else {
                 let prefix = sha256.get(..12).unwrap_or(sha256.as_str());
                 vec![format!(
-                    "Build de Gepard no validada (SHA-256 {prefix}…); conserva un prefix separado al probar runners."
+                    "Este Gepard (SHA-256 {prefix}…) todavía no se probó con ningún runner."
                 )]
             }
         }
@@ -498,7 +537,6 @@ mod tests {
     use std::path::PathBuf;
 
     use crate::tools::prefix_store::{PrefixLocation, PrefixScope};
-    use crate::tools::runners::ResolvedRunner;
     use crate::tools::runners::{managed_proton_path, managed_proton_path_for_id};
     use crate::tools::runtime::probe::probe_runner;
     use crate::tools::runtime::resolver::{
@@ -588,7 +626,7 @@ mod tests {
         );
         let ipc = compatibility_ipc(&snapshot);
         assert_eq!(ipc.recommendation.unwrap().profile, "managedNndskRoProton");
-        assert!(gepard_runtime_check(&snapshot)
+        assert!(gepard_runtime_check(&snapshot, &runner)
             .unwrap()
             .message
             .contains("Validated nndsk-ro-proton"));
@@ -615,10 +653,18 @@ mod tests {
         );
         assert_eq!(snapshot.assessment, CompatibilityAssessment::Unknown);
         assert_eq!(plan.runner().resolved().runner_path(), proton_path);
-        assert!(!gepard_runtime_check(&snapshot)
-            .unwrap()
+        let check = gepard_runtime_check(&snapshot, &runner).unwrap();
+        assert!(!check.message.contains("Validated"));
+        // It names both builds, and never tells the player to pick what is already picked.
+        assert_eq!(check.severity, RuntimeCheckSeverity::Warning);
+        assert!(check
             .message
-            .contains("Validated"));
+            .contains("se probó con nndsk-ro-proton 0.1.0-dev.1"));
+        assert!(check.message.contains("usa nndsk-ro-proton 0.1.0-dev.3"));
+        assert!(check
+            .remediation
+            .unwrap()
+            .starts_with("No hace falta cambiar"));
     }
 
     #[test]
@@ -655,7 +701,7 @@ mod tests {
             snapshot.recommendation.as_ref().unwrap().profile,
             RecommendedProfileId::ManagedNndskRoProton
         );
-        let message = gepard_runtime_check(&snapshot).unwrap().message;
+        let message = gepard_runtime_check(&snapshot, &runner).unwrap().message;
         assert!(message.contains("Validated proton-cachyos-11"));
         assert!(!message.contains("Validated nndsk-ro-proton"));
     }
@@ -708,6 +754,8 @@ mod tests {
             }),
         );
         assert_eq!(snapshot.assessment, CompatibilityAssessment::Unknown);
+        let check = gepard_runtime_check(&snapshot, &runner).unwrap();
+        assert!(check.remediation.unwrap().starts_with("Elige Wine 7.16"));
         assert_eq!(
             snapshot.recommendation.unwrap().profile,
             RecommendedProfileId::Wine716OldWow64ManagedDxvk
@@ -735,6 +783,12 @@ mod tests {
         );
         assert_eq!(snapshot.assessment, CompatibilityAssessment::Unknown);
         assert!(snapshot.recommendation.is_some());
+        let check = gepard_runtime_check(&snapshot, &runner).unwrap();
+        assert!(check.message.ends_with("usa un Proton propio"));
+        assert!(check
+            .remediation
+            .unwrap()
+            .starts_with("Elige nndsk-ro-proton"));
     }
 
     #[test]
@@ -928,6 +982,7 @@ mod tests {
 
     #[test]
     fn gepard_runtime_check_validated_message() {
+        let runner = crate::tools::runners::resolved_managed_proton_descriptor();
         let snapshot = CompatibilitySnapshot {
             assessment: CompatibilityAssessment::Validated {
                 evidence_id: honey_evidence_id(),
@@ -937,7 +992,7 @@ mod tests {
                 sha256_lowercase: GEPARD_HONEY_SHA256.to_string(),
             },
         };
-        let check = gepard_runtime_check(&snapshot).expect("check");
+        let check = gepard_runtime_check(&snapshot, &runner).expect("check");
         assert_eq!(check.severity, RuntimeCheckSeverity::Ok);
         assert!(check.message.contains("gepard-26.8.26.1-proton-cachyos-11"));
     }

@@ -47,7 +47,7 @@ fn is_proton_path(path: &Path) -> bool {
 
 /// The catalog runner a path belongs to. Existing installations keep their identity: an older
 /// build is still itself, never relabelled as the current one.
-fn managed_runner_for_path(path: &Path) -> Option<&'static ArtifactDescriptor> {
+pub(crate) fn managed_runner_for_path(path: &Path) -> Option<&'static ArtifactDescriptor> {
     let canonical =
         |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let selected = canonical(path);

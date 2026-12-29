@@ -285,7 +285,7 @@ async fn check_runtime_dependencies(
         remediation: (!runner_vkd3d_ok)
             .then(|| "Cambia o reinstala la distribución Proton".to_string()),
     }];
-    if let Some(check) = gepard_runtime_check(&compatibility_snapshot) {
+    if let Some(check) = gepard_runtime_check(&compatibility_snapshot, &ctx.resolved) {
         checks.push(check);
     }
     if !missing_verbs.is_empty() {
