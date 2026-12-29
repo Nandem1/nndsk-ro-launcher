@@ -9,6 +9,7 @@ use gpui_kit::component::{Disableable, Sizable, StyledExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ro_launcher_app::api;
+use ro_launcher_app::models::game_client::GameClientSnapshot;
 use ro_launcher_app::models::server::ServerConfig;
 
 use super::{Edit, note};
@@ -34,6 +35,22 @@ enum Step {
     Review,
 }
 
+/// The very process being searched.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Process {
+    client: String,
+    pid: u32,
+}
+
+impl Process {
+    pub(super) fn of(client: &GameClientSnapshot) -> Option<Self> {
+        Some(Self {
+            client: client.client_id.clone(),
+            pid: client.pid?,
+        })
+    }
+}
+
 type Commit = Rc<dyn Fn(&mut App, Edit)>;
 
 #[derive(Default, Clone)]
@@ -50,6 +67,7 @@ pub(super) struct Scanner {
     backend: Backend,
     commit: Commit,
     server: String,
+    pub(super) process: Process,
     step: Step,
     input: Entity<InputState>,
     /// What was typed last for this value. Searching the same one again would filter nothing.
@@ -70,6 +88,7 @@ impl Scanner {
     pub(super) fn new(
         backend: Backend,
         server: &ServerConfig,
+        process: Process,
         commit: impl Fn(&mut App, Edit) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -86,6 +105,7 @@ impl Scanner {
             backend,
             commit: Rc::new(commit),
             server: server.name.clone(),
+            process,
             step: Step::Review,
             input,
             previous: None,
@@ -106,11 +126,7 @@ impl Scanner {
     }
 
     pub(super) fn cancel(&self) {
-        // Dropping the answer is fine: the scan stops on its own once told.
-        drop(self.backend.run_blocking(|app| {
-            api::cancel_autopot_memory_scan(app);
-            Ok(())
-        }));
+        self.backend.cancel_memory_scan();
     }
 
     fn go(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {

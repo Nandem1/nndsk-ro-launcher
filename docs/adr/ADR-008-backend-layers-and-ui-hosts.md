@@ -40,7 +40,7 @@ bien.
 `crates/ro-launcher-desktop` reemplaza a Tauri, React y Node. No hay usuarios ni datos que conservar, así
 que no se migran formatos antiguos ni se mantienen dos ventanas a la vez más de lo necesario.
 
-Orden:
+Orden (hechas la 1, la 2 y la 3):
 
 1. Ventana base: servidores, runner, comprobar, preparar, jugar, detener, clientes y logs.
 2. Herramientas de combate: AutoPot, AutoBuff y Spammer.
@@ -55,4 +55,10 @@ Reglas de esa ventana:
   una. La lista de clientes se pide al backend; los eventos sólo avisan de que cambió.
 - Preparar y lanzar son operaciones distintas (`api::prepare_play` y `api::launch_prepared`). Un entorno
   recién preparado nunca abre el juego solo, y ambas fallan si la configuración guardada cambió.
-- Se guarda de a una vez y la ventana cambia después del disco.
+- Agregar o quitar un servidor espera al disco. Los ajustes se ven al instante y se escriben en orden; una
+  escritura fallida queda pendiente y se reintenta. Si la lista no se pudo leer, no se escribe.
+- Un cambio de ajustes lleva el cliente para el que se hizo: nunca llega a otro juego.
+- Los interruptores muestran lo que el backend dice que está corriendo, y lo encendido siempre se puede
+  apagar.
+- Al cerrar se guarda, se detiene todo y se espera un momento a que las operaciones terminen.
+- Los benchmarks A/B siguen en el backend, pero no tienen pantalla aquí.

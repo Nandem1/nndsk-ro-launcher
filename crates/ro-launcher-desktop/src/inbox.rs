@@ -31,7 +31,9 @@ pub struct Mail {
 #[derive(Clone)]
 pub struct Outbox {
     mail: Arc<Mutex<Mail>>,
-    wake: Sender<()>,
+    /// One shared sender. Every clone of a `Sender` gets a slot of its own, so waking up through
+    /// clones would queue one wake-up per event.
+    wake: Arc<Mutex<Sender<()>>>,
 }
 
 pub struct Inbox {
@@ -44,7 +46,7 @@ pub fn pair() -> (Outbox, Inbox) {
     let (wake, woken) = channel(0);
     let outbox = Outbox {
         mail: mail.clone(),
-        wake,
+        wake: Arc::new(Mutex::new(wake)),
     };
     (outbox, Inbox { mail, wake: woken })
 }
@@ -74,7 +76,8 @@ impl Outbox {
             }
         }
         // A full channel means a wake-up is already pending and will find this mail too.
-        let _ = self.wake.clone().try_send(());
+        let mut wake = self.wake.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = wake.try_send(());
     }
 }
 
@@ -125,6 +128,9 @@ mod tests {
         assert!(mail.clients_changed);
         let codes: Vec<_> = mail.exits.iter().map(|exit| exit.code).collect();
         assert_eq!(codes, [3, 4]);
+        // One wake-up may still be pending, never one per line.
+        let _ = inbox.next().now_or_never();
+        assert!(inbox.next().now_or_never().is_none());
     }
 
     #[test]

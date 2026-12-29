@@ -3,12 +3,12 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{Disableable, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use ro_launcher_app::api::CombatTool;
 use ro_launcher_app::models::server::ServerConfig;
 use ro_tools_core::AutobuffRule;
 use ro_tools_core::spammer::keys::SPAMMER_KEY_LABELS;
 
 use super::{CombatView, commit_to, memory_problem, note};
-use crate::backend::Tool;
 use crate::launcher::Launcher;
 use crate::theme::*;
 use crate::ui::controls::{Draft, key_options, picker};
@@ -189,7 +189,7 @@ impl CombatView {
         let rules = &server.autobuff.rules;
         let launcher = self.launcher.read(cx);
         let status = launcher.combat.autobuff.clone();
-        let busy = launcher.combat.switch(Tool::Autobuff).busy;
+        let busy = launcher.combat.switch(CombatTool::Autobuff).busy;
         let playing = launcher.playing().is_some();
         let access = status
             .memory_access
@@ -208,7 +208,7 @@ impl CombatView {
         let presets_open = self.presets_open || rules.is_empty();
         panel("AutoBuff")
             .child(self.header(
-                Tool::Autobuff,
+                CombatTool::Autobuff,
                 headline,
                 detail,
                 status.active && status.last_applied_rule.is_some(),
@@ -253,7 +253,7 @@ impl CombatView {
                 "Activa cada buff y elige la tecla donde lo tienes en el juego.",
             ))
             .map(|panel| {
-                if let Some(error) = self.tool_error(Tool::Autobuff, cx) {
+                if let Some(error) = self.tool_error(CombatTool::Autobuff, cx) {
                     panel.child(note(BAD, error))
                 } else if let Some(problem) = memory_problem(access).filter(|_| playing) {
                     panel.child(note(WARN, problem))

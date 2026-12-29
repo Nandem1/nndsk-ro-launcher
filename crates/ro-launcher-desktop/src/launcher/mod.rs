@@ -1,24 +1,36 @@
 //! What the window shows and the actions behind its buttons. No drawing here.
+//!
+//! This file holds the state, the server list and the environment check. The rest of the actions
+//! are in `play`, `settings` and `combat`.
+
+mod combat;
+mod play;
+mod settings;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use gpui_kit::*;
-use ro_launcher_app::api::{self, PlayTarget, Preparation};
+use ro_launcher_app::api::{self, PlayTarget};
 use ro_launcher_app::host::ExitEvent;
 use ro_launcher_app::models::dependency::DependencyStatus;
 use ro_launcher_app::models::game_client::GameClientSnapshot;
-use ro_launcher_app::models::launch::{LaunchValues, extract_launch_fields};
 use ro_launcher_app::models::progress::ProgressEvent;
 use ro_launcher_app::models::runner::RunnerInfo;
 use ro_launcher_app::models::server::ServerConfig;
 use ro_launcher_app::models::settings::AppSettings;
 
 use crate::backend::Backend;
-use crate::combat::Combat;
 use crate::inbox::{Inbox, MAX_LOG_LINES, Mail};
 use crate::saves::Unsaved;
+use combat::Combat;
+pub use play::Rebuild;
+
+/// A tool says it is off slightly before the backend lets go of it.
+const TOOL_SETTLES: Duration = Duration::from_millis(200);
+const BUSY: &str = "Espera a que termine la operación en curso";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Activity {
@@ -27,6 +39,8 @@ pub enum Activity {
     Saving,
     /// Checking or building the environment.
     Preparing,
+    /// Bringing in a runner from a local package.
+    Importing,
     Launching,
 }
 
@@ -50,6 +64,10 @@ pub struct Launcher {
     pub progress: Option<ProgressEvent>,
     pub error: Option<String>,
     pub logs: VecDeque<String>,
+    /// How many lines were ever logged, so the window can tell when there are new ones.
+    pub logged: usize,
+    /// Runs of the game recorded on this computer.
+    pub observations: usize,
     pub combat: Combat,
     operation: String,
     /// Cleared when the selection changes, so a pending preparation does not start building.
@@ -57,6 +75,15 @@ pub struct Launcher {
     /// Latest requests; an older answer arriving late is ignored.
     check: u64,
     census: u64,
+    /// Another look at the running tools is already on its way.
+    rechecking: bool,
+}
+
+/// Closing the window gives up on whatever was still being prepared.
+impl Drop for Launcher {
+    fn drop(&mut self) {
+        self.wanted.store(false, Ordering::Release);
+    }
 }
 
 impl Launcher {
@@ -73,11 +100,14 @@ impl Launcher {
             progress: None,
             error: None,
             logs: VecDeque::new(),
+            logged: 0,
+            observations: 0,
             combat: Combat::new(),
             operation: String::new(),
             wanted: Arc::new(AtomicBool::new(true)),
             check: 0,
             census: 0,
+            rechecking: false,
         };
         launcher.listen(inbox, cx);
         launcher.load(cx);
@@ -105,8 +135,12 @@ impl Launcher {
                 self.progress = Some(progress);
             }
         }
-        self.combat
-            .receive(mail.autopot, mail.autobuff, mail.spammer);
+        if self
+            .combat
+            .receive(mail.autopot, mail.autobuff, mail.spammer)
+        {
+            self.recheck_tools(cx);
+        }
         for exit in mail.exits {
             self.report_exit(exit);
         }
@@ -114,6 +148,20 @@ impl Launcher {
             self.refresh_clients(cx);
         }
         cx.notify();
+    }
+
+    fn recheck_tools(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.rechecking, true) {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(TOOL_SETTLES).await;
+            this.update(cx, |this, cx| {
+                this.rechecking = false;
+                this.refresh_clients(cx);
+            })
+        })
+        .detach();
     }
 
     fn report_exit(&mut self, exit: ExitEvent) {
@@ -131,13 +179,17 @@ impl Launcher {
             self.logs.pop_front();
         }
         self.logs.push_back(line);
+        self.logged += 1;
     }
 
     /// The backend list is the truth; events only say when to ask again.
     fn refresh_clients(&mut self, cx: &mut Context<Self>) {
         self.census += 1;
         let census = self.census;
-        let request = self.backend.run_blocking(api::list_game_clients);
+        let request = self.backend.run(|app, _| async move {
+            let clients = api::list_game_clients(&app)?;
+            Ok((clients, api::running_tools(&app).await))
+        });
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
@@ -145,8 +197,8 @@ impl Launcher {
                     return;
                 }
                 match result {
-                    Ok(clients) => {
-                        this.combat.follow(&clients);
+                    Ok((clients, running)) => {
+                        this.combat.follow(&clients, &running);
                         this.clients = clients;
                     }
                     Err(error) => this.error = Some(error),
@@ -163,26 +215,42 @@ impl Launcher {
         let request = self.backend.run(|app, _| async move {
             let settings = api::load_settings(&app).await?;
             let runners = api::list_runners().await?;
-            Ok((api::list_servers(&app)?, settings, runners))
+            let servers = api::list_servers(&app)?;
+            Ok((servers, settings, runners, api::take_storage_notices(&app)?))
         });
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
                 this.activity = Activity::Idle;
                 match result {
-                    Ok((servers, settings, runners)) => {
+                    Ok((servers, settings, runners, notices)) => {
+                        for notice in notices {
+                            this.log(notice.message);
+                        }
                         this.selected = servers.first().map(|server| server.id.clone());
                         this.servers = servers;
                         this.settings = Some(settings);
                         this.runners = runners;
                         this.check_environment(cx);
+                        this.count_observations(cx);
                     }
-                    Err(error) => this.error = Some(error),
+                    Err(error) => {
+                        this.error = Some(format!("No se pudieron cargar tus datos: {error}"));
+                    }
                 }
                 cx.notify();
             })
         })
         .detach();
+    }
+
+    /// Until the list was read, the empty one shown here must never be written over it.
+    pub fn loaded(&self) -> bool {
+        self.settings.is_some()
+    }
+
+    pub fn is_playing(&self, server: &str) -> bool {
+        self.clients.iter().any(|client| client.server_id == server)
     }
 
     pub fn busy(&self) -> bool {
@@ -202,7 +270,8 @@ impl Launcher {
     }
 
     pub fn select(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.selected.as_ref() == Some(&id) {
+        // Once the game is starting there is no way back, so its server stays in view.
+        if self.selected.as_ref() == Some(&id) || self.activity == Activity::Launching {
             return;
         }
         self.wanted.store(false, Ordering::Release);
@@ -212,7 +281,7 @@ impl Launcher {
         cx.notify();
     }
 
-    fn check_environment(&mut self, cx: &mut Context<Self>) {
+    pub fn check_environment(&mut self, cx: &mut Context<Self>) {
         self.check += 1;
         let check = self.check;
         let Some(target) = self.target() else {
@@ -238,25 +307,78 @@ impl Launcher {
         .detach();
     }
 
-    pub fn add_server(&mut self, name: &str, executable: &str, cx: &mut Context<Self>) -> bool {
-        let server = ServerConfig::new(name.trim(), executable.trim());
-        if let Err(error) = server
-            .validate()
-            .and_then(|()| server.validate_executable_available())
-        {
-            self.error = Some(error);
-            cx.notify();
-            return false;
+    /// Adds a server, or changes the one with `id`. The caller keeps its form open on an error.
+    pub fn put_server(
+        &mut self,
+        id: Option<&str>,
+        edit: impl FnOnce(&mut ServerConfig),
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
+        if self.busy() {
+            return Err(BUSY.into());
         }
-        let id = server.id.clone();
+        if !self.loaded() {
+            return Err("La lista de servidores no se pudo cargar. Vuelve a intentarlo".into());
+        }
         let mut servers = self.servers.clone();
-        servers.push(server);
+        let index = match id {
+            None => {
+                servers.push(ServerConfig::new("", ""));
+                servers.len() - 1
+            }
+            Some(id) => servers
+                .iter()
+                .position(|server| server.id == id)
+                .ok_or("Ese servidor ya no está en la lista")?,
+        };
+        let server = &mut servers[index];
+        edit(server);
+        server.validate_executable_available()?;
+        let id = server.id.clone();
         self.save_servers(servers, Some(id), cx);
-        true
+        Ok(())
     }
 
-    /// Only forgets the entry. The game and its environment stay on disk.
+    /// Takes in a server the backend just wrote on its own, and writes the list again: a save that
+    /// was already waiting did not know about it.
+    pub fn adopt(&mut self, server: ServerConfig, cx: &mut Context<Self>) {
+        if !self.loaded() {
+            self.load(cx);
+            return;
+        }
+        let id = server.id.clone();
+        self.servers.retain(|known| known.id != id);
+        self.servers.push(server);
+        self.write(Unsaved::servers(self.servers.clone()), cx);
+        self.select(id, cx);
+    }
+
+    /// Saves without holding the window up.
+    fn write(&mut self, unsaved: Unsaved, cx: &mut Context<Self>) {
+        let reaches_tools = unsaved.changes.is_some();
+        let request = self.backend.save(unsaved);
+        cx.spawn(async move |this, cx| {
+            let result = request.await;
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(failures) => this.combat.keep_failures(failures),
+                    Err(error) => this.error = Some(format!("No se pudo guardar: {error}")),
+                }
+                if reaches_tools {
+                    this.refresh_clients(cx);
+                }
+                cx.notify();
+            })
+        })
+        .detach();
+    }
+
+    /// Only forgets the entry. The game and its environment stay on disk. A server being played
+    /// stays: its tools could not be reached without it.
     pub fn remove_server(&mut self, id: &str, cx: &mut Context<Self>) {
+        if !self.loaded() || self.is_playing(id) {
+            return;
+        }
         let mut servers = self.servers.clone();
         servers.retain(|server| server.id != id);
         let selected = self
@@ -285,26 +407,6 @@ impl Launcher {
         self.finish_save(async { request.await.map(|_| ()) }, |_| {}, cx);
     }
 
-    pub fn set_runner(&mut self, path: String, cx: &mut Context<Self>) {
-        let Some(mut settings) = self.settings.clone() else {
-            return;
-        };
-        if settings.default_runner == path {
-            return;
-        }
-        settings.default_runner = path;
-        if self.busy() {
-            return;
-        }
-        self.activity = Activity::Saving;
-        self.error = None;
-        let saved = settings.clone();
-        let request = self
-            .backend
-            .run(|app, _| async move { api::save_settings(&app, saved).await });
-        self.finish_save(request, move |this| this.settings = Some(settings), cx);
-    }
-
     fn finish_save(
         &mut self,
         request: impl Future<Output = Result<(), String>> + 'static,
@@ -323,96 +425,6 @@ impl Launcher {
                     }
                     Err(error) => this.error = Some(error),
                 }
-                cx.notify();
-            })
-        })
-        .detach();
-    }
-
-    /// Values the launch arguments ask for, such as a user name.
-    pub fn required_fields(&self) -> Vec<String> {
-        self.selected_server()
-            .and_then(|server| extract_launch_fields(server.launch.active_args()).ok())
-            .unwrap_or_default()
-    }
-
-    /// Prepares the environment and, only when nothing had to be built, starts the game.
-    pub fn play(&mut self, values: LaunchValues, cx: &mut Context<Self>) {
-        let Some(target) = self.target().filter(|_| !self.busy()) else {
-            return;
-        };
-        self.activity = Activity::Preparing;
-        self.progress = None;
-        self.error = None;
-        self.operation = uuid::Uuid::new_v4().to_string();
-        self.wanted = Arc::new(AtomicBool::new(true));
-        let (wanted, operation) = (self.wanted.clone(), self.operation.clone());
-        let preparing = target.clone();
-        let request = self.backend.run(|app, host| async move {
-            let still_wanted = || wanted.load(Ordering::Acquire);
-            api::prepare_play(host, &app, &preparing, operation, still_wanted).await
-        });
-        cx.notify();
-        cx.spawn(async move |this, cx| {
-            let result = request.await;
-            this.update(cx, |this, cx| {
-                this.progress = None;
-                this.activity = Activity::Idle;
-                match result {
-                    // Moving to another server cancels the launch, not just the drawing of it.
-                    Ok(Preparation::Ready) if this.wanted.load(Ordering::Acquire) => {
-                        this.launch(target, values, cx);
-                    }
-                    Ok(_) => this.check_environment(cx),
-                    Err(error) => {
-                        // It belongs to the server that was left; do not blame the new one.
-                        if this.wanted.load(Ordering::Acquire) {
-                            this.error = Some(error);
-                        } else {
-                            this.log(format!("{}: {error}", target.server.name));
-                        }
-                        this.check_environment(cx);
-                    }
-                }
-                cx.notify();
-            })
-        })
-        .detach();
-    }
-
-    fn launch(&mut self, target: PlayTarget, values: LaunchValues, cx: &mut Context<Self>) {
-        self.activity = Activity::Launching;
-        self.log(format!("Lanzando {}...", target.server.name));
-        let client_id = uuid::Uuid::new_v4().to_string();
-        let request = self.backend.run(|app, host| async move {
-            api::launch_prepared(host, &app, &target, client_id, values).await
-        });
-        cx.spawn(async move |this, cx| {
-            let result = request.await;
-            this.update(cx, |this, cx| {
-                this.activity = Activity::Idle;
-                if let Err(error) = result {
-                    this.log(error.clone());
-                    this.error = Some(error);
-                }
-                this.refresh_clients(cx);
-                cx.notify();
-            })
-        })
-        .detach();
-    }
-
-    pub fn stop(&mut self, client_id: String, cx: &mut Context<Self>) {
-        let request = self
-            .backend
-            .run(|app, _| async move { api::stop_game(&app, client_id).await });
-        cx.spawn(async move |this, cx| {
-            let result = request.await;
-            this.update(cx, |this, cx| {
-                if let Err(error) = result {
-                    this.error = Some(error);
-                }
-                this.refresh_clients(cx);
                 cx.notify();
             })
         })

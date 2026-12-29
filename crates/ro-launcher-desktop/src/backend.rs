@@ -4,12 +4,14 @@
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ro_launcher_app::Application;
-use ro_launcher_app::api;
+use ro_launcher_app::api::{self, CombatTool};
 use ro_launcher_app::host::{AppEvent, AppHost, HostAdapter};
 use ro_launcher_app::models::update::UpdateUnavailableReason;
 use tokio::runtime::Runtime;
+use tokio_util::task::TaskTracker;
 
 use crate::inbox::{Inbox, Outbox, pair};
 use crate::saves::{Saves, Unsaved};
@@ -19,23 +21,14 @@ pub struct Backend {
     pub host: AppHost,
     app: Arc<Application>,
     saves: Arc<Saves>,
+    /// Everything the window asked for that has not finished.
+    operations: TaskTracker,
     runtime: Arc<Runtime>,
 }
 
-/// The tools that act on the running game.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tool {
-    Autopot,
-    Autobuff,
-    Spammer,
-}
-
-/// A tool that kept its previous settings, and why.
-pub type ToolFailure = (Tool, String);
-
-fn failure(tool: Tool, result: Result<(), String>) -> Option<ToolFailure> {
-    result.err().map(|error| (tool, error))
-}
+/// How long closing waits for an operation to finish or undo itself. Whatever is left after that is
+/// recovered the next time the environment is used.
+const SETTLE: Duration = Duration::from_secs(5);
 
 struct Adapter(Outbox);
 
@@ -69,6 +62,7 @@ impl Backend {
             host: AppHost::new(Adapter(outbox), runtime.handle().clone()),
             app: Arc::new(Application::new(env!("CARGO_PKG_VERSION"))),
             saves: Arc::default(),
+            operations: TaskTracker::new(),
             runtime: Arc::new(runtime),
         };
         (backend, inbox)
@@ -84,9 +78,8 @@ impl Backend {
         T: Send + 'static,
         F: Future<Output = Result<T, String>> + Send + 'static,
     {
-        let task = self
-            .runtime
-            .spawn(operation(self.app.clone(), self.host.clone()));
+        let work = operation(self.app.clone(), self.host.clone());
+        let task = self.runtime.spawn(self.operations.track_future(work));
         async move {
             task.await
                 .unwrap_or_else(|error| Err(format!("La operación se interrumpió: {error}")))
@@ -103,7 +96,11 @@ impl Backend {
         O: FnOnce(&Application) -> Result<T, String> + Send + 'static,
     {
         let app = self.app.clone();
-        let task = self.runtime.spawn_blocking(move || operation(&app));
+        let running = self.operations.token();
+        let task = self.runtime.spawn_blocking(move || {
+            let _running = running;
+            operation(&app)
+        });
         async move {
             task.await
                 .unwrap_or_else(|error| Err(format!("La operación se interrumpió: {error}")))
@@ -115,43 +112,38 @@ impl Backend {
     pub fn save(
         &self,
         unsaved: Unsaved,
-    ) -> impl Future<Output = Result<Vec<ToolFailure>, String>> + use<> {
+    ) -> impl Future<Output = Result<Vec<(CombatTool, String)>, String>> + use<> {
         self.saves.post(unsaved);
         let saves = self.saves.clone();
         self.run(|app, host| async move {
-            let Some((_turn, unsaved)) = saves.next().await else {
-                // An earlier save already took these edits with it.
-                return Ok(Vec::new());
-            };
-            api::save_servers(&app, unsaved.servers)?;
-            let mut failures = Vec::new();
-            if let Some(config) = unsaved.autopot {
-                failures.extend(failure(
-                    Tool::Autopot,
-                    api::update_autopot_config(&app, config),
-                ));
-            }
-            if let Some(config) = unsaved.autobuff {
-                let result = api::update_autobuff_config(&app, config);
-                failures.extend(failure(Tool::Autobuff, result));
-            }
-            if let Some(config) = unsaved.spammer {
-                let result = api::update_spammer_config(host, &app, config).await;
-                failures.extend(failure(Tool::Spammer, result));
-            }
-            Ok(failures)
+            let written = saves
+                .write(|servers| api::save_servers(&app, servers))
+                .await?;
+            Ok(match written {
+                Some(changes) => api::update_running_tools(host, &app, changes).await,
+                None => Vec::new(),
+            })
         })
     }
 
-    /// Writes what is still unsaved, then stops everything.
+    /// Takes effect before returning, so it can never cancel the search that comes next.
+    pub fn cancel_memory_scan(&self) {
+        api::cancel_autopot_memory_scan(&self.app);
+    }
+
+    /// Writes what is still unsaved, stops everything, and gives running operations a moment to
+    /// finish or undo what they were doing.
     pub fn shutdown(&self) {
         self.runtime.block_on(async {
-            if let Some((_turn, unsaved)) = self.saves.next().await
-                && let Err(error) = api::save_servers(&self.app, unsaved.servers)
-            {
+            let last = self
+                .saves
+                .write(|servers| api::save_servers(&self.app, servers));
+            if let Err(error) = last.await {
                 eprintln!("[ro-launcher] last changes not saved: {error}");
             }
             self.app.shutdown().await;
+            self.operations.close();
+            let _ = tokio::time::timeout(SETTLE, self.operations.wait()).await;
         });
     }
 }

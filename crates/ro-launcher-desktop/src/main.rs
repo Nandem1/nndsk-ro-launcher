@@ -1,8 +1,8 @@
 //! GPUI window for the launcher. All behaviour lives in `ro-launcher-app`; this crate draws it.
 
 mod backend;
-mod combat;
 mod inbox;
+mod installations;
 mod launcher;
 mod saves;
 mod theme;
@@ -29,6 +29,7 @@ fn run() {
         .run(move |cx| {
             gpui_kit::init(cx);
             theme::apply(cx);
+            ui::install_questions(cx);
             cx.on_window_closed(|cx, _| cx.quit()).detach();
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::centered(None, size(px(1280.), px(860.)), cx)),
@@ -41,11 +42,18 @@ fn run() {
                 window_decorations: Some(WindowDecorations::Client),
                 ..TitleBar::window_options()
             };
-            gpui_kit::open_window(options, cx, move |window, cx| {
+            let window = gpui_kit::open_window(options, cx, move |window, cx| {
                 let launcher = cx.new(|cx| Launcher::new(for_window, inbox, cx));
                 cx.new(|cx| ui::Shell::new(launcher, window, cx))
+            });
+            // Without a window nothing would ever close, and the instance lock would stay taken.
+            cx.spawn(async move |cx| {
+                if let Err(error) = window.await {
+                    eprintln!("[ro-launcher] no se pudo abrir la ventana: {error}");
+                    cx.update(|cx| cx.quit());
+                }
             })
-            .detach_and_log_err(cx);
+            .detach();
         });
     // GPUI gives quit callbacks a fraction of a second; stopping games takes longer. The window is
     // gone by now, so finish here, still holding the instance lock.

@@ -1,7 +1,7 @@
 //! AutoPot, AutoBuff and Spammer: what they report, their switches, and how an edit reaches them.
 
 use gpui_kit::*;
-use ro_launcher_app::api;
+use ro_launcher_app::api::{self, CombatTool, ToolChanges};
 use ro_launcher_app::models::autobuff::AutobuffStatusEvent;
 use ro_launcher_app::models::autopot::AutopotStatusEvent;
 use ro_launcher_app::models::game_client::{GameClientSnapshot, GameClientStatus};
@@ -9,8 +9,7 @@ use ro_launcher_app::models::server::ServerConfig;
 use ro_launcher_app::models::spammer::SpammerStatusEvent;
 use ro_tools_core::ClientProfile;
 
-use crate::backend::Tool;
-use crate::launcher::Launcher;
+use super::Launcher;
 use crate::saves::Unsaved;
 
 /// What the player asked for. What the tool is really doing is in its status.
@@ -41,12 +40,23 @@ impl Combat {
         }
     }
 
+    /// Keeps the latest reports. True if a tool that was on says it stopped.
     pub fn receive(
         &mut self,
         autopot: Option<AutopotStatusEvent>,
         autobuff: Option<AutobuffStatusEvent>,
         spammer: Option<SpammerStatusEvent>,
-    ) {
+    ) -> bool {
+        let stopped = [
+            (CombatTool::Autopot, autopot.as_ref().map(|s| s.active)),
+            (CombatTool::Autobuff, autobuff.as_ref().map(|s| s.active)),
+            (CombatTool::Spammer, spammer.as_ref().map(|s| s.active)),
+        ]
+        .into_iter()
+        .any(|(tool, active)| {
+            let switch = self.switch(tool);
+            active == Some(false) && switch.on && !switch.busy
+        });
         if let Some(status) = autopot {
             self.autopot = status;
         }
@@ -56,10 +66,12 @@ impl Combat {
         if let Some(status) = spammer {
             self.spammer = status;
         }
+        stopped
     }
 
-    /// The backend stops the tools when their client closes; a new client starts with all off.
-    pub fn follow(&mut self, clients: &[GameClientSnapshot]) {
+    /// Takes what the backend says is open and running. Another client starts from scratch, and a
+    /// switch shows what its tool is really doing unless it is being changed right now.
+    pub fn follow(&mut self, clients: &[GameClientSnapshot], running: &[CombatTool]) {
         let client = match clients {
             [client] if client.status == GameClientStatus::Running => Some(client.clone()),
             _ => None,
@@ -74,34 +86,56 @@ impl Combat {
             self.spammer = Default::default();
         }
         self.client = client;
+        let playing = self.client.is_some();
+        for tool in [
+            CombatTool::Autopot,
+            CombatTool::Autobuff,
+            CombatTool::Spammer,
+        ] {
+            let switch = self.switch_mut(tool);
+            if !switch.busy {
+                switch.on = playing && running.contains(&tool);
+            }
+        }
     }
 
-    pub fn switch(&self, tool: Tool) -> &Switch {
+    pub fn switch(&self, tool: CombatTool) -> &Switch {
         &self.switches[tool as usize]
     }
 
-    fn switch_mut(&mut self, tool: Tool) -> &mut Switch {
+    fn switch_mut(&mut self, tool: CombatTool) -> &mut Switch {
         &mut self.switches[tool as usize]
     }
 
-    fn runs(&self, server_id: &str) -> bool {
-        self.client
-            .as_ref()
-            .is_some_and(|client| client.server_id == server_id)
+    pub fn keep_failures(&mut self, failures: Vec<(CombatTool, String)>) {
+        for (tool, error) in failures {
+            let switch = self.switch_mut(tool);
+            // Switched off meanwhile: there was nothing left to update.
+            if switch.on {
+                switch.error = Some(error);
+            }
+        }
     }
 
     /// Only the tools whose settings changed, and only if they are acting on that same server.
-    fn running_changes(&self, before: &ServerConfig, after: &ServerConfig) -> Unsaved {
-        let on = |tool| self.runs(&after.id) && self.switch(tool).on;
-        Unsaved {
-            servers: Vec::new(),
-            autopot: (on(Tool::Autopot) && before.autopot != after.autopot)
+    fn running_changes(&self, before: &ServerConfig, after: &ServerConfig) -> Option<ToolChanges> {
+        let client = self
+            .client
+            .as_ref()
+            .filter(|client| client.server_id == after.id)?;
+        let on = |tool| self.switch(tool).on;
+        let changes = ToolChanges {
+            client_id: client.client_id.clone(),
+            autopot: (on(CombatTool::Autopot) && before.autopot != after.autopot)
                 .then(|| after.autopot.clone()),
-            autobuff: (on(Tool::Autobuff) && before.autobuff != after.autobuff)
+            autobuff: (on(CombatTool::Autobuff) && before.autobuff != after.autobuff)
                 .then(|| after.autobuff.clone()),
-            spammer: (on(Tool::Spammer) && before.spammer != after.spammer)
+            spammer: (on(CombatTool::Spammer) && before.spammer != after.spammer)
                 .then(|| after.spammer.clone()),
-        }
+        };
+        let any =
+            changes.autopot.is_some() || changes.autobuff.is_some() || changes.spammer.is_some();
+        any.then_some(changes)
     }
 }
 
@@ -133,32 +167,14 @@ impl Launcher {
         self.error = None;
         let changes = self.combat.running_changes(&self.servers[index], &edited);
         self.servers[index] = edited;
-        let request = self.backend.save(Unsaved {
+        let unsaved = Unsaved {
             servers: self.servers.clone(),
-            ..changes
-        });
-        cx.spawn(async move |this, cx| {
-            let result = request.await;
-            this.update(cx, |this, cx| {
-                match result {
-                    Ok(failures) => {
-                        for (tool, error) in failures {
-                            let switch = this.combat.switch_mut(tool);
-                            // Switched off meanwhile: there was nothing left to update.
-                            if switch.on {
-                                switch.error = Some(error);
-                            }
-                        }
-                    }
-                    Err(error) => this.error = Some(format!("No se pudo guardar: {error}")),
-                }
-                cx.notify();
-            })
-        })
-        .detach();
+            changes,
+        };
+        self.write(unsaved, cx);
     }
 
-    pub fn switch_tool(&mut self, tool: Tool, on: bool, cx: &mut Context<Self>) {
+    pub fn switch_tool(&mut self, tool: CombatTool, on: bool, cx: &mut Context<Self>) {
         let Some(client) = self.playing().map(|client| client.client_id.clone()) else {
             return;
         };
@@ -180,12 +196,12 @@ impl Launcher {
         };
         let request = self.backend.run(move |app, host| async move {
             match (tool, on) {
-                (Tool::Autopot, true) => api::start_autopot(host, &app, server).await,
-                (Tool::Autopot, false) => api::stop_autopot(&app).await,
-                (Tool::Autobuff, true) => api::start_autobuff(host, &app, server).await,
-                (Tool::Autobuff, false) => api::stop_autobuff(&app).await,
-                (Tool::Spammer, true) => api::start_spammer(host, &app, server).await,
-                (Tool::Spammer, false) => api::stop_spammer(&app).await,
+                (CombatTool::Autopot, true) => api::start_autopot(host, &app, server).await,
+                (CombatTool::Autopot, false) => api::stop_autopot(&app).await,
+                (CombatTool::Autobuff, true) => api::start_autobuff(host, &app, server).await,
+                (CombatTool::Autobuff, false) => api::stop_autobuff(&app).await,
+                (CombatTool::Spammer, true) => api::start_spammer(host, &app, server).await,
+                (CombatTool::Spammer, false) => api::stop_spammer(&app).await,
             }
         });
         cx.notify();
@@ -200,9 +216,11 @@ impl Launcher {
                 let switch = this.combat.switch_mut(tool);
                 switch.busy = false;
                 if let Err(error) = result {
-                    switch.on = false;
+                    // What could not be stopped is still on.
+                    switch.on = !on;
                     switch.error = Some(error);
                 }
+                this.refresh_clients(cx);
                 cx.notify();
             })
         })
@@ -231,30 +249,55 @@ mod tests {
 
     fn playing(server: &str) -> Combat {
         let mut combat = Combat::default();
-        combat.follow(&[client("a", server, GameClientStatus::Running)]);
-        combat.switch_mut(Tool::Autopot).on = true;
+        combat.follow(
+            &[client("a", server, GameClientStatus::Running)],
+            &[CombatTool::Autopot],
+        );
         combat
     }
 
     #[test]
-    fn switches_survive_an_update_but_not_another_client() {
+    fn a_switch_shows_what_its_tool_is_doing() {
         let mut combat = playing("s");
-        combat.follow(&[client("a", "s", GameClientStatus::Running)]);
-        assert!(combat.switch(Tool::Autopot).on);
-        combat.follow(&[client("b", "s", GameClientStatus::Running)]);
-        assert!(!combat.switch(Tool::Autopot).on);
+        let clients = [client("a", "s", GameClientStatus::Running)];
+        assert!(combat.switch(CombatTool::Autopot).on);
+        assert!(!combat.switch(CombatTool::Spammer).on);
+
+        // Being switched on: the backend may not know about it yet.
+        combat.switch_mut(CombatTool::Spammer).on = true;
+        combat.switch_mut(CombatTool::Spammer).busy = true;
+        combat.follow(&clients, &[]);
+        assert!(!combat.switch(CombatTool::Autopot).on);
+        assert!(combat.switch(CombatTool::Spammer).on);
+    }
+
+    #[test]
+    fn another_client_starts_from_scratch() {
+        let mut combat = playing("s");
+        combat.switch_mut(CombatTool::Autopot).busy = true;
+        combat.follow(&[client("b", "s", GameClientStatus::Running)], &[]);
+        assert_eq!(*combat.switch(CombatTool::Autopot), Switch::default());
+    }
+
+    #[test]
+    fn only_a_tool_that_was_on_can_report_that_it_stopped() {
+        let mut combat = playing("s");
+        let stopped = || Some(SpammerStatusEvent::default());
+        assert!(!combat.receive(None, None, stopped()));
+        assert!(combat.receive(Some(AutopotStatusEvent::default()), None, None));
     }
 
     #[test]
     fn tools_need_exactly_one_running_client() {
         let mut combat = playing("s");
-        combat.follow(&[
+        let two = [
             client("a", "s", GameClientStatus::Running),
             client("b", "s", GameClientStatus::Running),
-        ]);
-        assert!(!combat.runs("s"));
-        combat.follow(&[client("a", "s", GameClientStatus::Launching)]);
-        assert!(!combat.runs("s"));
+        ];
+        combat.follow(&two, &[CombatTool::Autopot]);
+        assert!(combat.client.is_none());
+        combat.follow(&[client("a", "s", GameClientStatus::Launching)], &[]);
+        assert!(combat.client.is_none());
     }
 
     #[test]
@@ -264,11 +307,14 @@ mod tests {
         after.autopot.hp_percent = 42;
         after.spammer.delay_ms = 42;
 
-        let changes = playing(&before.id).running_changes(&before, &after);
+        let changes = playing(&before.id)
+            .running_changes(&before, &after)
+            .unwrap();
+        assert_eq!(changes.client_id, "a");
         assert_eq!(changes.autopot.unwrap().hp_percent, 42);
         assert!(changes.spammer.is_none(), "the spammer is off");
 
         let elsewhere = playing("other").running_changes(&before, &after);
-        assert!(elsewhere.autopot.is_none());
+        assert!(elsewhere.is_none());
     }
 }

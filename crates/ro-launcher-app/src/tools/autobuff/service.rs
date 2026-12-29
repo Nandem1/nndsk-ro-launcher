@@ -62,6 +62,10 @@ impl AutobuffHandle {
             .map_err(|_| "AutoBuff no está activo".to_string())
     }
 
+    pub async fn is_running(&self) -> bool {
+        self.session.is_running().await
+    }
+
     pub async fn stop(&self) -> Result<(), String> {
         let result = self.session.stop().await;
         *self.config_tx.lock().unwrap() = None;

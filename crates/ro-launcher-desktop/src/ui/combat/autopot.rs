@@ -3,13 +3,13 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use ro_launcher_app::api::CombatTool;
 use ro_launcher_app::models::memory::ProfileMemory;
 use ro_launcher_app::models::server::ServerConfig;
 use ro_tools_core::spammer::keys::SPAMMER_KEY_LABELS;
 
-use super::scanner::Scanner;
+use super::scanner::{Process, Scanner};
 use super::{CombatView, memory_problem, note};
-use crate::backend::Tool;
 use crate::theme::*;
 use crate::ui::controls::{Dial, Draft, key_options, picker};
 use crate::ui::{caption, panel};
@@ -28,8 +28,10 @@ impl CombatView {
         let config = &server.autopot;
         let launcher = self.launcher.read(cx);
         let status = launcher.combat.autopot.clone();
-        let switch = launcher.combat.switch(Tool::Autopot).clone();
+        let switch = launcher.combat.switch(CombatTool::Autopot).clone();
         let playing = launcher.playing().is_some();
+        // Both tools read the game through this profile, chosen when they start.
+        let reading = playing && (switch.on || launcher.combat.switch(CombatTool::Autobuff).on);
         let access = status
             .memory_access
             .or_else(|| launcher.playing().and_then(|client| client.memory_access));
@@ -53,7 +55,7 @@ impl CombatView {
         let proactive = commit.clone();
         panel
             .child(self.header(
-                Tool::Autopot,
+                CombatTool::Autopot,
                 headline,
                 detail,
                 named,
@@ -90,7 +92,7 @@ impl CombatView {
                     ),
             )
             .child(Dial::row(&fields.reading, "Lectura", switch.busy, cx))
-            .child(self.render_profile(server, playing && !switch.on, cx))
+            .child(self.render_profile(server, playing, reading, cx))
             .child(
                 h_flex()
                     .gap_3()
@@ -121,7 +123,7 @@ impl CombatView {
                     )),
             )
             .map(|panel| {
-                if let Some(error) = self.tool_error(Tool::Autopot, cx) {
+                if let Some(error) = self.tool_error(CombatTool::Autopot, cx) {
                     panel.child(note(BAD, error))
                 } else if let Some(problem) = memory_problem(access).filter(|_| playing) {
                     panel.child(note(WARN, problem))
@@ -139,7 +141,8 @@ impl CombatView {
     fn render_profile(
         &self,
         server: &ServerConfig,
-        can_scan: bool,
+        playing: bool,
+        reading: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let config = &server.autopot;
@@ -168,27 +171,33 @@ impl CombatView {
         h_flex()
             .gap_2()
             .child(caption("Perfil de memoria").flex_1())
-            .child(picker("profile", current, options, false, move |id, cx| {
-                let id = Some(id.to_string()).filter(|id| !id.is_empty());
-                commit(
-                    cx,
-                    Box::new(move |server| {
-                        let autopot = &mut server.autopot;
-                        autopot.profile_id = id;
-                        autopot.hp_base_override = None;
-                        autopot.name_address_override = None;
-                        autopot.level_address_override = None;
-                        autopot.job_level_address_override = None;
-                        autopot.map_address_override = None;
-                    }),
-                );
-            }))
+            .child(picker(
+                "profile",
+                current,
+                options,
+                reading,
+                move |id, cx| {
+                    let id = Some(id.to_string()).filter(|id| !id.is_empty());
+                    commit(
+                        cx,
+                        Box::new(move |server| {
+                            let autopot = &mut server.autopot;
+                            autopot.profile_id = id;
+                            autopot.hp_base_override = None;
+                            autopot.name_address_override = None;
+                            autopot.level_address_override = None;
+                            autopot.job_level_address_override = None;
+                            autopot.map_address_override = None;
+                        }),
+                    );
+                },
+            ))
             .child(
                 Button::new("scan")
                     .small()
                     .ghost()
                     .label("Encontrar")
-                    .disabled(!can_scan)
+                    .disabled(!playing || reading)
                     .on_click(cx.listener(Self::open_scanner)),
             )
     }
@@ -198,9 +207,12 @@ impl CombatView {
         let Some(server) = launcher.selected_server().cloned() else {
             return;
         };
+        let Some(process) = launcher.playing().and_then(Process::of) else {
+            return;
+        };
         let backend = launcher.backend.clone();
         let commit = self.commit(&server.id);
-        let scanner = cx.new(|cx| Scanner::new(backend, &server, commit, window, cx));
+        let scanner = cx.new(|cx| Scanner::new(backend, &server, process, commit, window, cx));
         cx.subscribe(&scanner, |this, _, _: &DismissEvent, cx| {
             this.close_scanner(cx);
         })

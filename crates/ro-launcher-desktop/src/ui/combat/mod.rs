@@ -9,16 +9,16 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{Disableable, StyledExt, h_flex, v_flex};
 use gpui_kit::*;
+use ro_launcher_app::api::CombatTool;
 use ro_launcher_app::models::memory::MemoryAccess;
 use ro_launcher_app::models::server::ServerConfig;
 
 use super::caption;
 use super::controls::{Dial, Draft};
-use crate::backend::Tool;
 use crate::launcher::{Activity, Launcher};
 use crate::theme::*;
 use autobuff::RuleDrafts;
-use scanner::Scanner;
+use scanner::{Process, Scanner};
 
 pub struct CombatView {
     launcher: Entity<Launcher>,
@@ -61,8 +61,12 @@ impl CombatView {
     }
 
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.scanner.is_some() && self.launcher.read(cx).playing().is_none() {
-            self.close_scanner(cx);
+        if let Some(scanner) = &self.scanner {
+            let process = self.launcher.read(cx).playing().and_then(Process::of);
+            // Addresses found in one process say nothing about the next.
+            if process.as_ref() != Some(&scanner.read(cx).process) {
+                self.close_scanner(cx);
+            }
         }
         let Some(server) = self.launcher.read(cx).selected_server().cloned() else {
             self.leave(window, cx);
@@ -189,7 +193,7 @@ impl CombatView {
     /// Headline, explanation and on/off switch shared by the three tools.
     fn header(
         &self,
-        tool: Tool,
+        tool: CombatTool,
         headline: impl Into<SharedString>,
         detail: impl Into<SharedString>,
         lit: bool,
@@ -197,7 +201,8 @@ impl CombatView {
         cx: &mut Context<Self>,
     ) -> Div {
         let state = self.launcher.read(cx).combat.switch(tool);
-        let (on, busy) = (state.on, state.busy);
+        let playing = self.launcher.read(cx).playing().is_some();
+        let (on, busy) = (state.on && playing, state.busy);
         let launcher = self.launcher.clone();
         h_flex()
             .gap_3()
@@ -218,13 +223,14 @@ impl CombatView {
             .child(
                 Switch::new(("tool", tool as usize))
                     .accessibility_label(match tool {
-                        Tool::Autopot => "AutoPot",
-                        Tool::Autobuff => "AutoBuff",
-                        Tool::Spammer => "Spammer",
+                        CombatTool::Autopot => "AutoPot",
+                        CombatTool::Autobuff => "AutoBuff",
+                        CombatTool::Spammer => "Spammer",
                     })
-                    .checked(on && usable)
+                    .checked(on)
                     .color(rgb(OK))
-                    .disabled(!usable || busy)
+                    // Whatever is on can always be turned off.
+                    .disabled(busy || (!usable && !on))
                     .on_change(move |on, _, cx| {
                         let on = *on;
                         launcher.update(cx, |launcher, cx| launcher.switch_tool(tool, on, cx));
@@ -233,14 +239,14 @@ impl CombatView {
     }
 
     /// The last error of a tool, from its switch or from the tool itself.
-    fn tool_error(&self, tool: Tool, cx: &App) -> Option<String> {
+    fn tool_error(&self, tool: CombatTool, cx: &App) -> Option<String> {
         let launcher = self.launcher.read(cx);
         launcher.playing()?;
         let combat = &launcher.combat;
         let reported = match tool {
-            Tool::Autopot => &combat.autopot.error,
-            Tool::Autobuff => &combat.autobuff.error,
-            Tool::Spammer => &combat.spammer.error,
+            CombatTool::Autopot => &combat.autopot.error,
+            CombatTool::Autobuff => &combat.autobuff.error,
+            CombatTool::Spammer => &combat.spammer.error,
         };
         combat.switch(tool).error.clone().or(reported.clone())
     }

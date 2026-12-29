@@ -3,13 +3,13 @@ use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use ro_launcher_app::api::CombatTool;
 use ro_launcher_app::models::server::ServerConfig;
 use ro_tools_core::SpammerConfig;
 use ro_tools_core::spammer::config::GearSwitchRule;
 use ro_tools_core::spammer::keys::SPAMMER_KEY_LABELS;
 
 use super::{CombatView, note};
-use crate::backend::Tool;
 use crate::theme::*;
 use crate::ui::controls::{Dial, key_cap, key_options, picker};
 use crate::ui::{caption, panel};
@@ -32,7 +32,7 @@ impl CombatView {
         let config = &server.spammer;
         let launcher = self.launcher.read(cx);
         let status = launcher.combat.spammer.clone();
-        let busy = launcher.combat.switch(Tool::Spammer).busy;
+        let busy = launcher.combat.switch(CombatTool::Spammer).busy;
         let playing = launcher.playing().is_some();
         let armed = playing && status.armed;
         let headline = if armed && status.spamming && !status.key.is_empty() {
@@ -55,7 +55,7 @@ impl CombatView {
         });
         panel
             .child(self.header(
-                Tool::Spammer,
+                CombatTool::Spammer,
                 headline,
                 detail,
                 status.spamming,
@@ -67,7 +67,7 @@ impl CombatView {
             .child(Dial::row(&fields.delay, "Delay", busy, cx))
             .child(self.render_shift(server, busy, status.shift_active, cx))
             .child(self.render_gear(server, busy, status.gear_mode.as_deref(), cx))
-            .when_some(self.tool_error(Tool::Spammer, cx), |panel, error| {
+            .when_some(self.tool_error(CombatTool::Spammer, cx), |panel, error| {
                 panel.child(note(BAD, error))
             })
     }

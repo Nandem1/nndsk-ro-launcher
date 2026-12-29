@@ -8,6 +8,7 @@
 mod autobuff;
 mod autopot;
 mod benchmarks;
+mod combat;
 mod deps;
 mod installations;
 mod launcher;
@@ -28,6 +29,7 @@ pub use crate::tools::autopot::{
 pub use autobuff::*;
 pub use autopot::*;
 pub use benchmarks::*;
+pub use combat::*;
 pub use deps::*;
 pub use installations::*;
 pub use launcher::*;

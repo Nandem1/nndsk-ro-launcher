@@ -1,5 +1,6 @@
 //! Controls that edit a saved value: they show what is saved and report only finished edits.
 
+use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -222,4 +223,57 @@ pub fn key_cap(
         .font_family(MONO)
         .on_click(move |_, _, cx| click(cx));
     if active { button.primary() } else { button }
+}
+
+/// Asks the desktop for a file or folder. Without a file portal the player can still type the path,
+/// so the failure is a message, not a dead end.
+pub fn browse<V: 'static>(
+    folder: bool,
+    window: &mut Window,
+    cx: &mut Context<V>,
+    done: impl FnOnce(&mut V, Result<PathBuf, String>, &mut Window, &mut Context<V>) + 'static,
+) {
+    let chosen = cx.prompt_for_paths(PathPromptOptions {
+        files: !folder,
+        directories: folder,
+        multiple: false,
+        prompt: Some("Elegir".into()),
+    });
+    cx.spawn_in(window, async move |this, cx| {
+        let result = match chosen.await {
+            Ok(Ok(Some(paths))) => match paths.into_iter().next() {
+                Some(path) => Ok(path),
+                None => return,
+            },
+            Ok(Err(error)) => Err(format!("No se pudo abrir el selector: {error}")),
+            Ok(Ok(None)) | Err(_) => return,
+        };
+        this.update_in(cx, |this, window, cx| done(this, result, window, cx))
+            .ok();
+    })
+    .detach();
+}
+
+/// Asks before something that cannot be undone from here.
+pub fn confirm<V: 'static>(
+    question: &str,
+    detail: &str,
+    action: &'static str,
+    window: &mut Window,
+    cx: &mut Context<V>,
+    then: impl FnOnce(&mut V, &mut Context<V>) + 'static,
+) {
+    let answer = window.prompt(
+        PromptLevel::Warning,
+        question,
+        Some(detail),
+        &[PromptButton::ok(action), PromptButton::cancel("Cancelar")],
+        cx,
+    );
+    cx.spawn(async move |this, cx| {
+        if answer.await == Ok(0) {
+            this.update(cx, then).ok();
+        }
+    })
+    .detach();
 }
