@@ -66,6 +66,8 @@ Rich Presence. A fix is acceptable only if it keeps these contracts:
   - `src/updater/`: update state machine and AppImage activation.
   - `tests/architecture.rs`: forbidden dependencies and cycles between those areas. When it fails,
     move the code or pass what it needs as an argument; changing a rule needs a reason in ADR-008.
+- `crates/ro-launcher-desktop`: the GPUI window that is replacing the Tauri one. New UI work goes
+  here; `launcher.rs` holds state and actions, `ui/` only draws, `inbox.rs` receives backend events.
 - `src-tauri/src/`: the Tauri host. `commands/` only adapts arguments and forwards to `api`,
   `host.rs` maps events to the WebView, `updater/` owns the signed download and restart.
 - `crates/ro-tools-core`: platform-neutral scanning/tool contracts.

@@ -1,11 +1,11 @@
 # ADR-008: capas del backend y ventana reemplazable
 
-| Campo                 | Valor                                                                     |
-| --------------------- | ------------------------------------------------------------------------- |
-| Estado                | Backend aceptado e implementado; el host GPUI es un plan, no una decisión |
-| Fecha                 | 2026-12-28                                                                |
-| Decisión              | Un solo crate de backend, un solo dueño del estado y límites comprobados  |
-| Autoridad relacionada | [`AGENTS.md`](../../AGENTS.md)                                            |
+| Campo                 | Valor                                                                    |
+| --------------------- | ------------------------------------------------------------------------ |
+| Estado                | Aceptado; backend implementado y ventana GPUI en curso                   |
+| Fecha                 | 2026-12-28                                                               |
+| Decisión              | Un solo crate de backend, un solo dueño del estado y límites comprobados |
+| Autoridad relacionada | [`AGENTS.md`](../../AGENTS.md)                                           |
 
 ## Contexto
 
@@ -35,22 +35,24 @@ bien.
 - Cambiar locks, leases, recuperación, fingerprints o selección de runner a la vez que se mueve código.
 - Mantener dos implementaciones de la misma lógica.
 
-## Plan para GPUI
+## Ventana GPUI
 
-Primero, un binario aparte en Linux con un recorrido completo: arrancar, cargar servidores y settings,
-resolver runner, comprobar, preparar, lanzar, observar, detener y cerrar. Tauri sigue siendo lo que se
-publica hasta decidir con ese resultado.
+`crates/ro-launcher-desktop` reemplaza a Tauri, React y Node. No hay usuarios ni datos que conservar, así
+que no se migran formatos antiguos ni se mantienen dos ventanas a la vez más de lo necesario.
 
-Con ese recorrido pasa de TypeScript a Rust la lógica que ambas ventanas necesitan:
+Orden:
 
-- protección contra copias antiguas al guardar servidores (`servers.store.ts`), lo más urgente;
-- comprobar, preparar y volver a comprobar antes de jugar (`useLaunchGame.ts`);
-- orden de escritura de settings (`settings.store.ts`);
-- selección del runner efectivo (`resolveRunner.ts`);
-- orden entre snapshot y eventos de clientes (`launcher.store.ts`).
+1. Ventana base: servidores, runner, comprobar, preparar, jugar, detener, clientes y logs.
+2. Herramientas de combate: AutoPot, AutoBuff y Spammer.
+3. Herramientas del servidor, instalaciones, edición completa y diagnóstico del entorno.
+4. Empaquetado y actualizaciones firmadas.
+5. Retirar `src-tauri`, `src/` y las dependencias de Node.
 
-Reglas para ese host: el backend corre en Tokio y la interfaz recibe resultados en su propio executor;
-los logs tienen límite, el progreso se agrupa por operación, el estado conserva sólo lo último. Hoy
-cualquier evento puede perderse, así que la vida de un cliente se entrega en orden o se concilia con el
-estado que devuelve `api`; las operaciones síncronas que bloquean se sacan del hilo de la
-interfaz. El updater se porta al final.
+Reglas de esa ventana:
+
+- El backend corre en Tokio; la ventana sólo espera resultados. Lo que bloquea va a un hilo aparte.
+- Los logs tienen límite, el progreso guarda sólo lo último y las salidas de juegos se entregan una a
+  una. La lista de clientes se pide al backend; los eventos sólo avisan de que cambió.
+- Preparar y lanzar son operaciones distintas (`api::prepare_play` y `api::launch_prepared`). Un entorno
+  recién preparado nunca abre el juego solo, y ambas fallan si la configuración guardada cambió.
+- Se guarda de a una vez y la ventana cambia después del disco.
