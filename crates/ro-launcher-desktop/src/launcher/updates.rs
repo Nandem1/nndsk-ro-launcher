@@ -40,11 +40,11 @@ impl Launcher {
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
-                match result {
-                    Ok(snapshot) => this.update = Some(snapshot.phase),
-                    Err(error) => this.error = Some(error),
+                // Every phase arrives through the inbox, in order. This one could already be old.
+                if let Err(error) = result {
+                    this.error = Some(error);
+                    cx.notify();
                 }
-                cx.notify();
             })
         })
         .detach();

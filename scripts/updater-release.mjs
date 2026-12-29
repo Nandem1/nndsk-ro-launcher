@@ -5,8 +5,8 @@
 // to prove that the detached signature verifies against the pubkey embedded in tauri.conf.json and
 // that its trusted comment binds the exact release version (`requireSignedVersion`). Only then is
 // latest.json written. The checks follow tauri-plugin-updater 2.12 `verify_signature` and
-// minisign-verify: Ed25519 over BLAKE2b-512(file) for prehashed `ED` signatures (or the raw file
-// for legacy `Ed`), then a global Ed25519 signature over `signature || trusted_comment`.
+// minisign-verify: Ed25519 over BLAKE2b-512(file) for prehashed `ED` signatures only, as
+// installed launchers do, then a global Ed25519 signature over `signature || trusted_comment`.
 import { createHash, createPublicKey, verify } from 'node:crypto'
 import { createReadStream, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -50,7 +50,8 @@ export function parseSignature(signatureB64) {
   const bin = Buffer.from((lines[1] ?? '').trim(), 'base64')
   if (bin.length !== 74) fail('signature line has the wrong length')
   const algorithm = bin.subarray(0, 2).toString('latin1')
-  if (algorithm !== 'Ed' && algorithm !== 'ED')
+  // Installed launchers reject the legacy algorithm.
+  if (algorithm !== 'ED')
     fail(`unsupported signature algorithm ${algorithm}`)
   const trustedLine = lines[2] ?? ''
   if (!trustedLine.startsWith('trusted comment: '))
@@ -59,7 +60,6 @@ export function parseSignature(signatureB64) {
   if (globalSignature.length !== 64)
     fail('global signature has the wrong length')
   return {
-    prehashed: algorithm === 'ED',
     keyId: bin.subarray(2, 10),
     signature: bin.subarray(10),
     trustedComment: trustedLine.slice('trusted comment: '.length),
@@ -95,10 +95,8 @@ export async function verifyUpdaterSignature({
   const sig = parseSignature(signatureB64)
   if (!pub.keyId.equals(sig.keyId))
     fail('signature key id does not match the updater pubkey')
-  const message = sig.prehashed
-    ? await blake2b512File(filePath)
-    : readFileSync(filePath)
-  if (!verify(null, message, pub.key, sig.signature))
+  const digest = await blake2b512File(filePath)
+  if (!verify(null, digest, pub.key, sig.signature))
     fail('file signature is invalid')
   const global = Buffer.concat([
     sig.signature,

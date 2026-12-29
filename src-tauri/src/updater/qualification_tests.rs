@@ -34,6 +34,11 @@ fn appimage(fill: u8) -> Vec<u8> {
     bytes[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
     bytes[8..11].copy_from_slice(b"AI\x02");
     bytes[16] = 3;
+    bytes[18] = if cfg!(target_arch = "aarch64") {
+        183
+    } else {
+        62
+    };
     bytes[20] = 1;
     bytes[52] = 64;
     bytes

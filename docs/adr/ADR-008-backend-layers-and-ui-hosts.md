@@ -65,7 +65,7 @@ Reglas de esa ventana:
   apagar.
 - Al cerrar se guarda, se deja terminar un cambio de entorno en curso, se detiene todo y se espera un
   momento al resto.
-- Sólo se reemplaza el AppImage desde el que corre este programa, nunca uno heredado por variables de
-  entorno. La versión que cuenta es la del comentario firmado, no la de `latest.json`.
+- Sólo se reemplaza el AppImage montado que contiene a este programa, y sólo si el archivo es el mismo que
+  al abrir. La ruta la da el runtime del AppImage; uno extraído no se actualiza. La versión que cuenta es la del comentario firmado, no la de `latest.json`.
 - Al reiniciar tras actualizar, el proceso se convierte en la versión nueva y suelta la anterior.
 - Los benchmarks A/B siguen en el backend, pero no tienen pantalla aquí.

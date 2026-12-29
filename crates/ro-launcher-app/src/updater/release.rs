@@ -239,8 +239,10 @@ impl UpdateCandidate for Candidate {
 
     fn install(self: Box<Self>, bytes: &[u8]) -> Result<(), BackendError> {
         // The destination comes from this process, never from the manifest.
-        let target = self.host.packaged_appimage().map_err(|reason| {
-            BackendError::Install(format!("AppImage no disponible: {reason:?}"))
+        let target = self.host.packaged_appimage().map_err(|_| {
+            BackendError::Install(
+                "El launcher instalado cambió mientras estaba abierto. Vuelve a abrirlo".into(),
+            )
         })?;
         activate_appimage(&target, bytes)
     }

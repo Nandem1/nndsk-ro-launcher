@@ -69,7 +69,7 @@ uncertainty rather than inventing a version.
 1. `git status --short --branch` is clean and `main` matches `origin/main`.
 2. Quality CI on that commit is green (`ci.yml`, not `release.yml`). `ci.yml` must not run on version tags.
 3. Apply the justified decision above with `npm run version:bump -- <bump>` (or the user's explicit X.Y.Z). Do not bump if show already equals the version they want to tag.
-4. Commit only the five version files (plus nothing else) with a message like `Bump version to 0.1.1`. Tree-coupled version tests read `npm run version:show`. They must not be edited on a bump.
+4. Commit only the six version files (plus nothing else) with a message like `Bump version to 0.1.1`. Tree-coupled version tests read `npm run version:show`. They must not be edited on a bump.
 5. `main` only accepts pull requests. If the user asked to release, push the bump on a branch
    `release/vX.Y.Z`, open the PR and merge it when its checks are green. Then update local `main` and
    wait for the whole `ci.yml` run on the merge commit: that commit gets the tag.

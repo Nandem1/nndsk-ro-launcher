@@ -16,7 +16,7 @@ use tokio::runtime::Runtime;
 use tokio_util::task::TaskTracker;
 
 use crate::inbox::{Inbox, Outbox, pair};
-use crate::package;
+use crate::package::Package;
 use crate::saves::{Delivered, Saves, Unsaved};
 
 #[derive(Clone)]
@@ -29,6 +29,7 @@ pub struct Backend {
     /// The ones among them that are changing an environment.
     building: TaskTracker,
     scans: Arc<tokio::sync::Mutex<()>>,
+    package: Option<Arc<Package>>,
     relaunch: Arc<OnceLock<(PathBuf, RelaunchAdmission)>>,
     runtime: Arc<Runtime>,
 }
@@ -38,11 +39,14 @@ pub struct Backend {
 const SETTLES: Duration = Duration::from_secs(5);
 const BUILD_SETTLES: Duration = Duration::from_secs(30);
 
-struct Adapter(Outbox);
+struct Adapter {
+    outbox: Outbox,
+    package: Option<Arc<Package>>,
+}
 
 impl HostAdapter for Adapter {
     fn emit(&self, event: AppEvent) {
-        self.0.post(event);
+        self.outbox.post(event);
     }
 
     fn resource_dirs(&self) -> Vec<PathBuf> {
@@ -56,7 +60,10 @@ impl HostAdapter for Adapter {
     }
 
     fn packaged_appimage(&self) -> Result<PathBuf, UpdateUnavailableReason> {
-        package::appimage()
+        self.package
+            .as_ref()
+            .ok_or(UpdateUnavailableReason::NotPackaged)?
+            .replaceable()
     }
 }
 
@@ -67,13 +74,19 @@ impl Backend {
             .build()
             .expect("no se pudo iniciar el runtime");
         let (outbox, inbox) = pair();
+        let package = Package::current().map(Arc::new);
+        let adapter = Adapter {
+            outbox,
+            package: package.clone(),
+        };
         let backend = Self {
-            host: AppHost::new(Adapter(outbox), runtime.handle().clone()),
+            host: AppHost::new(adapter, runtime.handle().clone()),
             app: Arc::new(Application::new(env!("CARGO_PKG_VERSION"))),
             saves: Arc::default(),
             operations: TaskTracker::new(),
             building: TaskTracker::new(),
             scans: Arc::default(),
+            package,
             relaunch: Arc::default(),
             runtime: Arc::new(runtime),
         };
@@ -191,8 +204,10 @@ impl Backend {
 
     /// Keeps new games out from now on, and opens the installed version once this one is done.
     pub fn relaunch_after_shutdown(&self, admission: RelaunchAdmission) -> Result<(), String> {
-        let target =
-            package::appimage().map_err(|_| "Esta ventana no viene de un AppImage instalado")?;
+        let package = self.package.as_ref();
+        let target = package
+            .ok_or("Esta ventana no viene de un AppImage instalado")?
+            .next()?;
         self.relaunch
             .set((target, admission))
             .map_err(|_| "Ya se está reiniciando".into())

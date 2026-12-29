@@ -3,13 +3,23 @@
 # target/release/bundle/appimage/RO-Launcher_<version>_<amd64|aarch64>.AppImage
 #
 # Every downloaded tool is pinned by version and SHA-256; none is taken from a moving release.
-# linuxdeploy copies only the libraries a desktop may lack. Graphics drivers, Vulkan, Wayland, X11
-# and fontconfig stay out on purpose: they must be the ones of the player's system.
+# linuxdeploy copies only the libraries a desktop may lack, and only the ones listed below may enter.
+# Graphics drivers, Vulkan, Wayland, X11 and fontconfig stay out on purpose: they must be the ones of
+# the player's system.
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-target=${CARGO_TARGET_DIR:-$repo/target}
-tools=$target/appimage-tools
+target=$(realpath -m "${CARGO_TARGET_DIR:-$repo/target}")
+export CARGO_TARGET_DIR=$target
+tools=$target/appimage-tools/$(uname -m)
+
+# Adding one means checking that an old copy cannot clash with the player's graphics stack.
+allowed_libraries="
+libXau.so.6 libXdmcp.so.6 libbrotlicommon.so.1 libbrotlidec.so.1 libbsd.so.0 libbz2.so.1.0
+liblzma.so.5 libmd.so.0 libpng16.so.16 libxcb-xkb.so.1 libxkbcommon-x11.so.0 libxkbcommon.so.0
+"
+# The oldest system it opens on is the one it was built on. Raising this drops players.
+newest_glibc=2.39
 
 linuxdeploy_release=1-alpha-20251107-1
 runtime_release=20251108
@@ -35,15 +45,18 @@ fetch() {
   if [[ -f $3 ]] && echo "$2  $3" | sha256sum --check --status; then
     return
   fi
-  curl --fail --silent --show-error --location --proto '=https' --retry 3 --output "$3.part" "$1"
-  echo "$2  $3.part" | sha256sum --check --status || {
+  local part
+  part=$(mktemp "$3.XXXXXX")
+  curl --fail --silent --show-error --location --proto '=https' --retry 3 --output "$part" "$1"
+  echo "$2  $part" | sha256sum --check --status || {
+    rm -f "$part"
     echo "build-appimage: unexpected digest for $1" >&2
     exit 1
   }
-  mv "$3.part" "$3"
+  mv "$part" "$3"
 }
 
-for program in curl mksquashfs patchelf; do
+for program in curl mksquashfs objdump patchelf; do
   command -v "$program" >/dev/null || {
     echo "build-appimage: missing $program" >&2
     exit 1
@@ -77,6 +90,18 @@ APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=1 "$linuxdeploy" --appdir "$appdir" \
   --executable "$bin/ro-launcher" \
   --desktop-file packaging/linux/ro-launcher.desktop \
   --icon-file packaging/linux/ro-launcher.png
+
+for library in "$appdir"/usr/lib/*; do
+  if [[ " $(echo $allowed_libraries) " != *" $(basename "$library") "* ]]; then
+    echo "build-appimage: $(basename "$library") must not be bundled" >&2
+    exit 1
+  fi
+done
+glibc=$(objdump -T "$bin"/ro-* "$appdir"/usr/lib/* | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)
+if [[ $(printf '%s\n' "$newest_glibc" "${glibc#GLIBC_}" | sort -V | tail -n 1) != "$newest_glibc" ]]; then
+  echo "build-appimage: needs $glibc, newer than $newest_glibc" >&2
+  exit 1
+fi
 
 # An AppImage is its runtime followed by the filesystem it mounts.
 mksquashfs "$appdir" "$work/content" -root-owned -noappend -comp zstd -no-progress -quiet

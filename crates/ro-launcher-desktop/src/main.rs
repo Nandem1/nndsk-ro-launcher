@@ -30,10 +30,11 @@ fn main() {
 
 fn open() {
     let data = ro_launcher_app::app_data_dir();
-    match ro_launcher_app::with_desktop_instance(&data, run) {
+    // The new version replaces this process while it still owns the instance.
+    let session = || run().map(|next| (ro_launcher_app::updater::relaunch(&next), next));
+    match ro_launcher_app::with_desktop_instance(&data, session) {
         Ok(None) => {}
-        Ok(Some(next)) => {
-            let error = ro_launcher_app::updater::relaunch(&next);
+        Ok(Some((error, next))) => {
             eprintln!("[ro-launcher] no se pudo abrir {}: {error}", next.display());
             std::process::exit(1);
         }

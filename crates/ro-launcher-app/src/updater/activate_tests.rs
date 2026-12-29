@@ -26,7 +26,7 @@ fn appimage(fill: u8) -> Vec<u8> {
     bytes[..7].copy_from_slice(b"\x7fELF\x02\x01\x01");
     bytes[8..11].copy_from_slice(b"AI\x02");
     bytes[16..18].copy_from_slice(&3u16.to_le_bytes());
-    bytes[18..20].copy_from_slice(&62u16.to_le_bytes());
+    bytes[18..20].copy_from_slice(&MACHINE);
     bytes[20..24].copy_from_slice(&1u32.to_le_bytes());
     bytes[52..54].copy_from_slice(&64u16.to_le_bytes());
     bytes
@@ -69,6 +69,16 @@ impl Drop for Fixture {
         fs::set_permissions(&self.root, fs::Permissions::from_mode(0o700)).unwrap();
         fs::remove_dir_all(&self.root).unwrap();
     }
+}
+
+#[test]
+fn an_appimage_for_another_processor_changes_nothing() {
+    let fixture = Fixture::new(0o755);
+    let mut other = appimage(0x32);
+    other[18..20].copy_from_slice(&40u16.to_le_bytes());
+    let before = fs::read(&fixture.target).unwrap();
+    assert!(activate_appimage(&fixture.target, &other).is_err());
+    assert_eq!(fs::read(&fixture.target).unwrap(), before);
 }
 
 #[test]
