@@ -5,7 +5,7 @@ description: Choose the next RO-Launcher version from the release changes, synch
 
 # Release RO-Launcher
 
-App version is one X.Y.Z written to five files. Do not edit those files by hand.
+App version is one X.Y.Z written to six files. Do not edit those files by hand.
 
 ```bash
 npm run version:show
@@ -15,7 +15,7 @@ npm run version:bump -- minor
 npm run version:bump -- 0.2.0
 ```
 
-`version:bump` updates `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and the `ro-launcher` stanza in `Cargo.lock`, then runs `scripts/check-release-invariants.mjs`.
+`version:bump` updates `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `crates/ro-launcher-desktop/Cargo.toml`, and both stanzas in `Cargo.lock`, then runs `scripts/check-release-invariants.mjs`.
 
 Never `npm version`. Never tag a version that is not exactly `v` plus `npm run version:show`. Never push a tag unless the user asked. Never publish a GitHub Release (leave `release.yml` drafts for the user). Never bump sidecars or other crates. Never move a tag once GitHub has a release object for it, draft or published.
 

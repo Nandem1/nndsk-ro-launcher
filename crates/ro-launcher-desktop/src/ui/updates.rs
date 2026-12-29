@@ -1,6 +1,7 @@
 //! One line at the bottom of the settings: the version, and the next step when there is a new one.
 
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Disableable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -50,6 +51,14 @@ fn describe(phase: &UpdatePhase) -> (String, Option<Step>) {
             UpdateFailureClass::ClientsActive => {
                 ("Cierra el juego para actualizar".into(), Some(INSTALL))
             }
+            UpdateFailureClass::Unreachable => (
+                "No se pudo conectar para buscar actualizaciones".into(),
+                Some(CHECK),
+            ),
+            UpdateFailureClass::Unauthentic => (
+                "La descarga no pasó la verificación y se descartó".into(),
+                Some(CHECK),
+            ),
             _ => (message.clone(), Some(CHECK)),
         },
         UpdatePhase::Unavailable { .. } => (String::new(), None),
@@ -62,7 +71,11 @@ impl Shell {
         let version = concat!("Versión ", env!("CARGO_PKG_VERSION"));
         let phase = launcher.update.as_ref().filter(|_| launcher.packaged());
         let (state, step) = phase.map(describe).unwrap_or_default();
-        let failed = matches!(phase, Some(UpdatePhase::Failed { .. }));
+        // The sentence is for the player; the exact error stays one hover away.
+        let failure = match phase {
+            Some(UpdatePhase::Failed { class, message }) => Some((*class, message.clone())),
+            _ => None,
+        };
         let new = matches!(
             phase,
             Some(UpdatePhase::Available { .. } | UpdatePhase::ReadyToRestart { .. })
@@ -78,7 +91,7 @@ impl Shell {
                 h_flex()
                     .gap_2()
                     .child(
-                        caption(if failed || state.is_empty() {
+                        caption(if failure.is_some() || state.is_empty() {
                             version.to_string()
                         } else {
                             format!("{version} · {state}")
@@ -104,8 +117,15 @@ impl Shell {
                         )
                     }),
             )
-            .when(failed, |column| {
-                column.child(caption(state).text_color(rgb(BAD)))
+            .when_some(failure, |column, (class, detail)| {
+                // Being offline is not a problem with the launcher.
+                let offline = class == UpdateFailureClass::Unreachable;
+                column.child(
+                    caption(state)
+                        .id("update-failure")
+                        .when(!offline, |line| line.text_color(rgb(BAD)))
+                        .tooltip(move |window, cx| Tooltip::new(detail.clone()).build(window, cx)),
+                )
             })
             .when_some(notes, |column, notes| column.child(caption(notes)))
     }

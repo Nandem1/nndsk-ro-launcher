@@ -9,7 +9,6 @@ mod saves;
 mod theme;
 mod ui;
 
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 
 use backend::Backend;
@@ -34,8 +33,7 @@ fn open() {
     match ro_launcher_app::with_desktop_instance(&data, run) {
         Ok(None) => {}
         Ok(Some(next)) => {
-            // Same process, so whoever started the launcher keeps following it.
-            let error = ro_launcher_app::updater::relaunch_command(&next).exec();
+            let error = ro_launcher_app::updater::relaunch(&next);
             eprintln!("[ro-launcher] no se pudo abrir {}: {error}", next.display());
             std::process::exit(1);
         }

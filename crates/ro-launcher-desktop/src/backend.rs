@@ -49,8 +49,10 @@ impl HostAdapter for Adapter {
         let installed = std::env::current_exe()
             .ok()
             .and_then(|exe| Some(exe.parent()?.join("resources")));
-        let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/resources");
-        installed.into_iter().chain([source]).collect()
+        // A development build has no resources next to it.
+        let source = cfg!(debug_assertions)
+            .then(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/resources"));
+        installed.into_iter().chain(source).collect()
     }
 
     fn packaged_appimage(&self) -> Result<PathBuf, UpdateUnavailableReason> {

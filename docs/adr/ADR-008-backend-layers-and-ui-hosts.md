@@ -40,7 +40,7 @@ bien.
 `crates/ro-launcher-desktop` reemplaza a Tauri, React y Node. No hay usuarios ni datos que conservar, así
 que no se migran formatos antiguos ni se mantienen dos ventanas a la vez más de lo necesario.
 
-Orden (hechas la 1, la 2 y la 3):
+Orden (hechas de la 1 a la 4; `release.yml` sigue publicando la ventana de Tauri hasta la 5):
 
 1. Ventana base: servidores, runner, comprobar, preparar, jugar, detener, clientes y logs.
 2. Herramientas de combate: AutoPot, AutoBuff y Spammer.
@@ -65,4 +65,7 @@ Reglas de esa ventana:
   apagar.
 - Al cerrar se guarda, se deja terminar un cambio de entorno en curso, se detiene todo y se espera un
   momento al resto.
+- Sólo se reemplaza el AppImage desde el que corre este programa, nunca uno heredado por variables de
+  entorno. La versión que cuenta es la del comentario firmado, no la de `latest.json`.
+- Al reiniciar tras actualizar, el proceso se convierte en la versión nueva y suelta la anterior.
 - Los benchmarks A/B siguen en el backend, pero no tienen pantalla aquí.
