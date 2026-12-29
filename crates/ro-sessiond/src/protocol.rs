@@ -1,6 +1,4 @@
 use ro_session_protocol::{SessionEvent, MAX_MESSAGE_BYTES};
-#[cfg(test)]
-use std::fs;
 use std::io::{self, Read, Write};
 use std::sync::{Arc, Mutex};
 
@@ -12,18 +10,6 @@ impl EventWriter {
     pub fn new() -> Self {
         Self {
             inner: Mutex::new(Box::new(io::stdout())),
-        }
-    }
-
-    #[cfg(test)]
-    #[allow(dead_code)]
-    pub fn null_sink() -> Self {
-        let sink = fs::OpenOptions::new()
-            .write(true)
-            .open("/dev/null")
-            .unwrap_or_else(|_| fs::File::create("/dev/null").expect("/dev/null"));
-        Self {
-            inner: Mutex::new(Box::new(sink)),
         }
     }
 

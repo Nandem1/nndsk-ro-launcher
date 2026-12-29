@@ -52,11 +52,22 @@ Rich Presence. A fix is acceptable only if it keeps these contracts:
 - `src/app/`: React shell and top-level wiring.
 - `src/features/<domain>/`: domain UI, stores, hooks, and colocated `*.test.ts` tests.
 - `src/shared/`: reusable frontend APIs, types, stores, hooks, and UI primitives.
-- `src-tauri/src/commands/`: thin Tauri IPC boundary. Validate payloads and delegate behavior.
-- `src-tauri/src/models/`: serialized command/configuration models and validation.
-- `src-tauri/src/state/`: application registries and lifecycle state.
-- `src-tauri/src/tools/`: launcher, prefix, runner, graphics, memory-tool, and sidecar orchestration.
-- `src-tauri/src/utils/`: reusable storage, runner, Wine, process, and Linux WebView infrastructure.
+- `crates/ro-launcher-app`: the launcher backend. It must not depend on Tauri or any UI toolkit.
+  - `src/api/`: one public function per operation, the only entry point for a host.
+  - `src/host.rs`: what the backend needs from the window (typed events, resources, AppImage).
+  - `src/models/`: serialized command/configuration models and validation.
+  - `src/application.rs`: the single owner of repositories, registries, leases, and shutdown. A host
+    builds one `Application` and passes it to `api`.
+  - `src/tools/`: launcher, prefix, runner, graphics, memory-tool, and sidecar orchestration.
+    `prefix_store/` owns locks, location, and recovery; `prefix/` provisions on top of sessions.
+  - `src/storage/`: server and settings documents.
+  - `src/platform/`: operating-system facts and the AppImage environment.
+  - `src/utils/`: small shared helpers that know no feature.
+  - `src/updater/`: update state machine and AppImage activation.
+  - `tests/architecture.rs`: forbidden dependencies and cycles between those areas. When it fails,
+    move the code or pass what it needs as an argument; changing a rule needs a reason in ADR-008.
+- `src-tauri/src/`: the Tauri host. `commands/` only adapts arguments and forwards to `api`,
+  `host.rs` maps events to the WebView, `updater/` owns the signed download and restart.
 - `crates/ro-tools-core`: platform-neutral scanning/tool contracts.
 - `crates/ro-tools-linux`: `/proc`, process identity, memory reading, and Linux implementations.
 - `crates/ro-inputd`: unprivileged launcher-owned input sidecar.

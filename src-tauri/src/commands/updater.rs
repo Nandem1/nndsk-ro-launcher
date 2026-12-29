@@ -1,46 +1,42 @@
 use std::sync::Arc;
-use tauri::{AppHandle, Manager, State};
 
-use crate::models::update::UpdateSnapshot;
-use crate::state::GameState;
-use crate::tools::updater::{check_for_packaged_update, OfficialUpdaterBackend, UpdateLease};
+use ro_launcher_app::api;
+use ro_launcher_app::models::update::UpdateSnapshot;
+use ro_launcher_app::Application;
+use tauri::{AppHandle, State};
+
+use crate::host::host;
+use crate::updater::{relaunch, OfficialUpdaterBackend};
 
 #[tauri::command]
-pub async fn get_update_snapshot(lease: State<'_, UpdateLease>) -> Result<UpdateSnapshot, String> {
-    Ok(lease.snapshot().await)
+pub async fn get_update_snapshot(state: State<'_, Application>) -> Result<UpdateSnapshot, String> {
+    Ok(api::update_snapshot(&state).await)
 }
 
 #[tauri::command]
 pub async fn check_for_update(
     app: AppHandle,
-    lease: State<'_, UpdateLease>,
+    state: State<'_, Application>,
     backend: State<'_, OfficialUpdaterBackend>,
 ) -> Result<UpdateSnapshot, String> {
-    Ok(check_for_packaged_update(&lease, &app, Arc::new(backend.inner().clone())).await)
+    Ok(api::check_for_update(host(app), &state, Arc::new(backend.inner().clone())).await)
 }
 
 #[tauri::command]
 pub async fn install_checked_update(
     app: AppHandle,
-    lease: State<'_, UpdateLease>,
+    state: State<'_, Application>,
     backend: State<'_, OfficialUpdaterBackend>,
 ) -> Result<UpdateSnapshot, String> {
-    let census_app = app.clone();
-    let census = move || census_app.state::<GameState>().game.active_count();
-    Ok(lease
-        .install(Some(app), Arc::new(backend.inner().clone()), census)
-        .await)
+    Ok(api::install_checked_update(host(app), &state, Arc::new(backend.inner().clone())).await)
 }
 
 #[tauri::command]
 pub async fn relaunch_updated_app(
     app: AppHandle,
-    lease: State<'_, UpdateLease>,
-    state: State<'_, GameState>,
+    state: State<'_, Application>,
 ) -> Result<(), String> {
-    lease
-        .relaunch(&app, &state.game, &state.installations)
-        .await
+    relaunch(&app, &state).await
 }
 
 #[cfg(test)]

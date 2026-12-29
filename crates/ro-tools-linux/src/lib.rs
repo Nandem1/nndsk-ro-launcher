@@ -8,7 +8,7 @@ pub mod resolve_pid;
 pub mod wine_process;
 
 pub use input_perms::{detect_input_permissions, detect_uinput_permissions, InputPermStatus};
-pub use keyboard::{key_label_to_keycode, KeyboardMonitor, KeyboardPassthrough};
+pub use keyboard::key_label_to_keycode;
 
 pub use combat_uinput::{CombatUinput, COMBAT_DEVICE_NAME};
 pub use proc_memory::{

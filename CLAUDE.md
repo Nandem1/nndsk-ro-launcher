@@ -17,7 +17,8 @@ The final design and audit record for Wine session supervision lives in
 RO-Launcher is a Linux-first Tauri v2 application for Ragnarok Online:
 
 - React 18, TypeScript, Tailwind, Zustand, and Vite in `src/`;
-- Tauri/Rust commands, state, orchestration, and infrastructure in `src-tauri/src/`;
+- launcher backend without any UI dependency in `crates/ro-launcher-app`;
+- Tauri host (window, thin commands, event mapping, signed updates) in `src-tauri/src/`;
 - platform-neutral contracts in `crates/ro-tools-core`;
 - Linux process, memory, evdev, and uinput adapters in `crates/ro-tools-linux`;
 - input sidecar in `crates/ro-inputd`;

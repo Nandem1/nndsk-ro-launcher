@@ -1,6 +1,4 @@
-//! Handlers IPC Tauri — delgados, delegan a `tools/` o `utils/`.
-//!
-//! Nombre de módulo = carpeta homóloga en `tools/` cuando aplica.
+//! Tauri IPC boundary: adapts arguments and forwards to `ro_launcher_app::api`. No logic here.
 
 pub mod autobuff;
 pub mod autopot;

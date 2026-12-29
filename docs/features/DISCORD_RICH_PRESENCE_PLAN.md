@@ -41,14 +41,14 @@ proceso y artwork obligatorio.
 
 ## 2. Arquitectura
 
-| Componente                                                                       | Responsabilidad                                 |
-| -------------------------------------------------------------------------------- | ----------------------------------------------- |
-| [`ro-tools-core/presence.rs`](../../crates/ro-tools-core/src/presence.rs)        | Perfil, snapshot, sanitización y lectura tipada |
-| [`tools/presence/profiles.rs`](../../src-tauri/src/tools/presence/profiles.rs)   | Match del ejecutable y overrides                |
-| [`tools/presence/service.rs`](../../src-tauri/src/tools/presence/service.rs)     | Worker, sampling, agregación y lifecycle        |
-| [`tools/presence/transport.rs`](../../src-tauri/src/tools/presence/transport.rs) | Handshake y `SET_ACTIVITY` de Discord RPC       |
-| [`presence_profiles.json`](../../src-tauri/resources/presence_profiles.json)     | Perfiles exactos embebidos                      |
-| [`map_names.json`](../../src-tauri/resources/map_names.json)                     | Nombres públicos de mapas                       |
+| Componente                                                                                    | Responsabilidad                                 |
+| --------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| [`ro-tools-core/presence.rs`](../../crates/ro-tools-core/src/presence.rs)                     | Perfil, snapshot, sanitización y lectura tipada |
+| [`tools/presence/profiles.rs`](../../crates/ro-launcher-app/src/tools/presence/profiles.rs)   | Match del ejecutable y overrides                |
+| [`tools/presence/service.rs`](../../crates/ro-launcher-app/src/tools/presence/service.rs)     | Worker, sampling, agregación y lifecycle        |
+| [`tools/presence/transport.rs`](../../crates/ro-launcher-app/src/tools/presence/transport.rs) | Handshake y `SET_ACTIVITY` de Discord RPC       |
+| [`presence_profiles.json`](../../crates/ro-launcher-app/resources/presence_profiles.json)     | Perfiles exactos embebidos                      |
+| [`map_names.json`](../../crates/ro-launcher-app/resources/map_names.json)                     | Nombres públicos de mapas                       |
 
 `PresenceHandle` vive en `GameState` y posee un worker dedicado. El worker recibe comandos para
 enable, register, overrides, handoff, unregister y shutdown. Un error de Discord o memoria nunca

@@ -19,7 +19,7 @@
 | SHA-256 (zip)    | `1a9ffe3639ceb5e2fb1ccb25ef388354b4476bb26bc7edf88a8dc59f2774df38`                               |
 | Licencia         | zlib/libpng ([LICENSE v2.2](https://raw.githubusercontent.com/WinterSnowfall/d7vk/v2.2/LICENSE)) |
 
-Golden: [`contract-fixtures/d7vk-spike-v2.2.json`](../../contract-fixtures/d7vk-spike-v2.2.json).
+Golden: retirado con el harness (sección 9).
 
 ## 2. Layout observado del release
 
@@ -89,7 +89,7 @@ Algoritmo probado en scratch (no en prefix de usuario):
 
 ## 6. Matriz live
 
-Scratch y prefix de prueba **fuera** de `~/.local/share/ro-launcher/`. Overlay temporal del game dir restaurado al terminar. Protocolo: [`scripts/d7vk-spike-live.sh`](../../scripts/d7vk-spike-live.sh).
+Scratch y prefix de prueba **fuera** de `~/.local/share/ro-launcher/`. Overlay temporal del game dir restaurado al terminar.
 
 | Anchor runner         | Startup                                     | Render visual | GDI mixto    | D3D9 directo (si PE) | Cleanup                      | Logs D7VK vs WineD3D       |
 | --------------------- | ------------------------------------------- | ------------- | ------------ | -------------------- | ---------------------------- | -------------------------- |
@@ -124,7 +124,8 @@ allowlistea D7VK o existe un cliente RO controlado sin esa política.
 - DXVK-Sarek, múltiples releases configurables, benchmarks, AutoTune.
 - Cambios en spawn, `ro-sessiond`, compatibility catalog, prefixes del usuario.
 
-## 9. Implementación del harness
+## 9. Harness
 
-- Módulo test-only: [`src-tauri/src/tools/runtime/d7vk_spike.rs`](../../src-tauri/src/tools/runtime/d7vk_spike.rs).
-- Lock: `OperationGuard::acquire("d7vk-spike", scratch)` exclusivo; namespaces `prefix`/`dgvoodoo`/`runtime` no usados por el spike.
+Se retiró del árbol al cerrarse el veredicto. Si el spike se reabre, el módulo de pruebas, el script y
+su golden están en Git en `v0.4.1`: `src-tauri/src/tools/runtime/d7vk_spike.rs`,
+`scripts/d7vk-spike-live.sh` y `contract-fixtures/d7vk-spike-v2.2.json`.

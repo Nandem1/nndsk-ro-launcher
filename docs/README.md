@@ -30,3 +30,4 @@ investigación histórica deben consultarse mediante Git, no copiarse a document
 | [005](adr/ADR-005-runtime-d7vk-deployment.md)       | D7VK `no-go`                               |
 | [006](adr/ADR-006-runtime-benchmark-protocol.md)    | Protocolo reproducible de benchmark A/B    |
 | [007](adr/ADR-007-official-tauri-updater.md)        | Updater oficial Tauri con lease en el host |
+| [008](adr/ADR-008-backend-layers-and-ui-hosts.md)   | Capas del backend y ventana reemplazable   |

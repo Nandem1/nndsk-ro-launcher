@@ -1,0 +1,35 @@
+[package]
+name = "ro-launcher-app"
+version = "0.1.0"
+edition = "2021"
+description = "Launcher backend without a UI toolkit. Hosts plug in through host::HostAdapter."
+
+[features]
+# Explicit ignored qualification only; never downloads or executes Wine in the ordinary suite.
+real-runtime = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+async-trait = "0.1"
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+crossbeam-channel = "0.5"
+libc = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+sha2 = "0.10"
+tar = "0.4"
+flate2 = "1"
+xz2 = "0.1"
+zstd = "0.13.3"
+ro-tools-core = { path = "../ro-tools-core" }
+ro-tools-linux = { path = "../ro-tools-linux" }
+ro-session-protocol = { path = "../ro-session-protocol" }
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+
+[dev-dependencies]
+# tests/architecture.rs parses the crate to keep its layers apart.
+proc-macro2 = "1"
+syn = { version = "2", features = ["full", "visit"] }
+toml = "0.8"
+tokio = { version = "1", features = ["test-util"] }

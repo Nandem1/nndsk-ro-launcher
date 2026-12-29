@@ -1,0 +1,29 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use sha2::{Digest, Sha256};
+
+#[derive(Debug, Clone, Default)]
+pub(crate) struct FileDigestCache {
+    digests: HashMap<PathBuf, Option<Vec<u8>>>,
+}
+
+impl FileDigestCache {
+    pub(crate) fn sha256_file(&mut self, path: &Path) -> Option<Vec<u8>> {
+        let key = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if let Some(cached) = self.digests.get(&key) {
+            return cached.clone();
+        }
+        let digest = read_sha256(&key);
+        self.digests.insert(key, digest.clone());
+        digest
+    }
+}
+
+fn read_sha256(path: &Path) -> Option<Vec<u8>> {
+    if !path.is_file() {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    Some(Sha256::digest(bytes).to_vec())
+}

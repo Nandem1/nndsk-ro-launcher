@@ -54,9 +54,9 @@ export function updaterFixtureErrors({
   const declared = (features?.[1] ?? '')
     .replace(/#.*$/gm, '')
     .replace(/\s+/g, '')
-  if (declared !== 'real-runtime=[]updater-e2e=[]')
+  if (declared !== 'updater-e2e=[]')
     errors.push(
-      `Cargo.toml: features must be exactly the two empty test features; nothing may enable ${FIXTURE_FEATURE}`,
+      `Cargo.toml: features must be exactly the empty ${FIXTURE_FEATURE}; nothing may enable it`,
     )
   if (tauriConf.build?.features !== undefined)
     errors.push('tauri.conf.json: build.features must stay unset')

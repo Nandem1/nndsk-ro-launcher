@@ -21,10 +21,6 @@ pub enum SessionPhase {
 }
 
 pub struct ControllerRecord {
-    #[allow(dead_code)]
-    request_id: String,
-    #[allow(dead_code)]
-    controller_pid: u32,
     pub is_shutdown_controller: bool,
     streams: Option<LaunchOutcome>,
 }
@@ -173,8 +169,6 @@ impl Supervisor {
         self.controllers.insert(
             request_id.clone(),
             ControllerRecord {
-                request_id: request_id.clone(),
-                controller_pid,
                 is_shutdown_controller: false,
                 streams: Some(outcome),
             },
@@ -239,12 +233,9 @@ impl Supervisor {
             },
         ) {
             Ok(outcome) => {
-                let controller_pid = outcome.controller_pid;
                 self.controllers.insert(
                     request_id.clone(),
                     ControllerRecord {
-                        request_id: request_id.clone(),
-                        controller_pid,
                         is_shutdown_controller: true,
                         streams: Some(outcome),
                     },

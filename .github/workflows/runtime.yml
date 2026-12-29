@@ -68,7 +68,7 @@ jobs:
           RO_RUNTIME_TEST_PE32: ${{ runner.temp }}/nonce.exe
           RO_RUNTIME_EVIDENCE: ${{ runner.temp }}/wine716-evidence.json
         run: |
-          xvfb-run -a cargo test -p ro-launcher --features real-runtime --locked \
+          xvfb-run -a cargo test -p ro-launcher-app --features real-runtime --locked \
             wine716_real_archive_is_reusable_and_keeps_legacy_sync_and_layout -- --ignored --nocapture
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -137,7 +137,7 @@ jobs:
           RO_RUNTIME_TEST_PE32: ${{ runner.temp }}/nonce.exe
           RO_RUNTIME_EVIDENCE: ${{ runner.temp }}/proton-evidence.json
         run: |
-          xvfb-run -a cargo test -p ro-launcher --features real-runtime --locked \
+          xvfb-run -a cargo test -p ro-launcher-app --features real-runtime --locked \
             managed_proton_real_runtime -- --ignored --nocapture
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

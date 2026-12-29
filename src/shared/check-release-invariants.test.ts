@@ -315,7 +315,7 @@ describe('undecorated window chrome', () => {
     expect(capabilities).toMatch(/core:window:allow-minimize/)
     expect(capabilities).toMatch(/core:window:allow-start-dragging/)
     const webviewRs = readFileSync(
-      join(root, 'src-tauri/src/utils/webview.rs'),
+      join(root, 'src-tauri/src/webview.rs'),
       'utf8',
     )
     expect(webviewRs).toMatch(/set_titlebar\(None/)

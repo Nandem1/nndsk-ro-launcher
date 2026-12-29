@@ -180,8 +180,8 @@ temporary directories. No real prefix, UMU state or winetricks cache is consumed
 
 ```sh
 cargo build -p ro-sessiond
-cargo test -p ro-launcher --all-features first_run_supervisor_accepts_missing_data -- --nocapture
-cargo test -p ro-launcher --all-features initialization_requires_both_zero_exit -- --nocapture
+cargo test -p ro-launcher-app --all-features first_run_supervisor_accepts_missing_data -- --nocapture
+cargo test -p ro-launcher-app --all-features initialization_requires_both_zero_exit -- --nocapture
 npm test -- src/features/launcher/useLaunchGame.test.tsx
 cargo test --workspace --all-features
 ```
@@ -197,10 +197,10 @@ Explicit real-runner initialization smoke (no games, no component provisioning):
 ```sh
 RO_FIRST_RUN_RUNNER=/absolute/cache/nndsk-ro-proton/proton \
 RO_FIRST_RUN_UMU=/absolute/cache/umu-1.4.4/umu-run \
-  cargo test -p ro-launcher --all-features real_runner_clean_home_initialization_and_retry -- --ignored --nocapture
+  cargo test -p ro-launcher-app --all-features real_runner_clean_home_initialization_and_retry -- --ignored --nocapture
 
 RO_FIRST_RUN_RUNNER=/absolute/cache/wine-7.16/bin/wine \
-  cargo test -p ro-launcher --all-features real_runner_clean_home_initialization_and_retry -- --ignored --nocapture
+  cargo test -p ro-launcher-app --all-features real_runner_clean_home_initialization_and_retry -- --ignored --nocapture
 ```
 
 The cache supplies identified artifacts only. Observed HOME/XDG and prefix are new.

@@ -35,19 +35,6 @@ export function memoryAccessLabel(access: MemoryAccess): string {
   }
 }
 
-export function profileMemoryLabel(profile: ProfileMemory): string {
-  switch (profile) {
-    case 'notConfigured':
-      return 'No configurado'
-    case 'addressUnmapped':
-      return 'Dirección no mapeada'
-    case 'invalidRead':
-      return 'Lectura inválida'
-    case 'valid':
-      return 'Válido'
-  }
-}
-
 export const MEMORY_RELAY_ACTION =
   'Cierra las instancias antiguas y relanza el juego desde RO-Launcher.'
 

@@ -1,11 +1,9 @@
+use ro_launcher_app::api;
+use ro_launcher_app::models::storage::StorageNotice;
+use ro_launcher_app::Application;
 use tauri::State;
 
-use crate::models::storage::StorageNotice;
-use crate::state::StorageNotices;
-
 #[tauri::command]
-pub fn take_storage_notices(
-    notices: State<'_, StorageNotices>,
-) -> Result<Vec<StorageNotice>, String> {
-    notices.take()
+pub fn take_storage_notices(state: State<'_, Application>) -> Result<Vec<StorageNotice>, String> {
+    api::take_storage_notices(&state)
 }

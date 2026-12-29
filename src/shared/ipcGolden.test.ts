@@ -3,7 +3,7 @@ import corpus from '../../contract-fixtures/ipc-tagged-enums-v1.json'
 import { compatibilityLine } from '../features/settings/advanced.logic'
 import type { CompatibilityAssessmentIpc, CompatibilityStatus } from './types'
 
-// The fixture is produced and verified by Rust (src-tauri/src/models/ipc_golden.rs).
+// The fixture is produced and verified by Rust (crates/ro-launcher-app/src/models/ipc_golden.rs).
 // Field-name conformance to the declared TS types is enforced by tsc in
 // ipcGolden.contract.ts; these tests cover runtime consumption and naming.
 

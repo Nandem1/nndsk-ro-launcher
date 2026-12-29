@@ -58,7 +58,7 @@ Real archive regression (no game launch; requires multilib). Without the
 
 ```sh
 RO_LAUNCHER_TEST_WINE716_ARCHIVE=/absolute/wine-7.16-staging-tkg-amd64.tar.xz \
-  cargo test -p ro-launcher wine716_real_archive_is_reusable_and_keeps_legacy_sync_and_layout \
+  cargo test -p ro-launcher-app wine716_real_archive_is_reusable_and_keeps_legacy_sync_and_layout \
   --locked -- --ignored --nocapture
 ```
 
@@ -88,7 +88,7 @@ i686-w64-mingw32-gcc -nostdlib -Wl,--entry,_mainCRTStartup \
 RO_LAUNCHER_TEST_WINE716_ARCHIVE=/absolute/wine-7.16-staging-tkg-amd64.tar.xz \
 RO_RUNTIME_TEST_PE32=/absolute/scratch/nonce.exe \
 RO_RUNTIME_EVIDENCE=/absolute/scratch/wine716-evidence.json \
-  cargo test -p ro-launcher --features real-runtime --locked \
+  cargo test -p ro-launcher-app --features real-runtime --locked \
   wine716_real_archive_is_reusable_and_keeps_legacy_sync_and_layout \
   -- --ignored --nocapture
 
@@ -96,7 +96,7 @@ RO_RUNTIME_PROTON_ARCHIVE=/absolute/nndsk-ro-proton-0.1.0-dev.3-linux-x86_64.tar
 RO_RUNTIME_UMU_ARCHIVE=/absolute/umu-launcher-1.4.4-zipapp.tar \
 RO_RUNTIME_TEST_PE32=/absolute/scratch/nonce.exe \
 RO_RUNTIME_EVIDENCE=/absolute/scratch/proton-evidence.json \
-  cargo test -p ro-launcher --features real-runtime --locked \
+  cargo test -p ro-launcher-app --features real-runtime --locked \
   managed_proton_real_runtime -- --ignored --nocapture
 ```
 

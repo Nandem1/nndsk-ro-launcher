@@ -267,7 +267,7 @@ for (const perm of [
 }
 
 const webviewRs = readFileSync(
-  join(root, 'src-tauri', 'src', 'utils', 'webview.rs'),
+  join(root, 'src-tauri', 'src', 'webview.rs'),
   'utf8',
 )
 if (!webviewRs.includes('set_titlebar(None')) {

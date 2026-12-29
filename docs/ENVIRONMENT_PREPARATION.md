@@ -72,7 +72,7 @@ política de seguridad para resolver dependencias.
 ## Verificación
 
 ```sh
-cargo test -p ro-launcher --all-features tools::environment -- --nocapture
+cargo test -p ro-launcher-app --all-features tools::environment -- --nocapture
 npm test -- src/features/environment/EnvironmentHelpDialog.test.tsx src/features/launcher/useLaunchGame.test.tsx
 npm run check:design
 npm run check:design:fixtures
