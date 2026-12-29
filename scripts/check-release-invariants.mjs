@@ -73,6 +73,12 @@ for (const [name, value] of [
     fail(`updater/release.rs ${name} is not the production value`)
   }
 }
+if (!releaseRs.includes('.https_only(true)')) {
+  fail('updater/release.rs must only download over HTTPS')
+}
+if (/danger|root_certificate|https_only\(false\)/.test(releaseRs)) {
+  fail('updater/release.rs must not relax TLS')
+}
 
 // It runs next to the signing key: one tool, one exact version. 2.12 is the first that signs the
 // version, and launchers reject signatures without it.
