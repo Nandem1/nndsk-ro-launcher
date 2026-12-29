@@ -39,7 +39,7 @@ function mutate(path: string, before: string, after: string) {
 
 describe('repository toolchain contract', () => {
   it('keeps the approved pins separate from the Node compatibility requirement', () => {
-    expect(rustToolchainVersion(files['rust-toolchain.toml'])).toBe('1.98.1')
+    expect(rustToolchainVersion(files['rust-toolchain.toml'])).toBe('1.100.0')
     expect(files['.nvmrc']).toBe('22.23.4\n')
     expect(JSON.parse(files['package.json']).engines.node).toBe('>=22')
     expect(toolchainInvariantErrors(files)).toEqual([])
@@ -97,7 +97,7 @@ describe('repository toolchain contract', () => {
   it.each(['stable', '1.98', '', '1.98.1\nchannel = "1.99.0"'])(
     'rejects malformed Rust channel %j',
     (channel) => {
-      const changed = mutate('rust-toolchain.toml', '1.98.1', channel)
+      const changed = mutate('rust-toolchain.toml', '1.100.0', channel)
       expect(toolchainInvariantErrors(changed).join('\n')).toContain(
         'rust-toolchain.toml',
       )
