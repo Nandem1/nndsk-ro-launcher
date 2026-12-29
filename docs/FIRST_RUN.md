@@ -262,7 +262,7 @@ Historical evidence: the unpublished local 0.2.0 test build was
    it does not change the launcher, supervisor or game environment contracts.
 
 5. Add the actual client EXE; leave primary nndsk-ro-proton selected, no automation
-   required. Press **Preparar entorno**. Expected stages: host capability check;
+   required. Press **Preparar**. Expected stages: host capability check;
    versioned nndsk/UMU download and integrity; session handshake; Steam Runtime
    versioned download/SHA256/mtree; wineboot; Gecko/graphics/vcredist/d3dx9/fonts;
    audio configuration; owned-process cleanup; **Listo**, then OpenSetup/patcher.

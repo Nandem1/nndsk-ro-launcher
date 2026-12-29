@@ -6,8 +6,8 @@ prepares dependencies and keeps a separate Wine environment for each server and 
 ## Install and play
 
 1. Download the [AppImage](https://github.com/Nandem1/nndsk-ro-launcher/releases/latest), make it executable and open it.
-2. Add your client's `.exe` and click **Preparar entorno** to prepare its environment.
-3. Configure the client through **Setup**, run its patcher if updates are needed and click **Jugar** to play.
+2. Add your client's `.exe` and click **Preparar** to prepare its environment.
+3. Configure the client through **Configurar gráficos**, run its patcher if updates are needed and click **Jugar** to play.
 
 You need a graphical session and a Vulkan driver for your GPU. The primary runtime also requires
 Python 3.10 or later. You do not need system Wine. The launcher checks host requirements before
@@ -34,7 +34,7 @@ The launcher does not modify or disable Gepard.
 Automation requires input device permissions. Playing does not. `ro-sessiond` allows memory reads
 from clients started by the launcher with `ptrace_scope=1`, without changing host security policy.
 
-Settings and environments live in `~/.local/share/ro-launcher/`. **Rearmar entorno** rebuilds an
+Settings and environments live in `~/.local/share/ro-launcher/`. **Rearmar entorno**, in the server's **…** menu, rebuilds an
 environment while keeping the previous one until completion. The launcher does not adopt directories containing unknown data.
 
 ## Development

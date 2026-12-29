@@ -12,7 +12,7 @@ use super::{CombatView, commit_to, memory_problem, note};
 use crate::launcher::Launcher;
 use crate::theme::*;
 use crate::ui::controls::{Draft, key_options, picker};
-use crate::ui::{caption, panel};
+use crate::ui::{caption, card};
 
 struct Preset(&'static str, u32, &'static str);
 
@@ -196,21 +196,22 @@ impl CombatView {
             .or_else(|| launcher.playing().and_then(|client| client.memory_access));
         let readable = access.is_some_and(|access| access.usable());
         let any_enabled = rules.iter().any(|rule| rule.enabled);
-        let detail = match self.unavailable(cx) {
-            Some(reason) => reason.to_string(),
-            None if !any_enabled => "Activa al menos un buff".into(),
-            None => format!("{} estados detectados", status.active_statuses),
+        let state = match (self.unavailable(cx), &status.last_applied_rule) {
+            (Some(reason), _) => reason.to_string(),
+            _ if !any_enabled => "Activa al menos un buff".into(),
+            (None, Some(buff)) => {
+                format!(
+                    "Último: {buff} · {} estados detectados",
+                    status.active_statuses
+                )
+            }
+            (None, None) => format!("{} estados detectados", status.active_statuses),
         };
-        let headline = status
-            .last_applied_rule
-            .clone()
-            .unwrap_or_else(|| "Sin buffs aplicados".into());
         let presets_open = self.presets_open || rules.is_empty();
-        panel("AutoBuff")
+        card()
             .child(self.header(
                 CombatTool::Autobuff,
-                headline,
-                detail,
+                state,
                 status.active && status.last_applied_rule.is_some(),
                 playing && readable && any_enabled,
                 cx,

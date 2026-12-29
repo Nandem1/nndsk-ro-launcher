@@ -5,9 +5,10 @@ mod autopot;
 mod scanner;
 mod spammer;
 
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::tab::{Tab, TabBar};
-use gpui_kit::component::{Disableable, StyledExt, h_flex, v_flex};
+use gpui_kit::component::{Disableable, Sizable, StyledExt, h_flex, v_flex};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ro_launcher_app::api::CombatTool;
 use ro_launcher_app::models::memory::MemoryAccess;
@@ -28,8 +29,9 @@ pub struct CombatView {
     fields: Option<Fields>,
     scanner: Option<Entity<Scanner>>,
     presets_open: bool,
-    shift_open: bool,
-    gear_open: bool,
+    /// The parts that are set once and then left alone.
+    autopot_open: bool,
+    spammer_open: bool,
 }
 
 struct Fields {
@@ -55,8 +57,8 @@ impl CombatView {
             fields: None,
             scanner: None,
             presets_open: false,
-            shift_open: false,
-            gear_open: false,
+            autopot_open: false,
+            spammer_open: false,
         }
     }
 
@@ -189,24 +191,28 @@ impl CombatView {
         {
             Some("Hay otro servidor en juego")
         } else {
-            Some("Inicia el juego")
+            Some("Se activa al abrir el juego")
         }
     }
 
-    /// Headline, explanation and on/off switch shared by the three tools.
+    /// Name, state and on/off switch shared by the three tools.
     fn header(
         &self,
         tool: CombatTool,
-        headline: impl Into<SharedString>,
-        detail: impl Into<SharedString>,
+        state: impl Into<SharedString>,
         lit: bool,
         usable: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let state = self.launcher.read(cx).combat.switch(tool);
+        let switch = self.launcher.read(cx).combat.switch(tool);
         let playing = self.launcher.read(cx).playing().is_some();
-        let (on, busy) = (state.on && playing, state.busy);
+        let (on, busy) = (switch.on && playing, switch.busy);
         let launcher = self.launcher.clone();
+        let name = match tool {
+            CombatTool::Autopot => "AutoPot",
+            CombatTool::Autobuff => "AutoBuff",
+            CombatTool::Spammer => "Spammer",
+        };
         h_flex()
             .gap_3()
             .items_start()
@@ -214,22 +220,16 @@ impl CombatView {
                 v_flex()
                     .flex_1()
                     .min_w_0()
+                    .child(div().text_size(px(15.)).font_semibold().child(name))
                     .child(
-                        div()
+                        caption(state)
                             .truncate()
-                            .font_semibold()
-                            .text_color(rgb(if lit { OK } else { INK }))
-                            .child(headline.into()),
-                    )
-                    .child(caption(detail)),
+                            .when(lit, |state| state.text_color(rgb(OK))),
+                    ),
             )
             .child(
                 Switch::new(("tool", tool as usize))
-                    .accessibility_label(match tool {
-                        CombatTool::Autopot => "AutoPot",
-                        CombatTool::Autobuff => "AutoBuff",
-                        CombatTool::Spammer => "Spammer",
-                    })
+                    .accessibility_label(name)
                     .checked(on)
                     .color(rgb(OK))
                     // Whatever is on can always be turned off.
@@ -287,28 +287,81 @@ fn memory_problem(access: Option<MemoryAccess>) -> Option<&'static str> {
     })
 }
 
+/// The line that opens what is set once and then left alone. It says what is on in there.
+fn more(button: Button, on: &[&str]) -> Div {
+    h_flex()
+        .pt_2()
+        .border_t_1()
+        .border_color(rgb(LINE_SOFT))
+        // Its text lines up with the rest, not its invisible edge.
+        .child(button.ml(px(-8.)))
+        .child(
+            note(OK, on.join(" · "))
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_right(),
+        )
+}
+
+/// A choice in one line: what it is, what it does and its switch.
+fn option(
+    id: &'static str,
+    title: &'static str,
+    text: &'static str,
+    on: bool,
+    disabled: bool,
+    change: impl Fn(bool, &mut App) + 'static,
+) -> Div {
+    h_flex()
+        .gap_3()
+        .child(
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .child(title)
+                .child(caption(text)),
+        )
+        .child(
+            Switch::new(id)
+                .accessibility_label(title)
+                .checked(on)
+                .color(rgb(OK))
+                .disabled(disabled)
+                .on_change(move |on, _, cx| change(*on, cx)),
+        )
+}
+
 fn note(color: u32, text: impl Into<SharedString>) -> Div {
     caption(text).text_color(rgb(color))
 }
 
 impl Render for CombatView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let tabs = TabBar::new("tools")
-            .segmented()
-            .w_full()
-            .selected_index(self.buffs as usize)
-            .child(Tab::new().label("Combate").flex_1())
-            .child(Tab::new().label("Buffs").flex_1())
-            .on_click(cx.listener(|this, index: &usize, _, cx| {
-                this.buffs = *index == 1;
-                cx.notify();
-            }));
+        let tab = |id, label, buffs: bool| {
+            let active = self.buffs == buffs;
+            Button::new(id)
+                .small()
+                .h(px(28.))
+                .flex_1()
+                .label(label)
+                .toggled(active)
+                .when(!active, |tab| tab.ghost().text_color(rgb(MUTED)))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.buffs = buffs;
+                    cx.notify();
+                }))
+        };
+        let tabs = h_flex()
+            .w(px(240.))
+            .gap_1()
+            .p(px(3.))
+            .rounded(px(11.))
+            .bg(rgb(PANEL))
+            .child(tab("combat", "Combate", false))
+            .child(tab("buffs", "Buffs", true));
         let body = match self.launcher.read(cx).selected_server().cloned() {
-            None => div()
-                .child(caption(
-                    "Elige un servidor para configurar sus herramientas.",
-                ))
-                .into_any_element(),
+            None => div().into_any_element(),
             Some(server) if self.buffs => self.render_autobuff(&server, cx).into_any_element(),
             Some(server) => h_flex()
                 .gap_3()

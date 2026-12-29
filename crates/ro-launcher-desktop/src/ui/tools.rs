@@ -1,16 +1,18 @@
 //! What comes with the selected client: its setup program, its patcher and dgVoodoo.
 
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::{Disableable, IconName, Sizable, h_flex, v_flex};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::{Disableable, Icon, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ro_launcher_app::api;
 use ro_launcher_app::models::server::ServerConfig;
-use ro_launcher_app::models::server_tools::{ServerToolsStatus, ToolInfo};
+use ro_launcher_app::models::server_tools::{DgVoodooStatus, ServerToolsStatus, ToolInfo};
 use ro_launcher_app::models::tool_kind::ToolKind;
 
 use super::controls::confirm;
-use super::{caption, details_button, dot, panel};
+use super::loading::loading_buttons;
+use super::{action, caption, disclosure, notice};
 use crate::launcher::{Environment, Launcher};
 use crate::theme::*;
 
@@ -173,7 +175,7 @@ impl ToolsView {
         .detach();
     }
 
-    fn install(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let guarded = self.status.as_ref().is_some_and(|status| {
             status.diagnostics.gepard_present || status.diagnostics.gameguard_present
         });
@@ -191,7 +193,7 @@ impl ToolsView {
         );
     }
 
-    fn uninstall(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn uninstall(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.confirm_change(
             Change::Uninstall,
             "¿Quitar dgVoodoo de esta carpeta?",
@@ -235,69 +237,52 @@ impl Render for ToolsView {
             Environment::Known(status) if status.ready_to_launch
         );
         let busy = self.busy;
-        let panel = panel("Herramientas").when_some(self.error.clone(), |panel, error| {
-            panel.child(caption(error).text_color(rgb(BAD)))
-        });
+        let area = v_flex()
+            .gap_3()
+            .when_some(self.error.clone(), |area, error| {
+                area.child(notice(BAD).child(div().flex_1().min_w_0().child(error)))
+            });
+        let rescan = Button::new("tools-scan")
+            .small()
+            .ghost()
+            .icon(IconName::RefreshCw)
+            .tooltip("Volver a buscar herramientas")
+            .disabled(busy)
+            .on_click(cx.listener(|this, _, _, cx| this.scan(cx)));
         let Some(status) = &self.status else {
-            return panel.child(caption(if busy {
-                "Buscando..."
-            } else if self.subject.is_none() {
-                "Elige un servidor para ver sus herramientas."
-            } else {
-                "Sin información de este cliente."
-            }));
+            if busy {
+                return area.child(loading_buttons());
+            }
+            return area.child(
+                h_flex()
+                    .h(px(32.))
+                    .child(caption("Sin información de este cliente.").flex_1())
+                    .child(rescan),
+            );
         };
-        let program = |id, name, tool: &ToolInfo, kind, cx: &mut Context<Self>| {
-            card(name, tool.found, tool_detail(tool)).when(tool.found, |card| {
-                card.child(
-                    Button::new(id)
-                        .small()
-                        .label("Abrir")
-                        .disabled(busy || !ready)
-                        .on_click(cx.listener(move |this, _, _, cx| this.open(kind, cx))),
-                )
+        let program = |id, label, tool: &ToolInfo, kind, cx: &mut Context<Self>| {
+            tool.found.then(|| {
+                action(id, label)
+                    .when_some(tool.label.clone(), |button, file| button.tooltip(file))
+                    .disabled(busy || !ready)
+                    .on_click(cx.listener(move |this, _, _, cx| this.open(kind, cx)))
             })
         };
-        let dg = &status.dgvoodoo;
-        let installs = dg.needs_install && dg.can_auto_install;
-        let dgvoodoo = card(
-            "dgVoodoo",
-            dg.configured,
-            if dg.configured { "Configurado" } else { "—" }.into(),
-        )
-        .when(installs, |card| {
-            let label = if dg.can_uninstall {
-                "Reparar"
-            } else {
-                "Instalar"
-            };
-            card.child(
-                Button::new("dgvoodoo-install")
-                    .small()
-                    .label(label)
-                    .disabled(busy)
-                    .on_click(cx.listener(Self::install)),
-            )
-        })
-        .when(!installs && dg.cpl.found, |card| {
-            card.child(
-                Button::new("dgvoodoo-open")
-                    .small()
-                    .label("Configurar")
-                    .disabled(busy || !ready)
-                    .on_click(cx.listener(|this, _, _, cx| this.open(ToolKind::DgVoodoo, cx))),
-            )
-        })
-        .when(dg.can_uninstall, |card| {
-            card.child(
-                Button::new("dgvoodoo-remove")
-                    .small()
-                    .ghost()
-                    .label("Quitar")
-                    .disabled(busy)
-                    .on_click(cx.listener(Self::uninstall)),
-            )
-        });
+        let setup = program(
+            "open-setup",
+            "Configurar gráficos",
+            &status.open_setup,
+            ToolKind::OpenSetup,
+            cx,
+        );
+        let patcher = program(
+            "open-patcher",
+            "Abrir patcher",
+            &status.patcher,
+            ToolKind::Patcher,
+            cx,
+        );
+        let none = setup.is_none() && patcher.is_none();
         let diagnostics = &status.diagnostics;
         let client = [diagnostics.architecture.clone()]
             .into_iter()
@@ -305,72 +290,103 @@ impl Render for ToolsView {
             .chain(diagnostics.graphics_apis.iter().cloned())
             .collect::<Vec<_>>()
             .join(" · ");
+        let notes: Vec<_> = diagnostics
+            .warnings
+            .iter()
+            .chain(&status.dgvoodoo.issues)
+            .cloned()
+            .collect();
         let open = self.details;
-        let notes = diagnostics.warnings.iter().chain(&dg.issues).cloned();
         let row = h_flex()
-            .gap_3()
-            .child(program(
-                "open-setup",
-                "OpenSetup",
-                &status.open_setup,
-                ToolKind::OpenSetup,
-                cx,
-            ))
-            .child(program(
-                "open-patcher",
-                "Patcher",
-                &status.patcher,
-                ToolKind::Patcher,
-                cx,
-            ))
-            .child(dgvoodoo)
-            .child(
-                details_button("tools-details", open).on_click(cx.listener(|this, _, _, cx| {
-                    this.details = !this.details;
-                    cx.notify();
-                })),
-            )
-            .child(
-                Button::new("tools-scan")
-                    .xsmall()
-                    .ghost()
-                    .icon(IconName::RefreshCw)
-                    .tooltip("Volver a buscar")
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, _, cx| this.scan(cx))),
-            );
-        panel
-            .child(row)
-            .when(open && !client.is_empty(), |panel| {
-                panel.child(caption(format!("Cliente {client}")).font_family(MONO))
+            .gap_2()
+            .children(setup)
+            .children(patcher)
+            .children(self.render_dgvoodoo(&status.dgvoodoo, ready, cx))
+            .when(none, |row| {
+                row.child(caption("Este cliente no trae configurador ni patcher."))
             })
-            .children(
-                notes
-                    .filter(|_| open)
-                    .map(|note| caption(note).text_color(rgb(WARN))),
+            .child(caption(client).flex_1().min_w_0().truncate().text_right())
+            .when(!notes.is_empty(), |row| {
+                let label = format!("Avisos del cliente ({})", notes.len());
+                row.child(
+                    disclosure("tools-details", open, label).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.details = !this.details;
+                            cx.notify();
+                        },
+                    )),
+                )
+            })
+            .child(rescan);
+        area.child(row).when(open && !notes.is_empty(), |area| {
+            area.child(
+                notice(WARN)
+                    .items_start()
+                    .child(v_flex().flex_1().min_w_0().gap_1().children(notes)),
             )
+        })
     }
 }
 
-fn tool_detail(tool: &ToolInfo) -> SharedString {
-    match &tool.label {
-        Some(label) => label.clone().into(),
-        None if tool.found => "Disponible".into(),
-        None => "—".into(),
-    }
-}
-
-fn card(name: &'static str, ok: bool, detail: SharedString) -> Div {
-    h_flex()
-        .flex_1()
-        .min_w_0()
-        .gap_2()
-        .child(dot(if ok { OK } else { OUTLINE }))
-        .child(
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .child(div().text_size(px(12.)).child(name))
-                .child(caption(detail).truncate()),
+impl ToolsView {
+    /// One button with what can be done with dgVoodoo in this folder, or nothing if nothing can.
+    fn render_dgvoodoo(
+        &self,
+        dg: &DgVoodooStatus,
+        ready: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let installs = dg.needs_install && dg.can_auto_install;
+        let opens = !installs && dg.cpl.found;
+        let removes = dg.can_uninstall;
+        if !installs && !opens && !removes {
+            return None;
+        }
+        let this = cx.weak_entity();
+        Some(
+            action("dgvoodoo", "dgVoodoo")
+                .icon(dgvoodoo_icon(dg.configured))
+                .tooltip(if dg.configured {
+                    "Convierte los gráficos antiguos del juego. Está instalado."
+                } else {
+                    "Convierte los gráficos antiguos del juego. No está instalado."
+                })
+                .dropdown_caret(true)
+                .disabled(self.busy)
+                .dropdown_menu(move |menu, _, _| {
+                    let item = |label: &'static str, run: MenuAction| {
+                        let this = this.clone();
+                        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                            this.update(cx, |this, cx| run(this, window, cx)).ok();
+                        })
+                    };
+                    menu.when(installs, |menu| {
+                        let label = if removes { "Reparar" } else { "Instalar" };
+                        menu.item(item(label, Self::install))
+                    })
+                    .when(opens, |menu| {
+                        menu.item(
+                            item("Configurar", |this, _, cx| {
+                                this.open(ToolKind::DgVoodoo, cx)
+                            })
+                            .disabled(!ready),
+                        )
+                    })
+                    .when(removes, |menu| {
+                        menu.item(item("Quitar...", Self::uninstall).danger())
+                    })
+                }),
         )
+    }
+}
+
+type MenuAction = fn(&mut ToolsView, &mut Window, &mut Context<ToolsView>);
+
+fn dgvoodoo_icon(configured: bool) -> Icon {
+    let (icon, color) = if configured {
+        (IconName::Check, OK)
+    } else {
+        (IconName::Plus, MUTED)
+    };
+    Icon::new(icon).text_color(rgb(color))
 }

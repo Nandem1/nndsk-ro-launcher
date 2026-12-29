@@ -1,6 +1,7 @@
 mod combat;
 mod controls;
 mod install;
+mod loading;
 mod play;
 mod question;
 mod server_form;
@@ -27,14 +28,11 @@ use tools::ToolsView;
 
 pub use question::install as install_questions;
 
-/// The whole window: servers, settings and play on the left; the current page and logs on the
-/// right.
+/// The whole window: the servers on the left; the current page and the log on the right.
 pub struct Shell {
     launcher: Entity<Launcher>,
     installations: Entity<Installations>,
     page: Page,
-    /// Server whose removal waits for a second click.
-    removing: Option<String>,
     /// Launch values the player is typing, for one launch only.
     fields: Vec<(String, Entity<InputState>)>,
     /// Server those values are for. They must never be sent to another one.
@@ -45,10 +43,12 @@ pub struct Shell {
     details: bool,
     logs: ScrollHandle,
     log_lines: usize,
+    logs_open: bool,
 }
 
 enum Page {
     Main,
+    Settings,
     Server(Entity<ServerForm>),
     Install(Entity<InstallView>),
 }
@@ -73,7 +73,6 @@ impl Shell {
         cx.observe(&installations, |_, _, cx| cx.notify()).detach();
         Self {
             page: Page::Main,
-            removing: None,
             details: false,
             fields: Vec::new(),
             fields_for: None,
@@ -81,6 +80,7 @@ impl Shell {
             combat: cx.new(|cx| CombatView::new(launcher.clone(), window, cx)),
             logs: ScrollHandle::new(),
             log_lines: 0,
+            logs_open: false,
             installations,
             launcher,
         }
@@ -88,7 +88,6 @@ impl Shell {
 
     fn show_main(&mut self, cx: &mut Context<Self>) {
         self.page = Page::Main;
-        self.removing = None;
         self.fields.clear();
         cx.notify();
     }
@@ -122,71 +121,125 @@ impl Shell {
         match &self.page {
             Page::Server(form) => form.clone().into_any_element(),
             Page::Install(view) => view.clone().into_any_element(),
+            Page::Settings => self.render_settings(cx).into_any_element(),
             Page::Main => v_flex()
                 .gap_3()
-                .child(self.render_status(cx))
-                .child(self.tools.clone())
-                .child(self.combat.clone())
+                .child(self.render_server(cx))
+                .when(self.launcher.read(cx).selected.is_some(), |page| {
+                    page.child(self.combat.clone())
+                })
                 .into_any_element(),
         }
     }
 
-    fn render_logs(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let logs = &self.launcher.read(cx).logs;
-        let buttons = h_flex()
-            .absolute()
-            .top(px(14.))
-            .right(px(18.))
-            .gap_1()
+    /// The last thing that went wrong, over whatever page is open so that nothing moves.
+    fn render_error(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let error = self.launcher.read(cx).error.clone()?;
+        let text = notice(BAD)
+            .child(div().flex_1().min_w_0().child(error))
             .child(
-                Button::new("copy-logs")
-                    .xsmall()
+                Button::new("dismiss-error")
+                    .small()
                     .ghost()
-                    .label("Copiar")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let logs = &this.launcher.read(cx).logs;
-                        let text = logs.iter().cloned().collect::<Vec<_>>().join("\n");
-                        cx.write_to_clipboard(ClipboardItem::new_string(text));
-                    })),
-            )
-            .child(
-                Button::new("clear-logs")
-                    .xsmall()
-                    .ghost()
-                    .label("Limpiar")
+                    .icon(IconName::Close)
+                    .tooltip("Cerrar aviso")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.launcher.update(cx, |launcher, cx| {
-                            launcher.logs.clear();
+                            launcher.error = None;
                             cx.notify();
                         });
                     })),
             );
+        Some(
+            div()
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .right_0()
+                .rounded(px(11.))
+                .border_1()
+                .border_color(rgb(BAD).opacity(0.4))
+                .bg(rgb(PANEL))
+                .shadow_lg()
+                .child(text),
+        )
+    }
+
+    /// One line with the latest news, or the whole log.
+    fn render_logs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let logs = &self.launcher.read(cx).logs;
+        let open = self.logs_open;
+        let last = logs.back().cloned().unwrap_or_default();
         let has_logs = !logs.is_empty();
-        panel("Logs")
-            .relative()
-            .flex_none()
-            .h(px(150.))
-            .when(has_logs, |panel| panel.child(buttons))
+        let bar = h_flex()
+            .gap_3()
+            .child(div().font_semibold().child("Registro"))
             .child(
-                div()
-                    .id("logs")
-                    .track_scroll(&self.logs)
-                    .overflow_y_scroll()
+                caption(if open { String::new() } else { last })
                     .flex_1()
-                    .min_h_0()
-                    .p_3()
-                    .rounded(px(9.))
-                    .border_1()
-                    .border_color(rgb(LINE))
-                    .bg(rgb(FIELD))
-                    .font_family(MONO)
-                    .text_size(px(11.))
-                    .text_color(rgb(MUTED))
-                    .when(logs.is_empty(), |list| {
-                        list.child("Wine / preparación / lanzamiento...")
-                    })
-                    .children(logs.iter().cloned()),
+                    .min_w_0()
+                    .truncate()
+                    .font_family(MONO),
             )
+            .when(open && has_logs, |bar| {
+                bar.child(
+                    Button::new("copy-logs")
+                        .small()
+                        .ghost()
+                        .label("Copiar")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let logs = &this.launcher.read(cx).logs;
+                            let text = logs.iter().cloned().collect::<Vec<_>>().join("\n");
+                            cx.write_to_clipboard(ClipboardItem::new_string(text));
+                        })),
+                )
+                .child(
+                    Button::new("clear-logs")
+                        .small()
+                        .ghost()
+                        .label("Limpiar")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.launcher.update(cx, |launcher, cx| {
+                                launcher.logs.clear();
+                                cx.notify();
+                            });
+                        })),
+                )
+            })
+            .child(
+                disclosure("toggle-logs", open, if open { "Cerrar" } else { "Abrir" }).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.logs_open = !this.logs_open;
+                        this.logs.scroll_to_bottom();
+                        cx.notify();
+                    }),
+                ),
+            );
+        card()
+            .flex_none()
+            .py_2()
+            .gap_2()
+            .child(bar)
+            .when(open, |card| {
+                card.child(
+                    div()
+                        .id("logs")
+                        .track_scroll(&self.logs)
+                        .overflow_y_scroll()
+                        .h(px(200.))
+                        .mb_2()
+                        .p_3()
+                        .rounded(px(9.))
+                        .bg(rgb(FIELD))
+                        .font_family(MONO)
+                        .text_size(px(11.))
+                        .text_color(rgb(MUTED))
+                        .when(!has_logs, |list| {
+                            list.child("Todavía no hay nada que contar.")
+                        })
+                        .children(logs.iter().cloned()),
+                )
+            })
     }
 }
 
@@ -201,16 +254,10 @@ impl Render for Shell {
             .child(
                 TitleBar::new().child(
                     h_flex()
-                        .gap_2()
-                        .items_baseline()
-                        .child(
-                            h_flex()
-                                .text_size(px(17.))
-                                .font_semibold()
-                                .child(div().text_color(rgb(ACCENT)).child("RO"))
-                                .child("-Launcher"),
-                        )
-                        .child(caption("Ragnarok Online · Linux")),
+                        .text_size(px(15.))
+                        .font_semibold()
+                        .child(div().text_color(rgb(ACCENT)).child("RO"))
+                        .child("-Launcher"),
                 ),
             )
             .child(
@@ -220,15 +267,7 @@ impl Render for Shell {
                     .items_stretch()
                     .gap_3()
                     .p_3()
-                    .child(
-                        v_flex()
-                            .w(px(300.))
-                            .flex_none()
-                            .gap_3()
-                            .child(self.render_servers(cx))
-                            .child(self.render_settings(cx))
-                            .child(self.render_play(cx)),
-                    )
+                    .child(self.render_sidebar(cx))
                     .child(
                         v_flex()
                             .flex_1()
@@ -236,11 +275,17 @@ impl Render for Shell {
                             .gap_3()
                             .child(
                                 div()
-                                    .id("main")
+                                    .relative()
                                     .flex_1()
                                     .min_h_0()
-                                    .overflow_y_scroll()
-                                    .child(self.render_page(cx)),
+                                    .child(
+                                        div()
+                                            .id("main")
+                                            .size_full()
+                                            .overflow_y_scroll()
+                                            .child(self.render_page(cx)),
+                                    )
+                                    .children(self.render_error(cx)),
                             )
                             .child(self.render_logs(cx)),
                     ),
@@ -248,28 +293,57 @@ impl Render for Shell {
     }
 }
 
-fn panel(title: &'static str) -> Div {
+fn card() -> Div {
     v_flex()
         .gap_3()
-        .p(px(18.))
+        .px(px(18.))
+        .py_4()
         .rounded(px(14.))
         .border_1()
         .border_color(rgb(LINE_SOFT))
         .bg(rgb(PANEL))
-        .child(div().text_size(px(15.)).font_semibold().child(title))
 }
 
-/// Opens and closes the part of a panel that is only needed now and then.
-fn details_button(id: &'static str, open: bool) -> Button {
+/// A page of its own, such as a form.
+fn panel(title: &'static str) -> Div {
+    card().gap_4().child(heading(title))
+}
+
+fn heading(text: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(px(20.))
+        .font_semibold()
+        .truncate()
+        .child(text.into())
+}
+
+/// Something the player should read, tinted with how serious it is.
+fn notice(color: u32) -> Div {
+    h_flex()
+        .gap_3()
+        .px(px(14.))
+        .py(px(10.))
+        .rounded(px(11.))
+        .bg(rgb(color).opacity(0.1))
+        .child(dot(color))
+}
+
+/// Every ordinary button of the window has this size.
+fn action(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
+    Button::new(id).small().h(px(32.)).px_3().label(label)
+}
+
+/// Opens and closes a part that is only needed now and then.
+fn disclosure(id: &'static str, open: bool, label: impl Into<SharedString>) -> Button {
     Button::new(id)
-        .xsmall()
+        .small()
         .ghost()
         .icon(if open {
             IconName::ChevronUp
         } else {
             IconName::ChevronDown
         })
-        .label("Detalles")
+        .label(label)
 }
 
 fn caption(text: impl Into<SharedString>) -> Div {

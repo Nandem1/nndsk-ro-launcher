@@ -1,6 +1,4 @@
-use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable, Sizable, h_flex, v_flex};
+use gpui_kit::component::{Disableable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ro_launcher_app::api::CombatTool;
@@ -9,16 +7,16 @@ use ro_launcher_app::models::server::ServerConfig;
 use ro_tools_core::spammer::keys::SPAMMER_KEY_LABELS;
 
 use super::scanner::{Process, Scanner};
-use super::{CombatView, memory_problem, note};
+use super::{CombatView, memory_problem, more, note, option};
 use crate::theme::*;
 use crate::ui::controls::{Dial, Draft, key_options, picker};
-use crate::ui::{caption, panel};
+use crate::ui::{action, caption, card, disclosure};
 
 const DETECTED: &str = "Detectado";
 
 impl CombatView {
     pub(super) fn render_autopot(&self, server: &ServerConfig, cx: &mut Context<Self>) -> Div {
-        let panel = panel("AutoPot");
+        let panel = card();
         if let Some(scanner) = &self.scanner {
             return panel.child(scanner.clone());
         }
@@ -36,91 +34,90 @@ impl CombatView {
             .or_else(|| launcher.playing().and_then(|client| client.memory_access));
         let readable = access.is_some_and(|access| access.usable());
         let named = playing && !status.character_name.is_empty();
-        let headline = if named {
-            status.character_name.clone()
-        } else {
-            server.name.clone()
-        };
-        let detail =
+        let state =
             self.unavailable(cx)
                 .unwrap_or(if status.active { "Activo" } else { "Inactivo" });
+        let state = if named {
+            format!("{state} · {}", status.character_name)
+        } else {
+            state.into()
+        };
         let shown = playing && (status.active || switch.on);
         let bad_profile = switch.on
             && matches!(
                 status.profile_memory,
                 Some(ProfileMemory::AddressUnmapped | ProfileMemory::InvalidRead)
             );
+        // The way out of a wrong address is in there.
+        let open = self.autopot_open || bad_profile;
         let commit = self.commit(&server.id);
         let proactive = commit.clone();
         panel
             .child(self.header(
                 CombatTool::Autopot,
-                headline,
-                detail,
-                named,
+                state,
+                status.active && playing,
                 playing && readable,
                 cx,
             ))
             .child(gauge("HP", BAD, shown, status.cur_hp, status.max_hp))
             .child(gauge("SP", INFO, shown, status.cur_sp, status.max_sp))
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(div().text_size(px(12.)).child("Modo proactivo"))
-                            .child(caption(
-                                "Envía HP entre recuperaciones para reaccionar antes con latencia alta.",
-                            )),
-                    )
-                    .child(
-                        Switch::new("proactive")
-                            .accessibility_label("Modo proactivo")
-                            .checked(config.proactive_mode)
-                            .color(rgb(OK))
-                            .disabled(switch.busy)
-                            .on_change(move |on, _, cx| {
-                                let on = *on;
-                                proactive(
-                                    cx,
-                                    Box::new(move |server| server.autopot.proactive_mode = on),
-                                );
-                            }),
-                    ),
-            )
-            .child(Dial::row(&fields.reading, "Lectura", switch.busy, cx))
-            .child(self.render_profile(server, playing, reading, cx))
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(threshold(
-                        "HP",
-                        &config.hp_key,
-                        &fields.hp_percent,
+            .child(threshold(
+                "HP",
+                &config.hp_key,
+                &fields.hp_percent,
+                switch.busy,
+                {
+                    let commit = commit.clone();
+                    move |key, cx| {
+                        let key = key.to_string();
+                        commit(cx, Box::new(move |server| server.autopot.hp_key = key));
+                    }
+                },
+                cx,
+            ))
+            .child(threshold(
+                "SP",
+                &config.sp_key,
+                &fields.sp_percent,
+                switch.busy,
+                move |key, cx| {
+                    let key = key.to_string();
+                    commit(cx, Box::new(move |server| server.autopot.sp_key = key));
+                },
+                cx,
+            ))
+            .child(more(
+                disclosure("autopot-more", open, "Opciones avanzadas").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.autopot_open = !this.autopot_open;
+                        cx.notify();
+                    },
+                )),
+                if config.proactive_mode {
+                    &["Modo proactivo"]
+                } else {
+                    &[]
+                },
+            ))
+            .when(open, |panel| {
+                panel
+                    .child(option(
+                        "proactive",
+                        "Modo proactivo",
+                        "Usa la poción un poco antes. Ayuda si tienes mucha latencia.",
+                        config.proactive_mode,
                         switch.busy,
-                        {
-                            let commit = commit.clone();
-                            move |key, cx| {
-                                let key = key.to_string();
-                                commit(cx, Box::new(move |server| server.autopot.hp_key = key));
-                            }
+                        move |on, cx| {
+                            proactive(
+                                cx,
+                                Box::new(move |server| server.autopot.proactive_mode = on),
+                            );
                         },
-                        cx,
                     ))
-                    .child(threshold(
-                        "SP",
-                        &config.sp_key,
-                        &fields.sp_percent,
-                        switch.busy,
-                        move |key, cx| {
-                            let key = key.to_string();
-                            commit(cx, Box::new(move |server| server.autopot.sp_key = key));
-                        },
-                        cx,
-                    )),
-            )
+                    .child(Dial::row(&fields.reading, "Lectura cada", switch.busy, cx))
+                    .child(self.render_profile(server, playing, reading, cx))
+            })
             .map(|panel| {
                 if let Some(error) = self.tool_error(CombatTool::Autopot, cx) {
                     panel.child(note(BAD, error))
@@ -169,7 +166,7 @@ impl CombatView {
         let commit = self.commit(&server.id);
         h_flex()
             .gap_2()
-            .child(caption("Perfil de memoria").flex_1())
+            .child(div().flex_1().child("Perfil de memoria"))
             .child(picker(
                 "profile",
                 current,
@@ -192,10 +189,7 @@ impl CombatView {
                 },
             ))
             .child(
-                Button::new("scan")
-                    .small()
-                    .ghost()
-                    .label("Encontrar")
+                action("scan", "Encontrar...")
                     .disabled(!playing || reading)
                     .on_click(cx.listener(Self::open_scanner)),
             )
@@ -267,22 +261,26 @@ fn threshold(
 ) -> Div {
     // Potions can sit on the function and number rows only.
     let keys = SPAMMER_KEY_LABELS[..19].iter().copied();
-    v_flex().flex_1().gap_1().child(caption(label)).child(
-        h_flex()
-            .gap_2()
-            .child(picker(
-                SharedString::from(format!("key-{label}")),
-                key.to_string(),
-                key_options(keys),
-                disabled,
-                pick,
-            ))
-            .child(div().w(px(56.)).child(Draft::field(
-                percent,
-                format!("% de {label}"),
-                disabled,
-                cx,
-            )))
-            .child(caption("%")),
-    )
+    h_flex()
+        .gap_2()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(format!("Usar poción con {label} por debajo de")),
+        )
+        .child(div().flex_none().w(px(56.)).child(Draft::field(
+            percent,
+            format!("% de {label}"),
+            disabled,
+            cx,
+        )))
+        .child(caption("%").mr_1())
+        .child(div().flex_none().w(px(76.)).child(picker(
+            SharedString::from(format!("key-{label}")),
+            key.to_string(),
+            key_options(keys),
+            disabled,
+            pick,
+        )))
 }

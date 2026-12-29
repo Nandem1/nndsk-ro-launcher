@@ -52,6 +52,7 @@ pub fn apply(cx: &mut App) {
         theme.ring = color(ACCENT);
         theme.caret = color(ACCENT);
         theme.muted = color(RAISED);
+        theme.skeleton = color(LINE);
         theme.muted_foreground = color(MUTED);
         theme.popover = color(PANEL);
         theme.popover_foreground = color(INK);

@@ -8,7 +8,7 @@ mod play;
 mod settings;
 mod updates;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -58,6 +58,31 @@ pub enum Environment {
     Failed(String),
 }
 
+/// What the list says about a server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    Unknown,
+    Checking,
+    Ready,
+    /// A preparation solves it.
+    Unprepared,
+    /// The player has to solve something first.
+    Blocked,
+    Playing,
+}
+
+impl Standing {
+    pub fn of(status: &DependencyStatus) -> Self {
+        if status.ready_to_launch {
+            Self::Ready
+        } else if status.can_setup {
+            Self::Unprepared
+        } else {
+            Self::Blocked
+        }
+    }
+}
+
 pub struct Launcher {
     pub backend: Backend,
     pub servers: Vec<ServerConfig>,
@@ -66,6 +91,8 @@ pub struct Launcher {
     pub runners: Vec<RunnerInfo>,
     pub clients: Vec<GameClientSnapshot>,
     pub environment: Environment,
+    /// Last answer for each server since the settings changed.
+    standings: HashMap<String, Standing>,
     pub activity: Activity,
     pub progress: Option<ProgressEvent>,
     pub error: Option<String>,
@@ -83,6 +110,7 @@ pub struct Launcher {
     wanted: Arc<AtomicBool>,
     /// Latest requests; an older answer arriving late is ignored.
     check: u64,
+    survey: u64,
     census: u64,
     /// Another look at the running tools is already on its way.
     rechecking: bool,
@@ -106,6 +134,7 @@ impl Launcher {
             runners: Vec::new(),
             clients: Vec::new(),
             environment: Environment::Unknown,
+            standings: HashMap::new(),
             activity: Activity::Loading,
             progress: None,
             error: None,
@@ -118,6 +147,7 @@ impl Launcher {
             operation: String::new(),
             wanted: Arc::new(AtomicBool::new(true)),
             check: 0,
+            survey: 0,
             census: 0,
             rechecking: false,
         };
@@ -308,6 +338,7 @@ impl Launcher {
             return;
         };
         self.environment = Environment::Checking;
+        let id = target.server.id.clone();
         let request = self.backend.run(|_, host| async move {
             api::check_dependencies(host, Some(target.server), Some(target.default_runner)).await
         });
@@ -315,15 +346,72 @@ impl Launcher {
             let result = request.await;
             this.update(cx, |this, cx| {
                 if check == this.check {
+                    this.standings.insert(id, standing(&result));
                     this.environment = match result {
                         Ok(status) => Environment::Known(Box::new(status)),
                         Err(error) => Environment::Failed(error),
                     };
+                    this.survey(cx);
                     cx.notify();
                 }
             })
         })
         .detach();
+    }
+
+    /// Checks the servers nobody asked about yet, one at a time, so the list can tell them apart.
+    fn survey(&mut self, cx: &mut Context<Self>) {
+        self.survey += 1;
+        let survey = self.survey;
+        let Some(settings) = &self.settings else {
+            return;
+        };
+        let runner = settings.default_runner.clone();
+        let pending = |server: &&ServerConfig| !self.standings.contains_key(&server.id);
+        let Some(server) = self.servers.iter().find(pending).cloned() else {
+            return;
+        };
+        let id = server.id.clone();
+        let request = self.backend.run(|_, host| async move {
+            api::check_dependencies(host, Some(server), Some(runner)).await
+        });
+        cx.spawn(async move |this, cx| {
+            let result = request.await;
+            this.update(cx, |this, cx| {
+                if survey == this.survey {
+                    this.standings.insert(id, standing(&result));
+                    this.survey(cx);
+                    cx.notify();
+                }
+            })
+        })
+        .detach();
+    }
+
+    /// The runner or the servers changed: nothing known about them counts any more.
+    fn forget_standings(&mut self) {
+        self.survey += 1;
+        self.standings.clear();
+    }
+
+    pub fn selected_standing(&self) -> Standing {
+        self.selected
+            .as_deref()
+            .map_or(Standing::Unknown, |server| self.standing(server))
+    }
+
+    pub fn standing(&self, server: &str) -> Standing {
+        if self.is_playing(server) {
+            Standing::Playing
+        } else if let Some(standing) = self.standings.get(server) {
+            *standing
+        } else if self.selected.as_deref() == Some(server)
+            && matches!(self.environment, Environment::Checking)
+        {
+            Standing::Checking
+        } else {
+            Standing::Unknown
+        }
     }
 
     /// Adds a server, or changes the one with `id`. The caller keeps its form open on an error.
@@ -474,10 +562,15 @@ impl Launcher {
                     Err(error) => this.error = Some(error),
                 }
                 // Also after a failure: what was known belongs to the previous settings.
+                this.forget_standings();
                 this.check_environment(cx);
                 cx.notify();
             })
         })
         .detach();
     }
+}
+
+fn standing(result: &Result<DependencyStatus, String>) -> Standing {
+    result.as_ref().map_or(Standing::Unknown, Standing::of)
 }

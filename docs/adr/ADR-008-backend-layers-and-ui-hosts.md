@@ -60,4 +60,7 @@ Reglas de esa ventana:
 - Sólo se reemplaza el AppImage montado que contiene a este programa, y sólo si el archivo es el mismo que
   al abrir. La ruta la da el runtime del AppImage; uno extraído no se actualiza. La versión que cuenta es la del comentario firmado, no la de `latest.json`.
 - Al reiniciar tras actualizar, el proceso se convierte en la versión nueva y suelta la anterior.
+- Nada se mueve cuando llega una respuesta: lo que se está cargando ocupa desde el principio el mismo
+  lugar, y un error aparece encima de la página. Sólo cambia el tamaño lo que el jugador abre.
+- Cada servidor de la lista dice cómo está. El elegido se comprueba primero y el resto, de a uno.
 - Los benchmarks A/B siguen en el backend, pero no tienen pantalla aquí.
