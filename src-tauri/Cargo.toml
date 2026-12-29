@@ -35,8 +35,8 @@ gtk = { version = "0.18", features = ["v3_24"] }
 [dev-dependencies]
 # Updater qualification only: mock runtime, a loopback HTTPS server and disposable signing keys.
 tauri = { version = "2.12.4", features = ["test"] }
-base64 = "0.22"
-minisign = "0.7"
+base64 = "0.23"
+minisign = "0.11"
 libc = "0.2"
 serde = "1"
 uuid = { version = "1", features = ["v4"] }
