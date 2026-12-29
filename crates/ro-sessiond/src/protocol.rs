@@ -1,6 +1,4 @@
 use ro_session_protocol::{SessionEvent, MAX_MESSAGE_BYTES};
-#[cfg(test)]
-use std::fs;
 use std::io::{self, Read, Write};
 use std::sync::{Arc, Mutex};
 
