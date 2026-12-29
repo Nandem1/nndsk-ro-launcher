@@ -152,8 +152,8 @@ D=optional feature. Passing a preflight is not equivalent to playing a game.
 
 | Capability | Required / class / provider | Detection and missing behavior |
 | --- | --- | --- |
-| Launcher UI and sidecars | Required, A AppImage/Tauri bundle | Assembled AppImage smoke; sidecars use bundle paths, never PATH fallback |
-| AppImage mounting / host ABI | Required, B host libc/FUSE or extraction | AppImage runtime fails before Tauri if unavailable; `--appimage-extract-and-run` is the unprivileged fallback, not automatic package installation |
+| Launcher UI and sidecars | Required, A AppImage | Assembled AppImage smoke; sidecars use bundle paths, never PATH fallback |
+| AppImage mounting / host ABI | Required, B host libc/FUSE or extraction | AppImage runtime fails before the launcher if unavailable; `--appimage-extract-and-run` is the unprivileged fallback, not automatic package installation |
 | Absolute valid HOME and writable data disk | Required, B user/session/filesystem | HOME preflight; actual mkdir/download write errors remain causal; no custom-parent creation or global cache deletion |
 | nndsk-ro-proton and PE32/PE64 DLLs | Required for primary, A pinned catalog | Size/hash/receipt/manifest/module checks, transactional install; reject corrupt/unknown roots |
 | UMU zipapp and Python modules packaged in it | Required for Proton, A pinned artifact | Versioned artifact above; no dependency on system UMU or pip |
@@ -182,7 +182,6 @@ temporary directories. No real prefix, UMU state or winetricks cache is consumed
 cargo build -p ro-sessiond
 cargo test -p ro-launcher-app --all-features first_run_supervisor_accepts_missing_data -- --nocapture
 cargo test -p ro-launcher-app --all-features initialization_requires_both_zero_exit -- --nocapture
-npm test -- src/features/launcher/useLaunchGame.test.tsx
 cargo test --workspace --all-features
 ```
 
@@ -281,7 +280,7 @@ Historical evidence: the unpublished local 0.2.0 test build was
    | Game | Graphics/audio/input in the real host; launch/exit/relaunch | Real ICD/32-bit audio/game compatibility still separate from bootstrap |
 
 7. If setup fails, copy the UI's complete error and the relevant tail of terminal
-   **and Tools/Juego logs**. Terminal alone need not contain emitted Tauri UI logs.
+   **and Tools/Juego logs**. Terminal alone need not contain the launcher's UI logs.
    Keep receipts and the failed state. First diagnostic commands (read-only):
 
    ```sh

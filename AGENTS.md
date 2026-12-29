@@ -6,7 +6,7 @@ the ability to explain every runtime decision from evidence.
 
 ## Product Direction and Non-Negotiable Invariants
 
-RO-Launcher is a Linux-first Tauri v2 launcher for Ragnarok Online. It manages runners, isolated
+RO-Launcher is a Linux-first Rust launcher, with a GPUI window, for Ragnarok Online. It manages runners, isolated
 Wine prefixes, graphics compatibility, patchers, input automation, memory readers, and Discord
 Rich Presence. A fix is acceptable only if it keeps these contracts:
 
@@ -49,10 +49,7 @@ Rich Presence. A fix is acceptable only if it keeps these contracts:
 
 ## Repository Map and Ownership
 
-- `src/app/`: React shell and top-level wiring.
-- `src/features/<domain>/`: domain UI, stores, hooks, and colocated `*.test.ts` tests.
-- `src/shared/`: reusable frontend APIs, types, stores, hooks, and UI primitives.
-- `crates/ro-launcher-app`: the launcher backend. It must not depend on Tauri or any UI toolkit.
+- `crates/ro-launcher-app`: the launcher backend. It must not depend on any UI toolkit.
   - `src/api/`: one public function per operation, the only entry point for a host.
   - `src/host.rs`: what the backend needs from the window (typed events, resources, AppImage).
   - `src/models/`: serialized command/configuration models and validation.
@@ -67,25 +64,26 @@ Rich Presence. A fix is acceptable only if it keeps these contracts:
     and relaunch.
   - `tests/architecture.rs`: forbidden dependencies and cycles between those areas. When it fails,
     move the code or pass what it needs as an argument; changing a rule needs a reason in ADR-008.
-- `crates/ro-launcher-desktop`: the GPUI window that is replacing the Tauri one. New UI work goes
-  here. `launcher/` holds state and actions, `installations.rs` the games being installed, and `ui/`
+- `crates/ro-launcher-desktop`: the GPUI window and the program players open. `launcher/` holds state and actions, `installations.rs` the games being installed, and `ui/`
   only draws. `backend.rs` runs work on Tokio, `inbox.rs` receives events, `saves.rs` orders writes,
   `package.rs` knows the AppImage it runs from.
-- `src-tauri/src/`: the Tauri host. `commands/` only adapts arguments and forwards to `api`,
-  `host.rs` maps events to the WebView, `updater/` owns the signed download and restart.
 - `crates/ro-tools-core`: platform-neutral scanning/tool contracts.
 - `crates/ro-tools-linux`: `/proc`, process identity, memory reading, and Linux implementations.
 - `crates/ro-inputd`: unprivileged launcher-owned input sidecar.
-- `src-tauri/resources/`: bundled runtime resources; dgVoodoo assets stay under `dgvoodoo/`.
-- `scripts/build-appimage.sh` and `packaging/linux/`: the AppImage of the GPUI window. Its tools are
+- `resources/`: bundled runtime resources; dgVoodoo assets stay under `dgvoodoo/`.
+- `scripts/build-appimage.sh` and `packaging/linux/`: the AppImage. Its tools are
   pinned by version and SHA-256; graphics drivers and display libraries are never bundled.
+- `packaging/signer/`: the only npm package, with the release signer at one exact version. Never add
+  another dependency: it runs next to the signing key.
+- `scripts/*.mjs` use only Node built-ins; their tests are in `scripts/tests/`.
 - `scripts/install-nndsk.mjs`: local AppImage installation workflow.
 - `target/release/bundle/`: generated production artifacts; never commit them.
 - `.cursor/skills/release-ro-launcher/SKILL.md`: how to bump, tag, and inspect a draft GitHub Release.
 
 ## Release and updater
 
-App version is one X.Y.Z written to six files. Do not edit those files by hand. Follow
+The version is the one in `crates/ro-launcher-desktop/Cargo.toml`, repeated in `Cargo.lock`. Do not
+edit it by hand. Follow
 [`.cursor/skills/release-ro-launcher/SKILL.md`](.cursor/skills/release-ro-launcher/SKILL.md)
 and [`docs/features/UPDATER.md`](docs/features/UPDATER.md).
 When a release is authorized without an explicit version, the model chooses and justifies
@@ -93,40 +91,38 @@ major/minor/patch from the full delta since the latest published launcher tag, f
 Planning a version alone never authorizes a bump, tag, push or publication.
 
 ```bash
-npm run version:show
-npm run version:bump -- patch
+node scripts/bump-version.mjs --show
+node scripts/bump-version.mjs patch
 node scripts/check-release-invariants.mjs --tag vX.Y.Z
 ```
 
 The skill is the only description of the procedure, including the qualification record that goes with
 a draft. `release.yml` stops at a draft; publishing it is what reaches installed AppImages. Do not
-publish the draft. Do not run `npm version`. Do not bump sidecar crate versions. Do not move a
+publish the draft. Do not bump sidecar crate versions. Do not move a
 published tag. `main` only accepts pull requests, and only the user approves the signing step.
 Signing-key custody, loss and rotation are in `UPDATER.md`.
 
 Quality CI (`.github/workflows/ci.yml`) runs on `main` and pull requests. It must not run on
-`v*.*.*` tags. `release.yml` does not repeat the unit and frontend suites: it refuses to run
+`v*.*.*` tags. `release.yml` does not repeat the tests: it refuses to run
 unless `ci.yml` has a green push run on `main` for the tagged commit, then keeps the static checks
-(lint, format, fmt, clippy), the dependency audit policy and the smoke test of the exact AppImage
-it publishes. Its Rust cache is warmed by the `release-cache` job of `ci.yml` on `main`, because a
-tag cannot restore a cache saved by another tag. Linux build
+(fmt, clippy), the dependency audit policy and the smoke test of the exact AppImage
+it publishes. Its Rust cache is warmed by the `appimage` job of `ci.yml`, which builds and opens the
+AppImage of every change, because a tag cannot restore a cache saved by another tag. Linux build
 packages come from `.github/actions/linux-build-deps`.
 
-The guest webview must not receive `updater:default` or `updater:allow-*`.
 `release.yml` builds and smoke-tests an unsigned AppImage without secrets
-(`scripts/smoke-release-artifact.sh` runs the extracted sidecars, including `orphan_reparent`
+(`scripts/smoke-release-artifact.sh` opens its window and runs the extracted sidecars, including `orphan_reparent`
 against the bundled `ro-sessiond` under Yama=1), signs those exact bytes in a separate job that is
 the only one receiving `TAURI_SIGNING_PRIVATE_KEY`, and publishes the draft and `latest.json` from
 a job without the key after `scripts/updater-release.mjs` verifies the signature and `version:`.
-`scripts/check-release-invariants.mjs` is the gate for version drift (including both lockfiles),
-the updater endpoint, the pubkey shape, sidecar build order, signing isolation, SHA-pinned actions,
-no `continue-on-error`/`|| true`/Yama opt-out in workflows, quality CI triggers, and the undecorated
-Linux window. `scripts/dependency-audit-policy.mjs` blocks runtime npm advisories (moderate+), any
-critical and every RustSec vulnerability, and reports the rest.
+`scripts/check-release-invariants.mjs` is the gate for version drift, the updater endpoint and public
+key, the signer's only dependency, the only way to build a release, signing isolation, SHA-pinned
+actions, no `continue-on-error`/`|| true`/Yama opt-out in workflows, and quality CI triggers.
+`scripts/dependency-audit-policy.mjs` blocks advisories in the signer (moderate+) and every RustSec
+vulnerability, and reports the rest.
 
-Keep feature logic in its domain. Move code to `shared` or `utils` only when at least two domains
-truly share the abstraction. Do not put business logic in React components or Tauri command
-wrappers. Prefer small pure functions with focused tests over effects embedded in orchestration.
+Keep feature logic in its domain. Move code to `utils` only when at least two domains truly share the
+abstraction. Do not put business logic in the window: it draws, and calls `api`. Prefer small pure functions with focused tests over effects embedded in orchestration.
 
 ## Working Method
 
@@ -169,7 +165,7 @@ git status --short --branch
 git log --oneline --decorate -8
 git diff --check
 git diff --stat
-rg --files -g 'AGENTS.md' -g '!target' -g '!node_modules'
+rg --files -g 'AGENTS.md' -g '!target'
 ```
 
 Treat every pre-existing modification as user-owned. Read its full diff and integrate around it;
@@ -179,7 +175,7 @@ never discard, reset, or rewrite it merely to obtain a clean tree. Check for mor
 Inspect with targeted commands instead of dumping the whole repository:
 
 ```bash
-rg -n "symbol_or_error" src src-tauri crates
+rg -n "symbol_or_error" crates scripts
 sed -n 'START,ENDp' path/to/file
 git diff -- path/to/file
 git log -p -- path/to/file
@@ -190,7 +186,7 @@ call sites before renaming or changing behavior.
 
 ### 2. Diagnose from evidence, not from the loudest log line
 
-Classify the failing layer first: frontend/Tauri IPC, launcher orchestration, runner, prefix,
+Classify the failing layer first: window, launcher orchestration, runner, prefix,
 patcher, client, graphics, audio, input, memory/Yama, or anti-cheat compatibility. Reproduce the
 smallest failing path and change one variable at a time.
 
@@ -210,7 +206,7 @@ Useful read-only diagnostics:
 
 ```bash
 # Capture a development run. Review/redact before sharing because launch args can contain secrets.
-npm run tauri:dev 2>&1 | tee /tmp/ro-launcher-dev.log
+cargo run -p ro-launcher-desktop 2>&1 | tee /tmp/ro-launcher-dev.log
 
 # Process ancestry without command-line credentials.
 pgrep -f 'ragexe|wineserver|umu|wine'
@@ -270,45 +266,39 @@ filesystem commands (`git reset --hard`, checkout-overwrite, recursive deletion)
 
 Use the repository-pinned Rust/Node toolchains (`rust-toolchain.toml`, `.nvmrc`) and Node's
 bundled npm. `node scripts/check-toolchain-invariants.mjs` checks workflow alignment; the
-release invariant gate includes it. Keep `engines.node >=22` as the compatibility contract.
+release invariant gate includes it.
 
-Fast focused checks come first, then the full gate. Frontend code uses TypeScript, React function
-components, named exports, two spaces, single quotes, and no semicolons. Rust follows `rustfmt` and
-keeps serialized payloads in `models`.
+Fast focused checks come first, then the full gate. Rust follows `rustfmt` and keeps serialized
+payloads in `models`. Tests of the backend start the real sidecars: build them first.
 
 ```bash
-# Frontend focused/full
-npm test -- path/to/file.test.ts
-npm run lint
-npm run format:check
-npm test
-npm run build
-
-# Rust focused/full
+# Focused
 cargo test -p <crate> test_name
+
+# Full
+cargo build -p ro-inputd -p ro-sessiond
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
+node --test "scripts/tests/*.test.mjs"
+node scripts/check-release-invariants.mjs
 ```
 
-Before committing any source or runtime behavior change, run the complete frontend and Rust gates
-above. A documentation-only change needs at minimum `git diff --check` plus validation that commands,
+Before committing any source or runtime behavior change, run the complete gate above. A documentation-only change needs at minimum `git diff --check` plus validation that commands,
 paths, links, and cross-references match the repository. Never claim a check that was not run.
 
 Changes to runner selection, prefix setup, process lifecycle, graphics, WebView2, or sidecar
-packaging also require a real `npm run tauri:dev` smoke test. Validate both the general Proton path
-and any server-specific Wine path touched. Do not treat frontend-only `npm run dev` as a desktop
-integration test.
+packaging also require opening the real window (`cargo run -p ro-launcher-desktop`). Validate both the
+general Proton path and any server-specific Wine path touched.
 
-Desktop `tauri:dev` and an installed AppImage must conflict on the same data root; use a disposable absolute `HOME` for concurrent development (`XDG_DATA_HOME` alone does not change the launcher's root).
+A development window and an installed AppImage must conflict on the same data root; use a disposable absolute `HOME` for concurrent development (`XDG_DATA_HOME` alone does not change the launcher's root).
 
 For packaging/release-sensitive work:
 
 ```bash
-npm run tauri:build
-npm run tauri:build:appimage
-RO_LAUNCHER_DISCORD_APPLICATION_ID=<id> npm run tauri:build:appimage
-npm run install:nndsk
+RO_LAUNCHER_DISCORD_APPLICATION_ID=<id> scripts/build-appimage.sh
+scripts/smoke-release-artifact.sh target/release/bundle/appimage/<image> /tmp/smoke.txt
+node scripts/install-nndsk.mjs
 ```
 
 Artifacts must land under `target/release/bundle/`. Verify the installed AppImage separately from

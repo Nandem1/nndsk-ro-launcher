@@ -94,7 +94,7 @@ pub async fn rebuild_environment(
     operation_id: String,
 ) -> Result<(), String> {
     target.ensure_saved(state)?;
-    super::reset_prefix(
+    super::prefix::reset_prefix(
         app,
         state,
         Some(target.server.clone()),
@@ -113,7 +113,7 @@ pub async fn repair_environment(
     operation_id: String,
 ) -> Result<(), String> {
     target.ensure_saved(state)?;
-    super::setup_prefix(
+    super::prefix::setup_prefix(
         app,
         state,
         Some(target.server.clone()),
@@ -131,7 +131,7 @@ pub async fn launch_prepared(
     values: LaunchValues,
 ) -> Result<GameClientSnapshot, String> {
     target.ensure_saved(state)?;
-    super::launch_game(
+    super::launcher::launch_game(
         app,
         state,
         client_id,
@@ -235,7 +235,7 @@ impl<W: Fn() -> bool + Send + Sync> Steps for BackendSteps<'_, W> {
     }
 
     async fn build(&self) -> Result<(), String> {
-        super::setup_prefix(
+        super::prefix::setup_prefix(
             self.app.clone(),
             self.state,
             Some(self.target.server.clone()),

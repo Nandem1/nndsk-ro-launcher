@@ -51,7 +51,7 @@ impl UpdateLease {
 
     async fn publish(&self, app: Option<&AppHost>, snapshot: UpdateSnapshot) -> UpdateSnapshot {
         if let Some(app) = app {
-            // Best effort: host state remains authoritative if no webview is listening.
+            // Best effort: this state remains authoritative if no window is listening.
             app.emit(AppEvent::Update(snapshot.clone()));
         }
         snapshot

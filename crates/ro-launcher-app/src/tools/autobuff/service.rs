@@ -48,10 +48,6 @@ impl AutobuffHandle {
         }
     }
 
-    pub fn status(&self) -> AutobuffStatusEvent {
-        self.status.lock().unwrap().clone()
-    }
-
     pub fn update_config(&self, config: AutobuffConfig) -> Result<(), String> {
         self.config_tx
             .lock()

@@ -29,10 +29,6 @@ impl SpammerHandle {
         }
     }
 
-    pub fn status(&self) -> SpammerStatusEvent {
-        self.status.lock().unwrap().clone()
-    }
-
     pub async fn is_running(&self) -> bool {
         self.session.is_running().await
     }

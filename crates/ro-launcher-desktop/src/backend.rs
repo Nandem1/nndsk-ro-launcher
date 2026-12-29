@@ -55,7 +55,7 @@ impl HostAdapter for Adapter {
             .and_then(|exe| Some(exe.parent()?.join("resources")));
         // A development build has no resources next to it.
         let source = cfg!(debug_assertions)
-            .then(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/resources"));
+            .then(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../resources"));
         installed.into_iter().chain(source).collect()
     }
 

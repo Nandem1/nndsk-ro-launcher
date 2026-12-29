@@ -1,6 +1,6 @@
 # RO-Launcher
 
-Ragnarok Online launcher for Linux x86_64, built with Tauri, React and Rust. It downloads the runtime,
+Ragnarok Online launcher for Linux x86_64, built with Rust and GPUI. It downloads the runtime,
 prepares dependencies and keeps a separate Wine environment for each server and runner.
 
 ## Install and play
@@ -39,34 +39,22 @@ environment while keeping the previous one until completion. The launcher does n
 
 ## Development
 
-Requires rustup 1.29.2 or newer, the Node.js release in [`.nvmrc`](.nvmrc) with its bundled npm,
-and the Tauri v2 dependencies for Linux. With nvm, run `nvm install && nvm use`.
-Rustup selects [`rust-toolchain.toml`](rust-toolchain.toml) automatically, including
-rustfmt and clippy; install it explicitly with
-`rustup self update && rustup toolchain install --no-self-update`.
-Do not override the repository toolchain with `RUSTUP_TOOLCHAIN` or `cargo +<version>`.
+Requires rustup 1.29.2 or newer and the packages listed in
+[`linux-build-deps`](.github/actions/linux-build-deps/action.yml). Rustup selects
+[`rust-toolchain.toml`](rust-toolchain.toml) automatically; do not override it with
+`RUSTUP_TOOLCHAIN` or `cargo +<version>`. The scripts need the Node.js release in [`.nvmrc`](.nvmrc)
+and no packages.
 
 ```bash
-npm ci
-node scripts/check-toolchain-invariants.mjs
-npm run tauri:dev
+cargo build -p ro-inputd -p ro-sessiond && cargo run -p ro-launcher-desktop
 ```
 
-Build the AppImage with `npm run tauri:build:appimage`. Artifacts go to `target/release/bundle/`.
+Build the AppImage with `scripts/build-appimage.sh`. It goes to `target/release/bundle/appimage/`.
 See [AGENTS.md](AGENTS.md) for tests and contribution rules, and [docs/README.md](docs/README.md)
 for architecture and technical contracts.
 
-The same pin files select toolchains in quality CI, release-cache, release and scheduled
-audits. `engines.node >=22` is the compatibility requirement, separate from the exact build
-pin. Tauri, TypeScript and Vite come from `npm ci` and the lockfile; no global CLI is needed.
-Updating a toolchain pin requires a deliberate PR. These pins make toolchain selection
-deterministic; they do not establish bit-for-bit reproducible builds (OS packages, system
-libraries, timestamps and packaging inputs remain outside this contract).
-
-The frozen UI uses the soft graphite theme in a fixed 1440×900 window. See the
-[design system](docs/design-system.md) for tokens and visual gates, the
-[approved captures](docs/design-review/README.md) and the
-[manual premerge checklist](docs/design-review/premerge-checklist.md).
+The pinned toolchains are the ones CI and releases use. They make the choice of tools deterministic;
+they do not make builds identical byte by byte.
 
 ## Third-party projects
 

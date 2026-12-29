@@ -7,7 +7,7 @@ mod policy;
 mod release;
 mod session;
 
-pub use activate::activate_appimage;
+use activate::activate_appimage;
 pub use backend::{BackendError, CheckOutcome, UpdateBackend, UpdateCandidate};
 pub use release::ReleaseChannel;
 pub use session::RelaunchAdmission;

@@ -2,7 +2,7 @@
 
 | Campo    | Valor                                                                 |
 | -------- | --------------------------------------------------------------------- |
-| Estado   | Aceptado                                                              |
+| Estado   | Sustituido por [ADR-008](ADR-008-backend-layers-and-ui-hosts.md). Tauri ya no está |
 | Fecha    | 2026-09-30                                                            |
 | Alcance  | AppImage Linux, sin guest SDK updater/process                         |
 | Decisión | `UpdateLease` host-owned + `tauri-plugin-updater` como único verificador |

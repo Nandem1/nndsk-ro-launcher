@@ -1,8 +1,8 @@
 name: Dependency audit
 
 # PR dependency gate and scheduled early warning. The same policy gates every release.
-# Policy (scripts/dependency-audit-policy.mjs): runtime npm advisories >= moderate, dev-only npm
-# criticals and every RustSec vulnerability fail the job. Other advisories are listed in the job
+# Policy (scripts/dependency-audit-policy.mjs): advisories >= moderate in the release signer
+# (packaging/signer) and every RustSec vulnerability fail the job. Other advisories are listed in the job
 # summary and as warning annotations. A crashed or unparseable audit fails the job; there is no
 # continue-on-error here on purpose.
 # Run on every PR so npm-dependency-audit and rustsec-dependency-audit stay
@@ -29,7 +29,7 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: node scripts/check-toolchain-invariants.mjs
-      # The audit reads package-lock.json; installing (and running install scripts) is not needed.
+      # The audit reads the signer's package-lock.json; installing (and running install scripts) is not needed.
       - run: node scripts/dependency-audit-policy.mjs npm
 
   rustsec:

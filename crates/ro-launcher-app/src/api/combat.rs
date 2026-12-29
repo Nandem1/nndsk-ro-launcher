@@ -79,9 +79,9 @@ pub async fn start_tool(
         return Err("Ese juego ya no está abierto".into());
     }
     match tool {
-        CombatTool::Autopot => super::autopot::start_autopot_locked(app, state, server).await,
-        CombatTool::Autobuff => super::autobuff::start_autobuff_locked(app, state, server).await,
-        CombatTool::Spammer => super::spammer::start_spammer_locked(app, state, server).await,
+        CombatTool::Autopot => super::autopot::start_autopot(app, state, server).await,
+        CombatTool::Autobuff => super::autobuff::start_autobuff(app, state, server).await,
+        CombatTool::Spammer => super::spammer::start_spammer(app, state, server).await,
     }
 }
 
@@ -123,7 +123,7 @@ pub async fn update_running_tools(
         if state.autopot.is_running().await {
             note(
                 CombatTool::Autopot,
-                super::update_autopot_config(state, config),
+                super::autopot::update_autopot_config(state, config),
             );
         }
     }
@@ -131,7 +131,7 @@ pub async fn update_running_tools(
         if state.autobuff.is_running().await {
             note(
                 CombatTool::Autobuff,
-                super::update_autobuff_config(state, config),
+                super::autobuff::update_autobuff_config(state, config),
             );
         }
     }

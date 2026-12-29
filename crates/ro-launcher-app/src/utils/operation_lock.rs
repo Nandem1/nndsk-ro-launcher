@@ -20,7 +20,7 @@ struct LockState {
 
 /// Exclusión mutua no bloqueante para operaciones destructivas sobre una misma ruta.
 ///
-/// Los comandos Tauri pueden invocarse en paralelo aunque la UI tenga botones deshabilitados. El
+/// Las operaciones pueden invocarse en paralelo aunque la UI tenga botones deshabilitados. El
 /// guard evita que dos setup/reset o dos operaciones dgVoodoo compitan por backups y manifiestos.
 ///
 /// El registro en memoria solo ve este proceso. Otra instancia del launcher o

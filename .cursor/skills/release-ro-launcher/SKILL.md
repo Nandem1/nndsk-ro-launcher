@@ -1,29 +1,29 @@
 ---
 name: release-ro-launcher
-description: Choose the next RO-Launcher version from the release changes, synchronize version files, and prepare a signed GitHub Release draft for the Tauri updater. Use when the user asks for a release, a version bump, a vX.Y.Z tag, or a new AppImage update.
+description: Choose the next RO-Launcher version from the release changes, synchronize version files, and prepare a signed GitHub Release draft for the updater. Use when the user asks for a release, a version bump, a vX.Y.Z tag, or a new AppImage update.
 ---
 
 # Release RO-Launcher
 
-App version is one X.Y.Z written to six files. Do not edit those files by hand.
+The version is the one in `crates/ro-launcher-desktop/Cargo.toml`, repeated in `Cargo.lock`. Do not edit it by hand.
 
 ```bash
-npm run version:show
+node scripts/bump-version.mjs --show
 node scripts/bump-version.mjs --dry-run patch
-npm run version:bump -- patch
-npm run version:bump -- minor
-npm run version:bump -- 0.2.0
+node scripts/bump-version.mjs patch
+node scripts/bump-version.mjs minor
+node scripts/bump-version.mjs 0.2.0
 ```
 
-`version:bump` updates `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `crates/ro-launcher-desktop/Cargo.toml`, and both stanzas in `Cargo.lock`, then runs `scripts/check-release-invariants.mjs`.
+It updates both files and then runs `scripts/check-release-invariants.mjs`.
 
-Never `npm version`. Never tag a version that is not exactly `v` plus `npm run version:show`. Never push a tag unless the user asked. Never publish a GitHub Release (leave `release.yml` drafts for the user). Never bump sidecars or other crates. Never move a tag once GitHub has a release object for it, draft or published.
+Never tag a version that is not exactly `v` plus `node scripts/bump-version.mjs --show`. Never push a tag unless the user asked. Never publish a GitHub Release (leave `release.yml` drafts for the user). Never bump sidecars or other crates. Never move a tag once GitHub has a release object for it, draft or published.
 
 Installed AppImages check only this URL.
 
 `https://github.com/Nandem1/nndsk-ro-launcher/releases/latest/download/latest.json`
 
-That URL exists only after the user publishes the draft. The plugin verifies the AppImage with the pubkey baked into `src-tauri/tauri.conf.json`. SHA-256 evidence on the release is for humans. It is not the authenticity gate.
+That URL exists only after the user publishes the draft. The launcher verifies the AppImage with the key in `crates/ro-launcher-app/src/updater/release.rs`. SHA-256 evidence on the release is for humans. It is not the authenticity gate.
 
 `v0.1.0` is already published. Do not retag it. The next cut is a bump.
 
@@ -68,8 +68,8 @@ uncertainty rather than inventing a version.
 
 1. `git status --short --branch` is clean and `main` matches `origin/main`.
 2. Quality CI on that commit is green (`ci.yml`, not `release.yml`). `ci.yml` must not run on version tags.
-3. Apply the justified decision above with `npm run version:bump -- <bump>` (or the user's explicit X.Y.Z). Do not bump if show already equals the version they want to tag.
-4. Commit only the six version files (plus nothing else) with a message like `Bump version to 0.1.1`. Tree-coupled version tests read `npm run version:show`. They must not be edited on a bump.
+3. Apply the justified decision above with `node scripts/bump-version.mjs <bump>` (or the user's explicit X.Y.Z). Do not bump if show already equals the version they want to tag.
+4. Commit only those two files with a message like `Bump version to 0.1.1`. Tree-coupled version tests read `node scripts/bump-version.mjs --show`. They must not be edited on a bump.
 5. `main` only accepts pull requests. If the user asked to release, push the bump on a branch
    `release/vX.Y.Z`, open the PR and merge it when its checks are green. Then update local `main` and
    wait for the whole `ci.yml` run on the merge commit: that commit gets the tag.
@@ -83,7 +83,7 @@ git tag -a vX.Y.Z -m "RO-Launcher X.Y.Z"
 git push origin vX.Y.Z
 ```
 
-8. Watch `.github/workflows/release.yml` on that tag. The repository variable `RO_LAUNCHER_DISCORD_APPLICATION_ID` and the `release` environment secret `TAURI_SIGNING_PRIVATE_KEY` must exist. The `build` job fails closed unless `ci.yml` (both `quality` and `release-cache`) is green on `main` for the tagged commit, so wait for that whole run before tagging. It reruns static checks and the dependency audit policy, builds an unsigned AppImage and smoke-tests those exact bytes. Only the `sign` job sees the key; `publish` verifies the signature and creates the draft.
+8. Watch `.github/workflows/release.yml` on that tag. The repository variable `RO_LAUNCHER_DISCORD_APPLICATION_ID` and the `release` environment secret `TAURI_SIGNING_PRIVATE_KEY` must exist. The `build` job fails closed unless `ci.yml` (both `quality` and `appimage`) is green on `main` for the tagged commit, so wait for that whole run before tagging. It reruns static checks and the dependency audit policy, builds an unsigned AppImage and smoke-tests those exact bytes. Only the `sign` job sees the key; `publish` verifies the signature and creates the draft.
 9. The run pauses before `sign`. Give the user the run link and the tested AppImage SHA-256, and ask
    them to approve it on GitHub. **Never approve it yourself**, even if your token allows it: that
    click is the user's authorization to sign.
@@ -134,8 +134,7 @@ Promotion: READY | BLOCKED (reasons)
 - Missing GitHub Environment `release`, Discord variable, or signing secret.
 - `check-github-protection.mjs` fails or cannot read the settings.
 - A request to weaken a GitHub protection as part of a release.
-- `requireSignedVersion` false, extra updater endpoints, or guest `updater:allow-*`.
+- Another updater endpoint or public key, or a signature without `version:`.
 - Dirty tree, version drift, or tag not matching show.
 - A request to force-push a published tag or to upload an unsigned AppImage.
 - Quality CI triggered by a `v*.*.*` tag (`ci.yml` must stay on `main` and pull requests).
-- `app.windows[0].decorations` not `false` (GTK CSD would duplicate the in-app title).

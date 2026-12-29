@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the unsigned AppImage of the native window for this machine's architecture:
+# Builds the unsigned AppImage for this machine's architecture:
 # target/release/bundle/appimage/RO-Launcher_<version>_<amd64|aarch64>.AppImage
 #
 # Every downloaded tool is pinned by version and SHA-256; none is taken from a moving release.
@@ -83,7 +83,8 @@ bin=$appdir/usr/bin
 install -Dm755 "$target/release/ro-launcher-desktop" "$bin/ro-launcher"
 install -m755 "$target/release/ro-inputd" "$target/release/ro-sessiond" "$bin/"
 install -d "$bin/resources/dgvoodoo"
-install -m644 src-tauri/resources/dgvoodoo/* "$bin/resources/dgvoodoo/"
+install -m644 resources/dgvoodoo/* "$bin/resources/dgvoodoo/"
+install -Dm644 -t "$appdir/usr/share/doc/ro-launcher" packaging/licenses/*
 
 # Extract-and-run: build machines and containers rarely have FUSE.
 APPIMAGE_EXTRACT_AND_RUN=1 NO_STRIP=1 "$linuxdeploy" --appdir "$appdir" \

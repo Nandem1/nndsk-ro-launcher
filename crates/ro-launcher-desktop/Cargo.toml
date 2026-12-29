@@ -3,7 +3,7 @@ name = "ro-launcher-desktop"
 # The version players see and the updater compares. scripts/bump-version.mjs keeps it in step.
 version = "0.4.1"
 edition = "2024"
-description = "GPUI window for ro-launcher-app. Replaces the Tauri host once it covers the same features."
+description = "RO-Launcher: the window."
 
 [dependencies]
 ro-launcher-app = { path = "../ro-launcher-app" }

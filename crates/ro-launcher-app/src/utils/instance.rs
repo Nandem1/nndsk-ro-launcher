@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use super::{OperationGuard, OperationLockError};
 
-// Tauri starts its successor just before exiting, so the new process may find the lock still held
-// for an instant. One second covers that without waiting for the cleanup of a duplicate launch.
+// Someone who closes the launcher and opens it again finds the first one still finishing. One second
+// covers that without waiting behind a launcher that is really open.
 const HANDOFF_TIMEOUT: Duration = Duration::from_secs(1);
 
 pub fn with_desktop_instance<T>(

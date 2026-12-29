@@ -806,16 +806,6 @@ pub async fn stop_game(
     combine_stop_errors(process_errors, tool_errors)
 }
 
-pub async fn stop_all_games(
-    game: &GameProcessHandle,
-    tools: CombatTools<'_>,
-) -> Result<(), String> {
-    let tool_errors = stop_combat_tools(tools).await;
-    let identities = game.request_stop_all()?;
-    let process_errors = terminate_processes(identities);
-    combine_stop_errors(process_errors, tool_errors)
-}
-
 pub async fn stop_tools_for_additional_client(tools: CombatTools<'_>) -> Result<(), String> {
     combine_stop_errors(Vec::new(), stop_combat_tools(tools).await)
 }

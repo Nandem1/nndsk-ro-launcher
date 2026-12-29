@@ -6,7 +6,7 @@ use crate::models::launch::LaunchValues;
 use crate::models::server::ServerConfig;
 use crate::tools::launcher;
 
-pub async fn launch_game(
+pub(super) async fn launch_game(
     app: AppHost,
     state: &Application,
     client_id: String,
@@ -55,13 +55,4 @@ pub async fn launch_game(
 pub async fn stop_game(state: &Application, client_id: String) -> Result<(), String> {
     let _tool_lifecycle = state.tool_lifecycle.lock().await;
     launcher::stop_game(&state.game, state.combat_tools(), &client_id).await
-}
-
-pub async fn stop_all_games(state: &Application) -> Result<(), String> {
-    let _tool_lifecycle = state.tool_lifecycle.lock().await;
-    launcher::stop_all_games(&state.game, state.combat_tools()).await
-}
-
-pub fn list_game_clients(state: &Application) -> Result<Vec<GameClientSnapshot>, String> {
-    state.game.snapshots()
 }

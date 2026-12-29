@@ -21,7 +21,7 @@ use crate::tools::runtime::{
 };
 use crate::tools::server_tools;
 
-pub async fn setup_prefix(
+pub(super) async fn setup_prefix(
     app: AppHost,
     state: &Application,
     server: Option<ServerConfig>,
@@ -128,7 +128,7 @@ async fn setup_prefix_owned(
 }
 
 /// `confirmed_path` is the directory the player agreed to delete, when the host asked.
-pub async fn reset_prefix(
+pub(super) async fn reset_prefix(
     app: AppHost,
     state: &Application,
     server: Option<ServerConfig>,

@@ -1,14 +1,15 @@
-# Actualizaciones del AppImage (Tauri updater)
+# Actualizaciones del AppImage
 
 Cómo firmar, publicar y rotar la clave del updater oficial de RO-Launcher.
 
 ## Generar el par de claves
 
-Ejecuta el CLI del repositorio con una ruta de salida **fuera** de él: el privado nunca entra en git.
+La firma usa sólo el CLI fijado en `packaging/signer`. Ejecútalo con una ruta de salida **fuera** de él: el privado nunca entra en git.
 En una rotación usa otro nombre de fichero para no pisar la clave anterior:
 
 ```bash
-npm run tauri signer generate -- -w "$HOME/.tauri/nndsk-ro-launcher.key"
+npm ci --prefix packaging/signer --ignore-scripts
+packaging/signer/node_modules/.bin/tauri signer generate -w "$HOME/.tauri/nndsk-ro-launcher.key"
 ```
 
 La CLI pide la contraseña de forma interactiva. Usa una real y no la pases con `-p`: quedaría
@@ -19,14 +20,12 @@ La CLI escribe:
 - privado: `~/.tauri/nndsk-ro-launcher.key`
 - público: `~/.tauri/nndsk-ro-launcher.key.pub`
 
-Copia el **contenido** del `.pub` a `src-tauri/tauri.conf.json` → `plugins.updater.pubkey`.
-No pongas una ruta de fichero. El pubkey del repo es el material público de verificación.
+Copia el **contenido** del `.pub` a `PUBLIC_KEY` en `crates/ro-launcher-app/src/updater/release.rs`.
+No pongas una ruta de fichero.
 
-`plugins.updater.requireSignedVersion` está en `true`. Hace falta `@tauri-apps/cli`
-2.12 o posterior. Ese CLI escribe `version:` en el comentario de confianza de
-minisign. Un `latest.json` que anuncie otra versión con un artefacto viejo pero
-bien firmado se rechaza. El CLI 2.11.2 firmaba sin `version:` y el plugin
-rechazaría todos los updates.
+El launcher exige `version:` en el comentario firmado, así que un `latest.json` que anuncie otra
+versión con un artefacto viejo pero bien firmado se rechaza. El CLI escribe ese campo desde la 2.12;
+`check-release-invariants.mjs` no admite uno anterior ni otra dependencia junto a él.
 
 ## Secretos y variables de GitHub
 
@@ -66,8 +65,8 @@ prepara el borrador; publicarlo es decisión del usuario. Publicar es lo que hac
 `https://github.com/Nandem1/nndsk-ro-launcher/releases/latest/download/latest.json`
 para los AppImage instalados.
 
-Los jobs de CI, release-cache, release y audit consumen `rust-toolchain.toml` y `.nvmrc`.
-Node usa su npm incluido; el CLI Tauri viene de `package-lock.json`. El gate
+Los jobs de CI, release y audit consumen `rust-toolchain.toml` y `.nvmrc`.
+Node usa su npm incluido; el firmador viene de `packaging/signer/package-lock.json`. El gate
 `check-release-invariants.mjs` incluye la política de toolchains. Los pins controlan
 la selección de herramientas, no garantizan builds idénticos byte a byte.
 
@@ -76,12 +75,12 @@ la selección de herramientas, no garantizan builds idénticos byte a byte.
 1. `release-config` lee la variable pública `RO_LAUNCHER_DISCORD_APPLICATION_ID` del
    repositorio. No ejecuta código del repositorio ni referencia secretos.
 2. `build` (sin secretos) exige CI verde, corre los checks estáticos y la política de audit,
-   compila un AppImage **sin firmar** (`createUpdaterArtifacts:false` vía `--config`; el codegen de
-   Tauri no embebe ese campo, el binario es el mismo) y ejecuta
-   `scripts/smoke-release-artifact.sh` sobre ese archivo: `ro-launcher` arranca por `AppRun`,
-   `ro-inputd` responde su protocolo JSON y el `ro-sessiond` extraído pasa `orphan_reparent`
-   (exige `ptrace_scope=1`). Sube el AppImage probado y publica su SHA-256 como output.
-3. `sign` (entorno `release`) espera la aprobación del mantenedor, instala el CLI fijado con `npm ci --ignore-scripts`, comprueba el
+   compila un AppImage **sin firmar** con `scripts/build-appimage.sh` y ejecuta
+   `scripts/smoke-release-artifact.sh` sobre ese archivo: `ro-launcher` arranca por `AppRun`, la
+   ventana se abre en una pantalla virtual, `ro-inputd` responde su protocolo JSON y el `ro-sessiond`
+   extraído pasa `orphan_reparent` (exige `ptrace_scope=1`). Sube el AppImage probado y publica su
+   SHA-256 como output.
+3. `sign` (entorno `release`) espera la aprobación del mantenedor, instala el CLI fijado con `npm ci --prefix packaging/signer --ignore-scripts`, comprueba el
    SHA-256, y un único paso recibe la clave para ejecutar
    `tauri signer sign --app-version X.Y.Z`. Luego verifica la firma con el pubkey embebido.
 4. `publish` (`contents: write`, sin clave) vuelve a verificar hash y firma con
@@ -113,7 +112,7 @@ Los AppImage instalados solo aceptan la clave pública con la que se compilaron.
 revocación remota: cambiar la clave en el repositorio no afecta a quien ya tiene el launcher.
 
 `check-release-invariants.mjs` fija la clave pública de producción. Una rotación cambia
-`tauri.conf.json` y esa constante en el mismo commit; cualquier otro cambio de clave falla en CI.
+`updater/release.rs` y esa constante en el mismo commit; cualquier otro cambio de clave falla en CI.
 
 **Custodia.** El secreto del entorno `release` no se puede leer de vuelta. Guarda una copia cifrada
 del `.key` fuera de GitHub y de este equipo, y la contraseña en otro sitio. Comprueba la copia
@@ -121,7 +120,7 @@ restaurada con una firma de verdad, sobre un fichero desechable:
 
 ```bash
 echo prueba > /tmp/firma.bin
-npm run tauri signer sign -- -f /ruta/a/la/copia.key --app-version 0.0.0 /tmp/firma.bin
+packaging/signer/node_modules/.bin/tauri signer sign -f /ruta/a/la/copia.key --app-version 0.0.0 /tmp/firma.bin
 node scripts/updater-release.mjs verify --file /tmp/firma.bin --sig /tmp/firma.bin.sig --version 0.0.0
 ```
 
@@ -160,17 +159,16 @@ usuarios: también hay que poder publicar en GitHub Releases. En este orden:
 
 Hay dos niveles y ninguno usa la clave de producción.
 
-- **L1, en cada `cargo test`** (`src-tauri/src/updater/qualification_tests.rs`): el plugin real contra un
-  servidor HTTPS local, con claves desechables. Cubre la actualización válida, firmas y versiones
-  que deben rechazarse y la activación del fichero.
+- **L1, en cada `cargo test`** (`updater/release_tests.rs`): el canal real contra un servidor HTTPS
+  local, con claves desechables. Cubre la actualización válida, firmas y versiones que deben
+  rechazarse y la activación del fichero.
 - **L2, manual** (`updater-e2e.yml` o `node scripts/updater-e2e.mjs --evidence=/ruta/absoluta.json`
-  en Linux con pantalla o `xvfb-run`): compila dos AppImage de prueba, instala el antiguo en un HOME
-  desechable y deja que se actualice y se reinicie solo. Comprueba la secuencia de versiones, que el
-  fichero final es exactamente el nuevo y que los ajustes del usuario siguen ahí.
+  en Linux con FUSE y pantalla o `xvfb-run`): compila dos AppImage de prueba, instala el antiguo en un
+  HOME desechable y deja que se actualice y se reinicie solo. Comprueba la secuencia de versiones, que
+  el fichero final es exactamente el nuevo y que los ajustes del usuario siguen ahí.
 
-La feature `updater-e2e` solo existe para esos AppImage. Los scripts de invariantes rechazan que
-entre en otras features o en `release.yml`, y un binario optimizado con ella no compila sin la
-autorización explícita del script.
+L2 cambia una copia del código (clave, servidor, versión y quién pulsa los botones) y la compila en su
+propia carpeta. En el código del producto no hay ninguna opción para eso.
 
 L2 no califica los bytes de una release publicada ni una actualización iniciada por una versión
 anterior: la transición 0.3.3 → 0.4.0 ejecuta el instalador de 0.3.3, que sustituye el fichero en su
@@ -189,14 +187,15 @@ lanzamientos. Luego reserva la admisión de instalaciones guiadas bajo su propio
 mutex, solo si no hay workers activos. Si esa segunda reserva falla, se libera la
 primera. Las reservas no cancelan trabajos y su rollback no revierte el cierre
 terminal de instalaciones de una salida real. Ambas permanecen cerradas al llamar
-a `AppHandle::restart()`; `RunEvent::Exit` es el dueño de la limpieza de servicios.
-Los fallos de limpieza se registran en `diagnostics.log`.
+mientras la ventana se cierra y el backend termina: guarda, detiene servicios y espera. Los fallos de
+limpieza se registran en `diagnostics.log`.
 
-En Tauri 2.11.2 `AppHandle::restart() -> !` no retorna: desde el worker del comando
-solicita la salida al event loop, que entrega `RunEvent::Exit` antes de relanzar.
-Si falla esa solicitud, Tauri usa su reinicio directo; esa ruta de emergencia no
-garantiza el callback de salida. El flujo completo con dos AppImages firmados lo
-ejecuta [`updater-e2e.yml`](#calificación-del-updater-f-11).
+Después, aún con la propiedad de instancia, el proceso se convierte (`exec`) en el AppImage instalado.
+Antes marca sus descriptores para que se cierren: el runtime del AppImage deja uno abierto que
+mantendría montada la versión anterior. Los programas auxiliares sí lo heredan a propósito, porque se
+ejecutan desde ese montaje y deben poder limpiar aunque el launcher muera. Si el `exec` falla, la
+versión nueva ya está instalada: basta con abrirla. El flujo completo lo ejecuta
+[`updater-e2e.yml`](#calificación-del-updater-f-11).
 
 Límite del hardening F-02: estas reservas cubren clientes y ejecución de instalaciones
 guiadas. Preparación/reset de prefixes, importación de artefactos y herramientas de
@@ -211,33 +210,24 @@ El updater sustituye el fichero `APPIMAGE` en su sitio. No llama a `ail-cli`.
 La entrada de escritorio de AppImageLauncher sigue apuntando a la misma ruta.
 La activación usa un temporal hermano en el mismo directorio, sin fallback a copy/delete.
 
-En desarrollo (`tauri:dev`) la fase es `unavailable` / AppImage-only: no hay red ni
-reemplazo de `current_exe`.
+Un launcher de desarrollo o extraído no se actualiza: no consulta la red ni reemplaza su ejecutable.
 
 ## Activación atómica del AppImage (F-03)
 
-Tauri conserva el endpoint, el manifiesto, la descarga y la verificación minisign,
-incluida la coincidencia con la versión firmada (`requireSignedVersion`). El
-manifiesto por sí solo no está firmado. Solo después de que `Update::download`
-devuelva bytes autenticados, el launcher activa el AppImage; no llama a
-`Update::install` ni añade otro verificador criptográfico.
+`updater/release.rs` consulta el endpoint, descarga por HTTPS con límites de tamaño y de espera, y
+verifica la firma minisign y su versión. El manifiesto por sí solo no está firmado. Sólo unos bytes
+autenticados llegan a la activación.
 
-La dependencia del plugin desactiva sus features por defecto y conserva
-`rustls-tls` y `system-proxy` explícitamente. Su feature `zip` (también habilita
-tar/gzip) no se usa: la descarga y la verificación siguen en Tauri, y la
-activación local solo acepta el AppImage sin comprimir. Esto elimina el ZIP
-transitivo del instalador Windows del grafo sin sustituirlo mediante overrides.
+El destino es el AppImage del que se abrió este programa: `APPIMAGE`, y sólo si el programa está en
+`usr/bin/ro-launcher` del montaje `APPDIR`. Las dos variables las pone el runtime del AppImage; no hay
+otra prueba de que se refieran al mismo archivo. Se recuerda qué archivo era al abrir y, si cambió, no
+se toca. El manifiesto nunca elige una ruta. Se exige una ruta absoluta a un archivo regular ejecutable
+y se rechaza un destino symlink.
 
-El destino viene de `packaged_appimage(app)`: el `APPIMAGE` capturado en `Env` del
-host por Tauri, la misma fuente que el plugin 2.12.0 usa para su `extract_path`
-privado. Ni el WebView ni el manifiesto eligen una ruta. Se exige una ruta absoluta
-a un archivo regular ejecutable y se rechaza un destino symlink. Se comprueba la
-identidad de formato del payload: cabecera ELF64 little-endian completa y marcador
-type-2 `AI\x02` en offset 8, como el artefacto de este producto y la
+Se comprueba el formato del payload: cabecera ELF64 little-endian completa, el procesador de este
+equipo y el marcador type-2 `AI\x02` en offset 8, según la
 [especificación AppImage](https://github.com/AppImage/AppImageSpec/blob/master/draft.md#type-2-image-format).
-Gzip, tar y otros paquetes fallan cerrados; no se extraen archivos. Esta defensa
-de formato no interpreta todo ELF/SquashFS; la autenticidad y la integridad de la
-descarga siguen siendo responsabilidad exclusiva de Tauri.
+Gzip, tar y otros paquetes fallan cerrados. Es una defensa de formato, no una segunda autenticación.
 
 Protocolo, con el gate F-01 retenido:
 
@@ -262,14 +252,6 @@ falla se informa que el AppImage ya fue activado pero su durabilidad no pudo
 confirmarse; no se intenta rollback. El proceso/mount actual puede seguir usando
 el inode antiguo hasta el reinicio explícito.
 
-La prueba negativa es inspección del código **bloqueado** de
-`tauri-plugin-updater 2.12.0`, `updater.rs:1053–1127`: elegía un tempdir en el
-mismo dispositivo, movía el destino a `current_app.AppImage`, escribía directamente
-en el destino original y luego restauraba permisos. En el error ordinario intentaba
-renombrar el backup de vuelta; el drop del tempdir lo eliminaba en éxito. Entre
-el primer rename y la escritura el destino faltaba, y durante la escritura podía
-contener bytes parciales. No había fsync del archivo ni del directorio.
-
 Los tests de F-03 usan procesos reales y pipes, sin sleeps: SIGKILL inmediatamente
 antes del rename conserva bytes y modo antiguos, deja un temporal completo y el
 retry funciona; SIGKILL inmediatamente después del rename, **antes del fsync del
@@ -284,30 +266,23 @@ para AppImage.
 
 ## Propiedad de instancia desktop (F-04)
 
-La entrada desktop adquiere `OperationGuard("instance", app_data_dir())` antes de
-configurar WebKit, construir `Builder`, `GameState`, repositorios, updater o
-diagnósticos. La autoridad existente `utils/paths.rs` define la raíz como
+La entrada desktop adquiere `OperationGuard("instance", app_data_dir())` antes de construir
+el backend, el updater, los diagnósticos o la ventana. La autoridad existente `utils/paths.rs` define la raíz como
 `$HOME/.local/share/ro-launcher`: allí viven settings, servidores, instalaciones,
 runtime y `locks/`. CWD, ejecutable, AppImage, servidor y prefix no eligen la clave.
 `XDG_DATA_HOME` no sustituye esta raíz. La normalización existente de OperationGuard
 resuelve aliases de HOME incluso antes de crear los padres ausentes.
 
-Un guard local envuelve el callback completo de inicialización y `.run()`, incluido
-`RunEvent::Exit`, la limpieza de F-02 y el reinicio. Los locks siguen siendo registros
+Un guard local envuelve la inicialización, la ventana, la limpieza de F-02 y el reinicio. Los locks siguen siendo registros
 POSIX exclusivos (`fcntl(F_SETLK)`), por proceso, con descriptor `FD_CLOEXEC`.
 No se heredan con fork ni sobreviven a la muerte del dueño, incluido SIGKILL.
 Los archivos `locks/<sha256>.lock` no se truncan ni eliminan: un archivo persistente
 no representa propiedad persistente y todos los participantes abren el mismo inode.
 
-El sucesor puede arrancar antes de la muerte de su predecesor. En la dependencia
-bloqueada Tauri 2.11.2, `app.rs:1422–1428` ejecuta nuestro callback de salida y
-`cleanup_before_exit()` **antes** de `process::restart`; `process.rs:74–91` hace
-`Command::spawn()` y enseguida `exit(0)`. Por eso se permite **un segundo** de handoff,
-con reintentos cada 25 ms y tiempo monotónico (`Instant`). Este margen cubre la
-planificación del spawn/exit final, no la duración de la limpieza previa. No garantiza
-el handoff si el predecesor queda suspendido después del spawn durante más de un
-segundo. Los fallbacks de restart también usan ese mismo spawn/exit; F-02 conserva
-su limitación de entrega del callback en esos fallbacks.
+Al reiniciar, el lock se suelta en el mismo `exec` que abre la versión nueva. Mientras ésta arranca, otra
+copia abierta en ese instante podría ganarle. Quien espera reintenta cada 25 ms durante **un segundo**
+de tiempo monotónico: cubre a quien cierra el launcher y lo vuelve a abrir, sin esperar detrás de uno
+que de verdad está abierto.
 
 Solo `Busy` se reintenta; los errores de filesystem/permisos fallan inmediatamente
 y no se clasifican como otra instancia. Si otro desktop conserva la raíz al vencer
@@ -320,7 +295,7 @@ y conserva únicamente sus guards runtime/artefactos. La nueva propiedad no camb
 el gate/candidato de F-01, la reserva y limpieza de F-02 ni la activación de F-03.
 La recuperación de prefixes (F-05) y de artefactos (F-06) es independiente de este lock.
 
-El AppImage instalado y `npm run tauri:dev` sobre el mismo HOME deben entrar en
+El AppImage instalado y `cargo run -p ro-launcher-desktop` sobre el mismo HOME deben entrar en
 conflicto. Para desarrollar en paralelo usa un HOME absoluto desechable, además de
 XDG config/cache/data aislados si quieres aislar también las bibliotecas de escritorio:
 
@@ -329,7 +304,7 @@ dev_root=$(mktemp -d /tmp/ro-launcher-dev.XXXXXX)
 env HOME="$dev_root" XDG_DATA_HOME="$dev_root/data" \
   XDG_CONFIG_HOME="$dev_root/config" XDG_CACHE_HOME="$dev_root/cache" \
   CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" \
-  RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" npm run tauri:dev
+  RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" cargo run -p ro-launcher-desktop
 ```
 
 Raíces distintas pueden coexistir. No hay un selector de raíz en el producto, pero

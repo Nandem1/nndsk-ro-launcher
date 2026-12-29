@@ -2,7 +2,7 @@
 
 | Campo                 | Valor                                                                    |
 | --------------------- | ------------------------------------------------------------------------ |
-| Estado                | Aceptado; backend implementado y ventana GPUI en curso                   |
+| Estado                | Aceptado e implementado                                                  |
 | Fecha                 | 2026-12-28                                                               |
 | Decisión              | Un solo crate de backend, un solo dueño del estado y límites comprobados |
 | Autoridad relacionada | [`AGENTS.md`](../../AGENTS.md)                                           |
@@ -16,9 +16,8 @@ bien.
 
 ## Decisión
 
-1. `crates/ro-launcher-app` contiene la lógica de backend y no conoce Tauri ni otra interfaz. `src-tauri`
-   se queda con la ventana, la descarga firmada de actualizaciones y el reinicio. Parte del flujo sigue
-   en TypeScript; abajo está lo que falta por mover.
+1. `crates/ro-launcher-app` contiene la lógica de backend y no conoce ninguna interfaz. Incluye la descarga
+   firmada de actualizaciones. `crates/ro-launcher-desktop` se queda con la ventana y el reinicio.
 2. Un host crea un `Application` y llama a `api`. No accede a repositorios, sesiones ni
    leases; sólo conserva el permiso de reinicio que `api` le entrega.
 3. Los avisos a la ventana son de mejor esfuerzo: no cambian el resultado de una operación.
@@ -37,16 +36,9 @@ bien.
 
 ## Ventana GPUI
 
-`crates/ro-launcher-desktop` reemplaza a Tauri, React y Node. No hay usuarios ni datos que conservar, así
-que no se migran formatos antiguos ni se mantienen dos ventanas a la vez más de lo necesario.
-
-Orden (hechas de la 1 a la 4; `release.yml` sigue publicando la ventana de Tauri hasta la 5):
-
-1. Ventana base: servidores, runner, comprobar, preparar, jugar, detener, clientes y logs.
-2. Herramientas de combate: AutoPot, AutoBuff y Spammer.
-3. Herramientas del servidor, instalaciones, edición completa y diagnóstico del entorno.
-4. Empaquetado y actualizaciones firmadas.
-5. Retirar `src-tauri`, `src/` y las dependencias de Node.
+`crates/ro-launcher-desktop` reemplazó a Tauri, React y Node. No había usuarios ni datos que conservar, así
+que se retiraron sin convivencia ni migraciones. Queda Node para los scripts de publicación, sin
+paquetes, y el firmador en `packaging/signer`: cambiar de firmador es otra decisión.
 
 Reglas de esa ventana:
 

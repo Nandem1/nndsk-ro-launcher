@@ -1,7 +1,6 @@
 use crate::host::AppHost;
 
 use crate::application::Application;
-use crate::models::autopot::AutopotStatusEvent;
 use crate::models::server::ServerConfig;
 use crate::tools::autopot::{
     load_profiles, start_session, DetectedNameAddress, LevelScanProgress, MapScanProgress,
@@ -10,17 +9,8 @@ use crate::tools::autopot::{
 use crate::tools::presence::parse_address_override;
 use crate::utils::emit_tool_log_opt;
 
-pub async fn start_autopot(
-    app: AppHost,
-    state: &Application,
-    server: ServerConfig,
-) -> Result<(), String> {
-    let _tool_lifecycle = state.tool_lifecycle.lock().await;
-    start_autopot_locked(app, state, server).await
-}
-
 /// The caller holds `tool_lifecycle`.
-pub(super) async fn start_autopot_locked(
+pub(super) async fn start_autopot(
     app: AppHost,
     state: &Application,
     server: ServerConfig,
@@ -39,21 +29,12 @@ pub(super) async fn start_autopot_locked(
     .await
 }
 
-pub async fn stop_autopot(state: &Application) -> Result<(), String> {
-    let _tool_lifecycle = state.tool_lifecycle.lock().await;
-    state.autopot.stop().await
-}
-
-pub fn update_autopot_config(
+pub(super) fn update_autopot_config(
     state: &Application,
     config: ro_tools_core::AutopotConfig,
 ) -> Result<(), String> {
     config.validate().map_err(|error| error.to_string())?;
     state.autopot.update_config(config)
-}
-
-pub fn get_autopot_status(state: &Application) -> AutopotStatusEvent {
-    state.autopot.status()
 }
 
 pub fn list_client_profiles() -> Vec<ro_tools_core::ClientProfile> {

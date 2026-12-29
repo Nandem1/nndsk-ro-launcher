@@ -24,17 +24,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
-          cache: npm
 
       - name: Install repository Rust toolchain
         run: rustup self update && rustup toolchain install --no-self-update
 
       - uses: ./.github/actions/linux-build-deps
 
-      - name: Install the AppImage runtime and a headless display
-        run: sudo apt-get update && sudo apt-get install -y libfuse2t64 xvfb xauth
-
-      - run: npm ci
+      - run: npm ci --prefix packaging/signer --ignore-scripts --no-audit --no-fund
 
       - name: Update N-1 to N and relaunch
         run: xvfb-run -a node scripts/updater-e2e.mjs --evidence="$RUNNER_TEMP/updater-e2e.json"

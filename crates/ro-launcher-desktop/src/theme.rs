@@ -1,4 +1,4 @@
-//! Colours and fonts from `docs/design-system.md`.
+//! Colours and fonts.
 
 use std::borrow::Cow;
 

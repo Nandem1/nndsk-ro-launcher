@@ -1,20 +1,20 @@
 #!/usr/bin/env node
-// N-1 -> N qualification with two real AppImages (F-11, level 2).
+// N-1 -> N qualification with two real, mounted AppImages.
 //
-// Builds two fixture AppImages of this tree that differ in version, endpoint, public key and the
-// `updater-e2e` driver feature, installs the older one in a disposable HOME and lets it update
-// itself: check, download over HTTPS, signature, atomic activation, relaunch. Keys and
-// certificates exist only for this run. The fixture is a rebuild: it never qualifies the bytes of
-// a published release, nor updates started by an older launcher's own installer.
+// Copies this tree, changes in the copy what a fixture needs (version, endpoint, key, trusted
+// certificate, and someone who presses the buttons), builds both with the real packaging script,
+// opens the older one in a disposable HOME and lets it update itself: check, download over HTTPS,
+// signature, activation, relaunch. Nothing of this exists in the product's code. Keys and
+// certificates exist only for this run. It never qualifies the bytes of a published release.
 //
-// Usage (Linux, with a display or under xvfb-run):
+// Usage (Linux, FUSE, with a display or under xvfb-run, after `npm ci --prefix packaging/signer`):
 //   node scripts/updater-e2e.mjs --evidence=/absolute/updater-e2e.json
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import {
   chmodSync,
   copyFileSync,
-  existsSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -27,18 +27,15 @@ import { createServer } from 'node:https'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { applyVersion, loadFiles, readVersion } from './bump-version.mjs'
 
 const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-const evidenceArg = process.argv
-  .slice(2)
-  .find((arg) => arg.startsWith('--evidence='))
-const evidencePath = evidenceArg?.slice('--evidence='.length)
-if (!evidencePath || !path.isAbsolute(evidencePath))
+const evidence = process.argv[2]?.match(/^--evidence=(\/.+)$/)?.[1]
+if (!evidence)
   throw new Error('usage: updater-e2e.mjs --evidence=/absolute/file.json')
 if (process.platform !== 'linux') throw new Error('AppImages need Linux')
 
-const tauri = path.join(repo, 'node_modules/.bin/tauri')
-const target = path.join(repo, 'target/updater-e2e')
+const signer = path.join(repo, 'packaging/signer/node_modules/.bin/tauri')
 const root = mkdtempSync(path.join(tmpdir(), 'ro-updater-e2e-'))
 const at = (...parts) => path.join(root, ...parts)
 const sha256 = (file) =>
@@ -46,40 +43,38 @@ const sha256 = (file) =>
 const check = (condition, message) => {
   if (!condition) throw new Error(`updater-e2e: ${message}`)
 }
-// Own target directory: a fixture binary must never sit where a release build looks.
-const buildEnv = {
-  ...process.env,
-  CARGO_TARGET_DIR: target,
-  NO_STRIP: 'true',
-  RO_UPDATER_E2E_FIXTURE: '1',
-}
-for (const key of Object.keys(buildEnv))
-  if (key.startsWith('TAURI_SIGNING_')) delete buildEnv[key]
-const run = (program, args) =>
-  execFileSync(program, args, { cwd: repo, env: buildEnv, stdio: 'inherit' })
 
-const base = JSON.parse(
-  readFileSync(path.join(repo, 'package.json'), 'utf8'),
-).version
+const base = readVersion(loadFiles())
 const versions = [`${base}-fixture.1`, `${base}-fixture.2`]
+// Its own directory: a fixture must never sit, or be reused, where a release build looks.
+const target = path.resolve(repo, 'target/updater-e2e')
+const buildEnv = { ...process.env, CARGO_TARGET_DIR: target }
 
-// Disposable signing key and TLS certificate.
 const password = randomBytes(16).toString('hex')
-execFileSync(
-  tauri,
-  ['signer', 'generate', '--ci', '-p', password, '-w', at('fixture.key')],
-  { env: buildEnv, stdio: 'ignore' },
-)
-const pubkey = readFileSync(at('fixture.key.pub'), 'utf8').trim()
+const sign = (...args) =>
+  execFileSync(signer, ['signer', ...args], { stdio: 'pipe' })
+sign('generate', '--ci', '-p', password, '-w', at('fixture.key'))
 writeFileSync(
   at('tls.cnf'),
   '[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=localhost\n[ext]\nsubjectAltName=DNS:localhost\nbasicConstraints=critical,CA:FALSE\n',
 )
 execFileSync(
   'openssl',
-  `req -x509 -newkey rsa:2048 -nodes -days 2 -config ${at('tls.cnf')} -keyout ${at('tls.key')} -out ${at('tls.pem')}`.split(
-    ' ',
-  ),
+  [
+    'req',
+    '-x509',
+    '-newkey',
+    'rsa:2048',
+    '-nodes',
+    '-days',
+    '2',
+    '-config',
+    at('tls.cnf'),
+    '-keyout',
+    at('tls.key'),
+    '-out',
+    at('tls.pem'),
+  ],
   { stdio: 'ignore' },
 )
 
@@ -99,47 +94,93 @@ const server = createServer(
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
 const origin = `https://localhost:${server.address().port}`
 
-try {
-  run(
-    'cargo',
-    'build --release --locked -p ro-inputd -p ro-sessiond'.split(' '),
+/** Copies the tree and turns it into the fixture. Fails if the code it changes is not there. */
+function fixture() {
+  const tree = at('tree')
+  const tracked = execFileSync(
+    'git',
+    ['ls-files', '-co', '--exclude-standard', '-z', '--deduplicate'],
+    { cwd: repo, encoding: 'utf8' },
   )
-  const images = versions.map((version) => {
-    writeFileSync(
-      at('overlay.json'),
-      JSON.stringify({
-        version,
-        bundle: { createUpdaterArtifacts: false },
-        plugins: {
-          updater: { pubkey, endpoints: [`${origin}/latest.json`] },
-        },
-      }),
-    )
-    const bundles = path.join(target, 'release/bundle/appimage')
-    rmSync(bundles, { recursive: true, force: true })
-    run(tauri, [
-      'build',
-      '--bundles',
-      'appimage',
-      '--features',
-      'updater-e2e',
-      '--config',
-      at('overlay.json'),
-    ])
-    const built = readdirSync(bundles).filter((f) => f.endsWith('.AppImage'))
-    check(
-      built.length === 1 && built[0].includes(version),
-      `expected one ${version} AppImage, found ${built}`,
-    )
-    const image = at(`${version}.AppImage`)
-    copyFileSync(path.join(bundles, built[0]), image)
-    return image
-  })
-  const [previous, next] = images
-  check(sha256(previous) !== sha256(next), 'both fixtures are the same file')
+  for (const file of tracked.split('\0').filter(Boolean))
+    cpSync(path.join(repo, file), path.join(tree, file))
+  const change = (file, edits) => {
+    let text = readFileSync(path.join(tree, file), 'utf8')
+    for (const [before, after] of edits) {
+      check(text.split(before).length === 2, `${file} no longer has ${before}`)
+      text = text.replace(before, () => after)
+    }
+    writeFileSync(path.join(tree, file), text)
+  }
+  const release = 'crates/ro-launcher-app/src/updater/release.rs'
+  const constant = (name) =>
+    readFileSync(path.join(tree, release), 'utf8').match(
+      new RegExp(`^const ${name}: &str =\\s*"[^"]+";$`, 'm'),
+    )?.[0] ?? name
+  const pubkey = readFileSync(at('fixture.key.pub'), 'utf8').trim()
+  const certificate = JSON.stringify(at('tls.pem'))
+  change(release, [
+    [constant('ENDPOINT'), `const ENDPOINT: &str = "${origin}/latest.json";`],
+    [constant('PUBLIC_KEY'), `const PUBLIC_KEY: &str = "${pubkey}";`],
+    [
+      '.https_only(true)',
+      `.https_only(true).add_root_certificate(reqwest::Certificate::from_pem(include_bytes!(${certificate})).unwrap())`,
+    ],
+  ])
+  change('crates/ro-launcher-desktop/src/launcher/mod.rs', [
+    [
+      'self.update = mail.update;',
+      `self.update = mail.update;
+            use ro_launcher_app::models::update::UpdatePhase::*;
+            let phase = self.update.clone().unwrap();
+            eprintln!("[fixture] {} {}", env!("CARGO_PKG_VERSION"), serde_json::to_string(&phase).unwrap());
+            match phase {
+                Available { .. } => self.install_update(cx),
+                ReadyToRestart { .. } => self.relaunch(cx),
+                Current => cx.quit(),
+                _ => {}
+            }`,
+    ],
+  ])
+  change('crates/ro-launcher-desktop/Cargo.toml', [
+    ['[dependencies]\n', '[dependencies]\nserde_json = "1"\n'],
+  ])
+  return tree
+}
 
-  run(tauri, [
-    'signer',
+function build(tree, version) {
+  const next = applyVersion(loadFiles(tree), version)
+  writeFileSync(
+    path.join(tree, 'crates/ro-launcher-desktop/Cargo.toml'),
+    next.manifest,
+  )
+  writeFileSync(path.join(tree, 'Cargo.lock'), next.lock)
+  // Only records serde_json, already locked for the other crates.
+  execFileSync('cargo', ['update', '--workspace', '--quiet'], {
+    cwd: tree,
+    env: buildEnv,
+    stdio: ['ignore', 'ignore', 'inherit'],
+    maxBuffer: Infinity,
+  })
+  const bundles = path.join(target, 'release/bundle/appimage')
+  rmSync(bundles, { recursive: true, force: true })
+  execFileSync('scripts/build-appimage.sh', {
+    cwd: tree,
+    env: buildEnv,
+    stdio: 'inherit',
+  })
+  const built = readdirSync(bundles)
+  check(built.length === 1 && built[0].includes(version), `built ${built}`)
+  const image = at(`${version}.AppImage`)
+  copyFileSync(path.join(bundles, built[0]), image)
+  return image
+}
+
+let launcher
+try {
+  const tree = fixture()
+  const [previous, next] = versions.map((version) => build(tree, version))
+  sign(
     'sign',
     '-f',
     at('fixture.key'),
@@ -148,25 +189,21 @@ try {
     '--app-version',
     versions[1],
     next,
-  ])
+  )
   const arch = { x64: 'x86_64', arm64: 'aarch64' }[process.arch]
   files.set('/next.AppImage', readFileSync(next))
-  files.set(
-    '/latest.json',
-    Buffer.from(
-      JSON.stringify({
-        version: versions[1],
-        notes: '',
-        pub_date: new Date().toISOString(),
-        platforms: {
-          [`linux-${arch}`]: {
-            url: `${origin}/next.AppImage`,
-            signature: readFileSync(`${next}.sig`, 'utf8').trim(),
-          },
-        },
-      }),
-    ),
-  )
+  const manifest = {
+    version: versions[1],
+    notes: '',
+    pub_date: new Date().toISOString(),
+    platforms: {
+      [`linux-${arch}`]: {
+        url: `${origin}/next.AppImage`,
+        signature: readFileSync(`${next}.sig`, 'utf8').trim(),
+      },
+    },
+  }
+  files.set('/latest.json', Buffer.from(JSON.stringify(manifest)))
 
   // Installed N-1 with user data in a disposable HOME.
   const home = at('home')
@@ -182,73 +219,47 @@ try {
   }
   writeFileSync(path.join(data, 'settings.json'), JSON.stringify(settings))
 
-  const status = at('status.jsonl')
   const env = {
     PATH: '/usr/local/bin:/usr/bin:/bin',
     HOME: home,
-    XDG_DATA_HOME: path.join(home, '.local/share'),
-    XDG_CONFIG_HOME: path.join(home, '.config'),
-    XDG_CACHE_HOME: path.join(home, '.cache'),
     LANG: 'C.UTF-8',
-    SSL_CERT_FILE: at('tls.pem'),
-    RO_UPDATER_E2E_STATUS: status,
   }
   for (const key of [
     'DISPLAY',
     'XAUTHORITY',
     'XDG_RUNTIME_DIR',
-    'DBUS_SESSION_BUS_ADDRESS',
-    'APPIMAGE_EXTRACT_AND_RUN',
+    'VK_ICD_FILENAMES',
   ])
     if (process.env[key]) env[key] = process.env[key]
-  const launcher = spawn(installed, [], { env, stdio: 'inherit' })
-  const events = () =>
-    existsSync(status)
-      ? readFileSync(status, 'utf8').trim().split('\n').map(JSON.parse)
-      : []
-  const finished = () =>
-    events().find(
-      (e) =>
-        e.event === 'failed' ||
-        (e.event === 'stopped' && e.packageVersion === versions[1]),
-    )
-  // The successor is not a child of this process, so its own status decides when it is done.
-  const deadline = Date.now() + 180_000
-  while (!finished() && Date.now() < deadline)
-    await new Promise((resolve) => setTimeout(resolve, 250))
-  if (launcher.exitCode === null && !finished()) launcher.kill('SIGTERM')
-
-  const seen = events()
-  console.log(JSON.stringify(seen, null, 2))
-  const summary = seen.map((e) => [
-    e.event,
-    e.packageVersion,
-    e.detail?.kind ?? e.detail,
-  ])
-  check(
-    JSON.stringify(summary) ===
-      JSON.stringify([
-        ['started', versions[0], versions[0]],
-        ['checked', versions[0], 'available'],
-        ['installed', versions[0], 'readyToRestart'],
-        ['stopped', versions[0], null],
-        ['started', versions[1], versions[1]],
-        ['checked', versions[1], 'current'],
-        ['stopped', versions[1], null],
-      ]),
-    `unexpected sequence ${JSON.stringify(summary)}`,
+  let output = ''
+  launcher = spawn(installed, [], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+  for (const stream of [launcher.stdout, launcher.stderr])
+    stream.on('data', (chunk) => (output += chunk))
+  const ended = new Promise((resolve) =>
+    launcher.on('exit', (code, signal) => resolve(code ?? signal)),
   )
-  check(seen[0].pid !== seen[4].pid, 'the relaunch must be a new process')
-  // Each version records `stopped` after its orderly shutdown; the process must then end.
-  const alive = () => existsSync(`/proc/${seen[4].pid}`)
-  while (alive() && Date.now() < deadline)
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  check(!alive(), 'the updated launcher did not exit')
-  while (launcher.exitCode === null && Date.now() < deadline)
-    await new Promise((resolve) => setTimeout(resolve, 100))
+  const timeout = setTimeout(() => launcher.kill('SIGKILL'), 90_000)
+  // Relaunching replaces the program inside the same process, so this is the end of both.
+  const code = await ended
+  clearTimeout(timeout)
+  console.log(output)
+  check(code === 0, `the launcher ended with ${code}`)
+
+  const seen = [...output.matchAll(/^\[fixture\] (\S+) (.+)$/gm)].map(
+    (match) => [match[1], JSON.parse(match[2]).kind],
+  )
+  // The window only keeps the latest phase, so the passing ones may be missing.
+  const lasting = seen.filter(
+    ([, kind]) => !['checking', 'downloading'].includes(kind),
+  )
   check(
-    launcher.exitCode === 0,
-    `the old launcher ended with ${launcher.exitCode}`,
+    JSON.stringify(lasting) ===
+      JSON.stringify([
+        [versions[0], 'available'],
+        [versions[0], 'readyToRestart'],
+        [versions[1], 'current'],
+      ]),
+    `unexpected sequence ${JSON.stringify(seen)}`,
   )
   check(sha256(installed) === sha256(next), 'installed bytes are not release N')
   check((statSync(installed).mode & 0o777) === 0o755, 'mode changed')
@@ -256,37 +267,29 @@ try {
     readdirSync(path.dirname(installed)).length === 1,
     'the update left files next to the AppImage',
   )
-  const kept = JSON.parse(readFileSync(path.join(data, 'settings.json')))
-  check(
-    kept.defaultRunner === settings.defaultRunner &&
-      kept.richPresenceEnabled === settings.richPresenceEnabled,
-    'user settings changed',
+  const kept = JSON.parse(
+    readFileSync(path.join(data, 'settings.json'), 'utf8'),
   )
-  writeFileSync(
-    evidencePath,
-    `${JSON.stringify(
-      {
-        scope:
-          'fixture rebuild; does not qualify published bytes or older installers',
-        commit: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo })
-          .toString()
-          .trim(),
-        arch,
-        versions,
-        sha256: images.map(sha256),
-        events: seen,
-        requests,
-        settingsPreserved: true,
-        result: 'PASS',
-      },
-      null,
-      2,
-    )}\n`,
-  )
-  console.log(`updater-e2e: ok (${evidencePath})`)
-  rmSync(root, { recursive: true, force: true })
+  for (const [key, value] of Object.entries(settings))
+    check(kept[key] === value, `setting ${key} changed`)
+
+  const result = {
+    scope: 'fixture rebuild; does not qualify published bytes',
+    commit: execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: repo,
+      encoding: 'utf8',
+    }).trim(),
+    arch,
+    versions,
+    sha256: [previous, next].map(sha256),
+    phases: seen.filter((phase, i) => `${phase}` !== `${seen[i - 1]}`),
+    requests,
+    result: 'PASS',
+  }
+  writeFileSync(evidence, `${JSON.stringify(result, null, 2)}\n`)
+  console.log(`updater-e2e: ok (${evidence})`)
 } finally {
-  rmSync(at('fixture.key'), { force: true })
   server.close()
   server.closeAllConnections()
+  rmSync(root, { recursive: true, force: true })
 }

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -321,15 +321,7 @@ impl GameProcessHandle {
         Ok(clients.into_iter().map(|(_, client)| client).collect())
     }
 
-    pub fn sole_running_pid(&self) -> Result<u32, String> {
-        self.sole_running_pid_for_server(None)
-    }
-
     pub fn sole_running_pid_for(&self, server_id: &str) -> Result<u32, String> {
-        self.sole_running_pid_for_server(Some(server_id))
-    }
-
-    fn sole_running_pid_for_server(&self, server_id: Option<&str>) -> Result<u32, String> {
         let state = self.lock()?;
         if state.clients.is_empty() {
             return Err("No hay ningún cliente en ejecución".to_string());
@@ -356,7 +348,7 @@ impl GameProcessHandle {
                 return Err("El cliente todavía se está iniciando".to_string());
             }
         };
-        if server_id.is_some_and(|expected| expected != metadata.server_id) {
+        if metadata.server_id != server_id {
             return Err(format!(
                 "El cliente activo pertenece a {}; selecciona ese servidor para usar herramientas",
                 metadata.server_name
@@ -473,34 +465,6 @@ impl GameProcessHandle {
             identities,
             was_only_client,
         })
-    }
-
-    pub fn request_stop_all(&self) -> Result<Vec<ProcessIdentity>, String> {
-        let mut state = self.lock()?;
-        let mut identities = HashSet::new();
-        for client in state.clients.values_mut() {
-            match client {
-                ProcessState::Launching {
-                    controller,
-                    stop_requested,
-                    ..
-                } => {
-                    *stop_requested = true;
-                    identities.extend(controller.iter().copied());
-                }
-                ProcessState::Running {
-                    identity,
-                    controller,
-                    stop_requested,
-                    ..
-                } => {
-                    *stop_requested = true;
-                    identities.insert(*identity);
-                    identities.extend(controller.iter().copied());
-                }
-            }
-        }
-        Ok(identities.into_iter().collect())
     }
 
     pub fn contains_identity(&self, candidate: &ProcessIdentity) -> bool {
@@ -770,7 +734,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(process.snapshots().unwrap().len(), 2);
-        assert!(process.sole_running_pid().is_err());
+        assert!(process.sole_running_identity().is_err());
     }
 
     #[test]
@@ -868,7 +832,7 @@ mod tests {
         let finished = process.finish(first).unwrap();
         assert!(finished.stop_requested);
         assert_eq!(finished.remaining_clients, 1);
-        assert_eq!(process.sole_running_pid().unwrap(), 84);
+        assert_eq!(process.sole_running_identity().unwrap().pid, 84);
     }
 
     #[test]

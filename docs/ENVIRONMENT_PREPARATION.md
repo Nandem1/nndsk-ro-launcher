@@ -73,15 +73,6 @@ política de seguridad para resolver dependencias.
 
 ```sh
 cargo test -p ro-launcher-app --all-features tools::environment -- --nocapture
-npm test -- src/features/environment/EnvironmentHelpDialog.test.tsx src/features/launcher/useLaunchGame.test.tsx
-npm run check:design
-npm run check:design:fixtures
-npm run check:design:fit
-npm run build
-npm run preview -- --host 127.0.0.1 --port 5175
-node scripts/review-environment.mjs 5175
-RO_DESIGN_REVIEW_OUTPUT=/tmp/ro-environment-design npm run review:design -- 5175
-RO_DESIGN_REVIEW_OUTPUT=/tmp/ro-environment-design-minimum npm run review:design -- 5175 --minimum
 ```
 
 Los tests del host ejecutan procesos de prueba con HOME/XDG temporales y PATH controlado,
@@ -90,16 +81,12 @@ simultáneamente, presencia accidental dentro de AppImage o fuera de PATH y comp
 posterior con herramientas accesibles. El contrato serializado y la conservación de
 launch/runner/prefix ante bloqueos exclusivos de preparación tienen regresiones propias.
 
-El arnés visual usa el frontend de producción, CSP real e IPC sintético a 1440×900 y
-1280×820; comprueba requisitos, scroll con detalles expandidos, recheck y preparación
-sin arranque implícito. Sus imágenes y JSON quedan en `/tmp`.
-
-La aceptación completa sigue requiriendo `npm run tauri:dev` y AppImage con Proton y
+La aceptación completa sigue requiriendo la ventana real y el AppImage con Proton y
 Wine, además de Arch limpio. Los tests sintéticos no prueban juegos, drivers, downloads
-reales ni integración WebKit. SakuraRO/Wine 7.16 y HoneyRO/nndsk-ro-proton son los
+reales. SakuraRO/Wine 7.16 y HoneyRO/nndsk-ro-proton son los
 anchors de regresión. Registrar limitaciones y evidencia sin credenciales ni datos de memoria.
 
-## Evidencia de esta entrega (2026-10-10)
+## Evidencia de esta entrega (2026-10-10, con la ventana de Tauri)
 
 - Frontend: lint, format:check, build y 212 tests en 39 archivos, todos pasan.
 - Rust: fmt --check, clippy workspace/all-targets/all-features con `-D warnings` y
