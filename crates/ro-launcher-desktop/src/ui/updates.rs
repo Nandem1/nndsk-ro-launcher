@@ -1,13 +1,14 @@
-//! One line at the bottom of the settings: the version, and the next step when there is a new one.
+//! The last line of the settings: the version, and the next step when there is a new one.
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::Disableable;
+use gpui_kit::component::button::ButtonVariants;
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Disableable, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ro_launcher_app::models::update::{UpdateFailureClass, UpdatePhase};
 
-use super::{Shell, caption};
+use super::settings::item;
+use super::{Shell, action, caption};
 use crate::launcher::Launcher;
 use crate::theme::*;
 
@@ -25,12 +26,13 @@ const RESTART: Step = ("Reiniciar", Launcher::relaunch, true);
 /// What happened and what can be done about it.
 fn describe(phase: &UpdatePhase) -> (String, Option<Step>) {
     match phase {
-        UpdatePhase::Idle => (String::new(), Some(CHECK)),
+        UpdatePhase::Idle => ("Busca si hay una versión nueva.".into(), Some(CHECK)),
         UpdatePhase::Checking => ("Buscando...".into(), None),
-        UpdatePhase::Current => ("Al día".into(), Some(CHECK)),
-        UpdatePhase::Available { release } => {
-            (format!("Disponible {}", release.version), Some(INSTALL))
-        }
+        UpdatePhase::Current => ("Estás al día.".into(), Some(CHECK)),
+        UpdatePhase::Available { release } => (
+            format!("Ya puedes instalar la {}.", release.version),
+            Some(INSTALL),
+        ),
         UpdatePhase::Downloading {
             downloaded_bytes,
             content_length,
@@ -44,9 +46,10 @@ fn describe(phase: &UpdatePhase) -> (String, Option<Step>) {
             };
             (format!("Descargando {done}"), None)
         }
-        UpdatePhase::ReadyToRestart { installed_version } => {
-            (format!("Instalada {installed_version}"), Some(RESTART))
-        }
+        UpdatePhase::ReadyToRestart { installed_version } => (
+            format!("La {installed_version} está instalada. Reinicia para usarla."),
+            Some(RESTART),
+        ),
         UpdatePhase::Failed { class, message } => match class {
             UpdateFailureClass::ClientsActive => {
                 ("Cierra el juego para actualizar".into(), Some(INSTALL))
@@ -61,7 +64,10 @@ fn describe(phase: &UpdatePhase) -> (String, Option<Step>) {
             ),
             _ => (message.clone(), Some(CHECK)),
         },
-        UpdatePhase::Unavailable { .. } => (String::new(), None),
+        UpdatePhase::Unavailable { .. } => (
+            "Esta copia no se actualiza sola: no es el AppImage instalado.".into(),
+            None,
+        ),
     }
 }
 
@@ -69,8 +75,8 @@ impl Shell {
     pub(super) fn render_updates(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let launcher = self.launcher.read(cx);
         let version = concat!("Versión ", env!("CARGO_PKG_VERSION"));
-        let phase = launcher.update.as_ref().filter(|_| launcher.packaged());
-        let (state, step) = phase.map(describe).unwrap_or_default();
+        let phase = launcher.update.as_ref();
+        let (state, step) = phase.map_or_else(|| ("Buscando...".into(), None), describe);
         // The sentence is for the player; the exact error stays one hover away.
         let failure = match phase {
             Some(UpdatePhase::Failed { class, message }) => Some((*class, message.clone())),
@@ -85,49 +91,29 @@ impl Shell {
             _ => None,
         };
         let idle = launcher.can_update();
-        v_flex()
-            .gap_1()
-            .child(
-                h_flex()
-                    .gap_2()
-                    .child(
-                        caption(if failure.is_some() || state.is_empty() {
-                            version.to_string()
-                        } else {
-                            format!("{version} · {state}")
-                        })
-                        .flex_1()
-                        .min_w_0(),
-                    )
-                    .when_some(step, |row, (label, action, needs_idle)| {
-                        let launcher = self.launcher.clone();
-                        row.child(
-                            Button::new("update")
-                                .xsmall()
-                                .label(label)
-                                .map(|button| {
-                                    if new {
-                                        button.primary()
-                                    } else {
-                                        button.ghost()
-                                    }
-                                })
-                                .disabled(needs_idle && !idle)
-                                .on_click(move |_, _, cx| launcher.update(cx, action)),
-                        )
-                    }),
+        let launcher = self.launcher.clone();
+        let control = div().when_some(step, |row, (label, run, needs_idle)| {
+            row.child(
+                action("update", label)
+                    .when(new, |button| button.primary())
+                    .disabled(needs_idle && !idle)
+                    .on_click(move |_, _, cx| launcher.update(cx, run)),
             )
-            .when_some(failure, |column, (class, detail)| {
+        });
+        item(
+            version,
+            caption(state).id("update-state").map(|line| {
+                let Some((class, detail)) = failure else {
+                    return line;
+                };
                 // Being offline is not a problem with the launcher.
                 let offline = class == UpdateFailureClass::Unreachable;
-                column.child(
-                    caption(state)
-                        .id("update-failure")
-                        .when(!offline, |line| line.text_color(rgb(BAD)))
-                        .tooltip(move |window, cx| Tooltip::new(detail.clone()).build(window, cx)),
-                )
-            })
-            .when_some(notes, |column, notes| column.child(caption(notes)))
+                line.when(!offline, |line| line.text_color(rgb(BAD)))
+                    .tooltip(move |window, cx| Tooltip::new(detail.clone()).build(window, cx))
+            }),
+            control,
+        )
+        .when_some(notes, |item, notes| item.child(caption(notes)))
     }
 }
 

@@ -19,7 +19,7 @@ package manager, mirrors ni flags de transición.
 
 ## 2. Decisión
 
-1. **Módulo** `src-tauri/src/tools/artifacts/` con descriptor, allowlist, fetch, extract seguro, install transaccional y receipt v1/v2 en el mismo archivo `.ro-launcher-runtime.json`.
+1. **Módulo** `crates/ro-launcher-app/src/tools/artifacts/` con descriptor, allowlist, fetch, extract seguro, install transaccional y receipt v1/v2 en el mismo archivo `.ro-launcher-runtime.json`.
 2. **`ArtifactReceipt` in-memory** permanece ADR-002 (`identity` + `payload_verification`). En disco, **RuntimeReceiptV2** proyecta identidad estable (kind, version, source, platform, architectures, recipe_revision).
 3. **Allowlist** = URL exacta del catálogo; sólo `https://`. Redirects de reqwest se conservan (GitHub releases).
 4. **Extract:** rechazar paths absolutos, `..` fuera de staging y symlinks que escapen; permitir symlinks relativos internos (Proton protonfixes).

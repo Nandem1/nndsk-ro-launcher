@@ -2,89 +2,390 @@ use std::collections::HashMap;
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::progress::Progress;
-use gpui_kit::component::{Disableable, Sizable, h_flex, v_flex};
+use gpui_kit::component::{Disableable, IconName, Sizable, StyledExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ro_launcher_app::models::dependency::RuntimeCheckSeverity;
 use ro_launcher_app::models::environment::{
     EnvironmentAction, EnvironmentDomain, EnvironmentIntent, EnvironmentIssue, HostFamily,
 };
-use ro_launcher_app::models::game_client::GameClientStatus;
+use ro_launcher_app::models::game_client::{GameClientSnapshot, GameClientStatus};
 use ro_launcher_app::models::launch::LaunchValues;
 
 use super::controls::confirm;
-use super::{Shell, caption, details_button, dot, panel};
-use crate::launcher::{Activity, Environment, Rebuild};
+use super::loading::{SLOT, loading_buttons, loading_page};
+use super::{Shell, action, caption, card, disclosure, dot, heading, notice, runner_name};
+use crate::launcher::{Activity, Environment, Launcher, Rebuild, Standing};
 use crate::theme::*;
 
 impl Shell {
-    pub(super) fn render_play(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The selected server: how it is, what to do next and its tools.
+    pub(super) fn render_server(&self, cx: &mut Context<Self>) -> Div {
         let launcher = self.launcher.read(cx);
-        let ready = launcher.ready();
-        let running = launcher
-            .selected
-            .as_ref()
-            .is_some_and(|server| launcher.is_playing(server));
+        let Some(server) = launcher.selected_server() else {
+            return self.render_welcome(cx);
+        };
+        let clients: Vec<_> = launcher
+            .clients
+            .iter()
+            .filter(|client| client.server_id == server.id)
+            .cloned()
+            .collect();
+        let settings = launcher.settings.as_ref();
+        let runner = server
+            .runner
+            .as_deref()
+            .or(settings.map(|settings| settings.default_runner.as_str()))
+            .map(|path| runner_name(launcher, path))
+            .unwrap_or_default();
+        let (color, state) = describe(launcher, &clients);
+        // Not while playing: what matters then is the game.
+        let state = if clients.is_empty() {
+            format!("{state} · {runner}")
+        } else {
+            state
+        };
+        let name = heading(server.name.clone());
+        let warnings = match &launcher.environment {
+            Environment::Known(status) if status.ready_to_launch => status
+                .environment
+                .as_ref()
+                .map_or(0, |environment| environment.issues.len()),
+            _ => 0,
+        };
+        let status = h_flex()
+            .h(px(24.))
+            .gap_2()
+            .child(dot(color))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(rgb(MUTED))
+                    .child(state),
+            )
+            .when(warnings > 0, |row| {
+                let label = format!("Avisos del entorno ({warnings})");
+                row.child(
+                    disclosure("environment-details", self.details, label)
+                        .on_click(cx.listener(Self::toggle_details)),
+                )
+            });
+        card()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1()
+                            .child(name)
+                            .child(status),
+                    )
+                    .child(self.render_menu(cx))
+                    .children(self.render_actions(&clients, cx)),
+            )
+            .child(self.render_slot(cx))
+            .children(self.render_details(cx))
+            .when(!self.fields.is_empty(), |card| {
+                card.child(
+                    v_flex()
+                        .gap_2()
+                        .child(caption(
+                            "Este servidor pide estos datos cada vez que juegas. No se guardan.",
+                        ))
+                        .child(h_flex().gap_2().children(
+                            self.fields.iter().map(|(_, input)| {
+                                div().flex_1().min_w_0().child(Input::new(input))
+                            }),
+                        )),
+                )
+            })
+            .when(clients.len() > 1, |card| {
+                card.children(
+                    clients
+                        .iter()
+                        .enumerate()
+                        .map(|(index, client)| self.render_client(index, client, cx)),
+                )
+            })
+    }
+
+    /// Nothing to play yet.
+    fn render_welcome(&self, cx: &mut Context<Self>) -> Div {
+        let launcher = self.launcher.read(cx);
+        if launcher.activity == Activity::Loading {
+            return loading_page();
+        }
+        if !launcher.loaded() {
+            return card()
+                .child(heading("No se pudieron cargar tus datos"))
+                .child(
+                    h_flex().child(action("reload", "Reintentar").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.launcher.update(cx, |launcher, cx| launcher.load(cx));
+                        },
+                    ))),
+                );
+        }
+        card()
+            .child(heading("Agrega tu primer servidor"))
+            .child(caption(
+                "Elige el ejecutable del juego si ya lo tienes, o abre su instalador desde aquí.",
+            ))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        action("first-server", "Ya tengo el juego")
+                            .primary()
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_server_form(None, window, cx);
+                            })),
+                    )
+                    .child(action("first-installer", "Tengo un instalador").on_click(
+                        cx.listener(|this, _, window, cx| this.open_install(None, window, cx)),
+                    )),
+            )
+    }
+
+    /// What is done now and then with a server.
+    fn render_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let launcher = self.launcher.read(cx);
+        let busy = launcher.busy();
+        let selected = launcher.selected.clone().unwrap_or_default();
+        let playing = launcher.is_playing(&selected);
+        let rebuild = launcher.rebuild();
+        let this = cx.weak_entity();
+        h_flex()
+            .gap_1()
+            .child(
+                Button::new("edit-server")
+                    .small()
+                    .h(px(32.))
+                    .ghost()
+                    .label("Editar")
+                    .disabled(busy)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let id = this.launcher.read(cx).selected.clone();
+                        this.open_server_form(id.as_deref(), window, cx);
+                    })),
+            )
+            .child(
+                Button::new("server-menu")
+                    .ghost()
+                    .icon(IconName::Ellipsis)
+                    .tooltip("Más opciones")
+                    .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
+                        let item = |label: &'static str, run: MenuAction| {
+                            let this = this.clone();
+                            PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                                this.update(cx, |this, cx| run(this, window, cx)).ok();
+                            })
+                        };
+                        let rebuild = rebuild.map(|rebuild| match rebuild {
+                            Rebuild::Reset => "Rearmar entorno...",
+                            Rebuild::Repair => "Reparar entorno...",
+                        });
+                        menu.item(
+                            item("Volver a comprobar", |this, _, cx| this.recheck(cx))
+                                .disabled(busy),
+                        )
+                        .when_some(rebuild, |menu, label| {
+                            menu.item(item(label, Self::confirm_rebuild))
+                        })
+                        .separator()
+                        .item(
+                            item("Quitar de la lista...", Self::confirm_removal)
+                                .danger()
+                                .disabled(busy || playing),
+                        )
+                    }),
+            )
+    }
+
+    fn render_actions(
+        &self,
+        clients: &[GameClientSnapshot],
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let launcher = self.launcher.read(cx);
+        let standing = launcher.selected_standing();
+        let ready = match &launcher.environment {
+            // Checking again rarely changes the answer, so the button keeps its words.
+            Environment::Checking => matches!(standing, Standing::Ready | Standing::Playing),
+            _ => launcher.ready(),
+        };
+        let running = !clients.is_empty();
         let label = match launcher.activity {
             Activity::Loading => "Cargando...",
             Activity::Saving => "Guardando...",
             Activity::Preparing => "Preparando...",
             Activity::Importing => "Importando...",
             Activity::Launching => "Iniciando...",
-            Activity::Idle if !launcher.loaded() => "Reintentar",
             Activity::Idle => match &launcher.environment {
-                Environment::Checking => "Comprobando entorno...",
-                Environment::Failed(_) => "Volver a comprobar",
-                _ if !ready => "Preparar entorno",
+                _ if stuck(launcher) => "Volver a comprobar",
+                Environment::Checking if standing == Standing::Blocked => "Volver a comprobar",
+                _ if !ready && standing == Standing::Checking => "Comprobando...",
+                _ if !ready => "Preparar",
                 _ if running => "Abrir otro cliente",
                 _ => "Jugar",
             },
         };
-        let disabled = launcher.busy()
-            || (launcher.loaded() && launcher.selected.is_none())
-            || matches!(launcher.environment, Environment::Checking);
-        v_flex()
+        let disabled = launcher.busy() || matches!(launcher.environment, Environment::Checking);
+        let play = Button::new("play")
+            .label(label)
+            .h(px(40.))
+            // Its words change; what is next to it should not move.
+            .min_w(px(160.))
+            .disabled(disabled)
+            .on_click(cx.listener(Self::play));
+        // With a game open, the next thing is usually to close it.
+        let play = if running {
+            play.px_4()
+        } else {
+            play.primary().px_6().font_semibold()
+        };
+        let stop = match clients {
+            [client] => Some(
+                stop_button(client, "Cerrar juego", cx)
+                    .h(px(40.))
+                    .px_4()
+                    .into_any_element(),
+            ),
+            _ => None,
+        };
+        [Some(play.into_any_element()), stop]
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
+    fn render_client(
+        &self,
+        index: usize,
+        client: &GameClientSnapshot,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        h_flex()
             .gap_2()
-            .when_some(launcher.progress.clone(), |column, progress| {
-                column
+            .child(dot(OK))
+            .child(div().flex_1().child(format!(
+                "Cliente {} · {}",
+                index + 1,
+                client_state(client)
+            )))
+            .child(stop_button(client, "Cerrar", cx).h(px(32.)).px_3())
+    }
+
+    /// The bottom of the card, always equally tall: whatever has to be read or used right now takes
+    /// the same place, so nothing below moves when an answer arrives.
+    fn render_slot(&self, cx: &mut Context<Self>) -> Div {
+        let launcher = self.launcher.read(cx);
+        let slot = v_flex()
+            .pt_3()
+            .min_h(px(SLOT + 13.))
+            .justify_center()
+            .border_t_1()
+            .border_color(rgb(LINE_SOFT));
+        if launcher.activity == Activity::Preparing
+            && (launcher.progress.is_some() || !launcher.ready())
+        {
+            let (step, percent) = match &launcher.progress {
+                Some(progress) => (progress.step.clone(), progress.percent),
+                None => ("Preparando...".into(), 0),
+            };
+            return slot.child(
+                v_flex()
+                    .gap_2()
                     .child(
                         h_flex()
                             .justify_between()
-                            .child(caption(progress.step))
-                            .child(caption(format!("{}%", progress.percent))),
+                            .child(caption(step))
+                            .child(caption(format!("{percent}%"))),
                     )
-                    .child(Progress::new("preparation").value(progress.percent as f32))
-            })
-            .children(
-                self.fields
-                    .iter()
-                    .map(|(_, input)| Input::new(input).into_any_element()),
-            )
-            .child(
-                Button::new("play")
-                    .primary()
-                    .large()
-                    .label(label)
-                    .disabled(disabled)
-                    .on_click(cx.listener(Self::play)),
-            )
-            .when_some(launcher.error.clone(), |column, error| {
-                column.child(div().text_size(px(12.)).text_color(rgb(BAD)).child(error))
-            })
+                    .child(Progress::new("preparation").value(percent as f32)),
+            );
+        }
+        if let Environment::Failed(error) = &launcher.environment {
+            return slot.child(notice(BAD).child(div().flex_1().min_w_0().child(error.clone())));
+        }
+        match launcher.selected_standing() {
+            Standing::Unprepared => slot.child(
+                notice(WARN)
+                    .h(px(SLOT))
+                    .child(div().flex_1().min_w_0().truncate().child(
+                        "Hay que preparar este servidor antes de jugar. Se descarga e instala lo que falte.",
+                    ))
+                    .child(
+                        disclosure("environment-details", self.details, "Detalles")
+                            .on_click(cx.listener(Self::toggle_details)),
+                    ),
+            ),
+            Standing::Blocked => slot.child(
+                notice(BAD)
+                    .h(px(SLOT))
+                    .child("Hay algo que resolver antes de jugar:"),
+            ),
+            Standing::Ready | Standing::Playing => slot.child(self.tools.clone()),
+            Standing::Checking | Standing::Unknown => slot.child(loading_buttons()),
+        }
+    }
+
+    /// What was found in the environment, explained.
+    fn render_details(&self, cx: &App) -> Option<Div> {
+        let Environment::Known(status) = &self.launcher.read(cx).environment else {
+            return None;
+        };
+        let environment = status.environment.as_ref()?;
+        // A preparation solves the rest; this is what the player has to solve.
+        let open = self.details || Standing::of(status) == Standing::Blocked;
+        (open && !environment.issues.is_empty()).then(|| {
+            v_flex()
+                .gap_3()
+                .children(environment.issues.iter().map(render_issue))
+                .children(environment.actions.iter().filter_map(render_packages))
+        })
+    }
+
+    fn toggle_details(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.details = !self.details;
+        cx.notify();
+    }
+
+    fn recheck(&mut self, cx: &mut Context<Self>) {
+        self.launcher.update(cx, |launcher, cx| {
+            launcher.check_environment(cx);
+            cx.notify();
+        });
+    }
+
+    fn confirm_removal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(server) = self.launcher.read(cx).selected_server() else {
+            return;
+        };
+        let id = server.id.clone();
+        confirm(
+            &format!("¿Quitar {} de la lista?", server.name),
+            "El juego y su entorno siguen en tu disco. Se pierden sus ajustes de combate.",
+            "Quitar",
+            window,
+            cx,
+            move |this: &mut Self, cx| {
+                this.show_main(cx);
+                this.launcher
+                    .update(cx, |launcher, cx| launcher.remove_server(&id, cx));
+            },
+        );
     }
 
     fn play(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
         let launcher = self.launcher.read(cx);
-        if !launcher.loaded() {
-            self.launcher.update(cx, |launcher, cx| launcher.load(cx));
-            return;
-        }
-        if matches!(launcher.environment, Environment::Failed(_)) {
-            self.launcher.update(cx, |launcher, cx| {
-                launcher.check_environment(cx);
-                cx.notify();
-            });
+        if stuck(launcher) {
+            self.recheck(cx);
             return;
         }
         let (ready, required) = (launcher.ready(), launcher.required_fields());
@@ -116,7 +417,7 @@ impl Shell {
         });
     }
 
-    fn confirm_rebuild(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn confirm_rebuild(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(plan) = self.launcher.read(cx).plan_rebuild() else {
             return;
         };
@@ -146,90 +447,72 @@ impl Shell {
             },
         );
     }
+}
 
-    pub(super) fn render_status(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let launcher = self.launcher.read(cx);
-        let mut panel = panel("Entorno");
-        match &launcher.environment {
-            Environment::Unknown => {
-                panel = panel.child(caption("Elige un servidor para revisar su entorno."));
-            }
-            Environment::Checking => panel = panel.child(caption("Comprobando...")),
-            Environment::Failed(error) => {
-                panel = panel.child(line(BAD, error.clone()));
-            }
-            Environment::Known(status) => {
-                let (color, summary) = if status.ready_to_launch {
-                    (OK, "Listo para jugar")
-                } else if status.can_setup {
-                    (WARN, "Falta preparar el entorno")
-                } else {
-                    (BAD, "Hay requisitos pendientes")
-                };
-                let rebuild = launcher.rebuild().map(|rebuild| {
-                    Button::new("rebuild")
-                        .xsmall()
-                        .ghost()
-                        .label(match rebuild {
-                            Rebuild::Reset => "Rearmar entorno",
-                            Rebuild::Repair => "Reparar entorno",
-                        })
-                        .on_click(cx.listener(Self::confirm_rebuild))
-                });
-                let environment = status.environment.as_ref();
-                let explained = environment.filter(|environment| !environment.issues.is_empty());
-                // A preparation solves the rest; this is what the player has to solve.
-                let open = self.details || color == BAD;
-                panel = panel.child(
-                    h_flex()
-                        .gap_2()
-                        .child(line(color, summary).flex_1())
-                        .children(rebuild)
-                        .when(explained.is_some() && color != BAD, |row| {
-                            row.child(details_button("environment-details", open).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.details = !this.details;
-                                    cx.notify();
-                                }),
-                            ))
-                        }),
-                );
-                if let Some(environment) = explained.filter(|_| open) {
-                    panel = panel
-                        .children(environment.issues.iter().map(render_issue))
-                        .children(environment.actions.iter().filter_map(render_packages));
-                }
-            }
-        }
-        let clients: Vec<_> = launcher.clients.clone();
-        panel.children(clients.into_iter().map(|client| {
-            let id = client.client_id.clone();
-            let state = match client.status {
-                GameClientStatus::Launching => "iniciando",
-                GameClientStatus::Running => "en juego",
-                GameClientStatus::Stopping => "cerrando",
-            };
-            h_flex()
-                .gap_3()
-                .child(dot(OK))
-                .child(
-                    div()
-                        .flex_1()
-                        .child(format!("{} · {state}", client.server_name)),
-                )
-                .child(
-                    Button::new(SharedString::from(format!("stop-{id}")))
-                        .small()
-                        .label("Cerrar")
-                        .disabled(client.status == GameClientStatus::Stopping)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            let id = id.clone();
-                            this.launcher
-                                .update(cx, |launcher, cx| launcher.stop(id, cx));
-                        })),
-                )
-        }))
+type MenuAction = fn(&mut Shell, &mut Window, &mut Context<Shell>);
+
+/// Whether all that can be done is to look again, once the player solved it.
+fn stuck(launcher: &Launcher) -> bool {
+    match &launcher.environment {
+        Environment::Failed(_) => true,
+        Environment::Known(status) => Standing::of(status) == Standing::Blocked,
+        Environment::Unknown | Environment::Checking => false,
     }
+}
+
+/// The state of the selected server in a few words.
+fn describe(launcher: &Launcher, clients: &[GameClientSnapshot]) -> (u32, String) {
+    match clients {
+        [] => {}
+        [client] => return (OK, capitalized(client_state(client))),
+        _ => {
+            return (
+                OK,
+                format!("En juego · {} clientes abiertos", clients.len()),
+            );
+        }
+    }
+    let (color, state) = match &launcher.environment {
+        Environment::Unknown | Environment::Checking => (OUTLINE, "Comprobando"),
+        Environment::Failed(_) => (BAD, "No se pudo comprobar"),
+        Environment::Known(status) => match Standing::of(status) {
+            Standing::Ready => (OK, "Listo para jugar"),
+            Standing::Unprepared => (WARN, "Falta preparar"),
+            _ => (BAD, "Necesita tu atención"),
+        },
+    };
+    (color, state.into())
+}
+
+fn client_state(client: &GameClientSnapshot) -> &'static str {
+    match client.status {
+        GameClientStatus::Launching => "iniciando",
+        GameClientStatus::Running => "en juego",
+        GameClientStatus::Stopping => "cerrando",
+    }
+}
+
+fn capitalized(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(letters).collect()
+    })
+}
+
+fn stop_button(
+    client: &GameClientSnapshot,
+    label: &'static str,
+    cx: &mut Context<Shell>,
+) -> Button {
+    let id = client.client_id.clone();
+    Button::new(SharedString::from(format!("stop-{id}")))
+        .label(label)
+        .disabled(client.status == GameClientStatus::Stopping)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            let id = id.clone();
+            this.launcher
+                .update(cx, |launcher, cx| launcher.stop(id, cx));
+        }))
 }
 
 /// What is wrong, when it matters and what to do about it.
@@ -265,8 +548,8 @@ fn scope(issue: &EnvironmentIssue) -> &'static str {
     }
 }
 
-fn render_packages(action: &EnvironmentAction) -> Option<Div> {
-    let EnvironmentAction::HostGuide { family, packages } = action else {
+fn render_packages(needed: &EnvironmentAction) -> Option<Div> {
+    let EnvironmentAction::HostGuide { family, packages } = needed else {
         return None;
     };
     if packages.is_empty() {
@@ -291,14 +574,9 @@ fn render_packages(action: &EnvironmentAction) -> Option<Div> {
                             .text_size(px(12.))
                             .child(copied.clone()),
                     )
-                    .child(
-                        Button::new("copy-packages")
-                            .xsmall()
-                            .label("Copiar")
-                            .on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
-                            }),
-                    ),
+                    .child(action("copy-packages", "Copiar").on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
+                    })),
             ),
     )
 }

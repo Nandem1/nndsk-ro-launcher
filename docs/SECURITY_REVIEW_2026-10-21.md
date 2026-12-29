@@ -1,5 +1,9 @@
 # Revisión de dependencias de seguridad — 2026-10-21
 
+> **Registro histórico.** Describe el launcher con Tauri, React y Node, retirados en la 0.5.0. Las rutas
+> `src-tauri/` están ahora en `crates/ro-launcher-app/` y los comandos `npm run` ya no existen. Los
+> vigentes están en [`AGENTS.md`](../AGENTS.md).
+
 Fecha local: 21 de octubre de 2026, America/Santiago. La ejecución comenzó el
 22 de octubre a las 00:11 UTC. Ventana de avisos recientes: 8–21 de octubre;
 también se contrastaron avisos anteriores con las versiones resueltas.

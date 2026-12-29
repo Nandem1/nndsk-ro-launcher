@@ -1,5 +1,4 @@
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, IconName, Sizable, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -9,10 +8,10 @@ use ro_tools_core::SpammerConfig;
 use ro_tools_core::spammer::config::GearSwitchRule;
 use ro_tools_core::spammer::keys::SPAMMER_KEY_LABELS;
 
-use super::{CombatView, note};
+use super::{CombatView, more, note, option};
 use crate::theme::*;
 use crate::ui::controls::{Dial, key_cap, key_options, picker};
-use crate::ui::{caption, panel};
+use crate::ui::{caption, card, disclosure};
 
 /// F keys, numbers and the three letter rows, as they sit on a keyboard.
 const ROWS: [(std::ops::Range<usize>, f32); 5] = [
@@ -25,7 +24,7 @@ const ROWS: [(std::ops::Range<usize>, f32); 5] = [
 
 impl CombatView {
     pub(super) fn render_spammer(&self, server: &ServerConfig, cx: &mut Context<Self>) -> Div {
-        let panel = panel("Spammer");
+        let panel = card();
         let Some(fields) = &self.fields else {
             return panel;
         };
@@ -35,38 +34,63 @@ impl CombatView {
         let busy = launcher.combat.switch(CombatTool::Spammer).busy;
         let playing = launcher.playing().is_some();
         let armed = playing && status.armed;
-        let headline = if armed && status.spamming && !status.key.is_empty() {
+        let state = if let Some(reason) = self.unavailable(cx) {
+            reason.into()
+        } else if config.keys.is_empty() {
+            "Elige al menos una tecla".into()
+        } else if armed && status.spamming && !status.key.is_empty() {
             let shift = if status.shift_active { "Shift + " } else { "" };
             format!(
-                "{} ciclos · {shift}{} + click",
-                status.cycle_count, status.key
+                "Repitiendo {shift}{} + clic · {} ciclos",
+                status.key, status.cycle_count
             )
         } else if armed {
-            format!("En espera · {}", config.keys.join(" · "))
+            format!("Mantén {} en el juego", config.keys.join(" o "))
         } else {
-            "Inactivo".into()
+            "Inactivo".to_string()
         };
-        let detail = self.unavailable(cx).unwrap_or(if config.keys.is_empty() {
-            "Selecciona al menos una tecla"
-        } else if status.spamming {
-            "Repitiendo..."
+        let open = self.spammer_open;
+        let shift = config.shift_mode.enabled.then_some(if status.shift_active {
+            "Con Shift ahora"
         } else {
-            "Mantén una tecla configurada en el juego"
+            "Shift"
         });
+        let gear = config
+            .gear_switch
+            .enabled
+            .then_some(match status.gear_mode.as_deref() {
+                Some("atk") => "Equipo ATK",
+                Some("def") => "Equipo DEF",
+                _ => "Cambio de equipo",
+            });
+        let on: Vec<_> = shift.into_iter().chain(gear).collect();
         panel
             .child(self.header(
                 CombatTool::Spammer,
-                headline,
-                detail,
+                state,
                 status.spamming,
                 playing && !config.keys.is_empty(),
                 cx,
             ))
             .child(self.render_keyboard(server, busy))
-            .child(caption("Skill en barra + target con click izquierdo"))
-            .child(Dial::row(&fields.delay, "Delay", busy, cx))
-            .child(self.render_shift(server, busy, status.shift_active, cx))
-            .child(self.render_gear(server, busy, status.gear_mode.as_deref(), cx))
+            .child(caption(
+                "Con la tecla apretada repite la skill y hace clic donde apuntas.",
+            ))
+            .child(Dial::row(&fields.delay, "Espera entre usos", busy, cx))
+            .child(more(
+                disclosure("spammer-more", open, "Opciones avanzadas").on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.spammer_open = !this.spammer_open;
+                        cx.notify();
+                    },
+                )),
+                &on,
+            ))
+            .when(open, |panel| {
+                panel
+                    .child(self.render_shift(server, busy))
+                    .child(self.render_gear(server, busy, cx))
+            })
             .when_some(self.tool_error(CombatTool::Spammer, cx), |panel, error| {
                 panel.child(note(BAD, error))
             })
@@ -86,100 +110,69 @@ impl CombatView {
                             Box::new(move |server| toggle_key(&mut server.spammer, key)),
                         );
                     })
+                    // Ten in a row fit in the narrowest window.
                     .flex_1()
+                    .min_w_0()
                     .px_0()
                 }))
         }))
     }
 
-    fn render_shift(
-        &self,
-        server: &ServerConfig,
-        busy: bool,
-        holding: bool,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn render_shift(&self, server: &ServerConfig, busy: bool) -> Div {
         let shift = &server.spammer.shift_mode;
         let keys = &server.spammer.keys;
-        let state = shift
-            .enabled
-            .then_some(if holding { "SHIFT" } else { "activo" });
-        let open = cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.shift_open = !this.shift_open;
-            cx.notify();
-        });
-        let section = section(
-            "shift",
-            "Sharp Shooting / Focused Arrow Strike",
-            state,
-            self.shift_open,
-            open,
-        );
-        if !self.shift_open {
-            return section;
-        }
         let commit = self.commit(&server.id);
-        section
+        v_flex()
+            .gap_2()
             .child(option(
                 "shift-on",
-                "Mantiene Shift durante skill + click. AutoPot usa Shift con sus teclas mientras esté activo.",
+                "Sharp Shooting / Focused Arrow Strike",
+                "Mantiene Shift con estas teclas. AutoPot también lo usa mientras tanto.",
                 shift.enabled,
                 busy || keys.is_empty(),
                 move |on, cx| {
-                    commit(cx, Box::new(move |server| set_shift(&mut server.spammer, on)));
+                    commit(
+                        cx,
+                        Box::new(move |server| set_shift(&mut server.spammer, on)),
+                    );
                 },
             ))
             .when(shift.enabled, |section| {
-                section.child(h_flex().gap_1().flex_wrap().children(keys.iter().map(|key| {
-                    let commit = self.commit(&server.id);
-                    let active = shift.trigger_keys.contains(key);
-                    let id = SharedString::from(format!("shift-{key}"));
-                    let toggled = key.clone();
-                    key_cap(id, key.clone(), active, busy, move |cx| {
-                        let key = toggled.clone();
-                        commit(
-                            cx,
-                            Box::new(move |server| {
-                                toggle(&mut server.spammer.shift_mode.trigger_keys, &key);
-                                server.spammer = server.spammer.normalized();
-                            }),
-                        );
-                    })
-                })))
+                section.child(
+                    h_flex()
+                        .gap_1()
+                        .flex_wrap()
+                        .children(keys.iter().map(|key| {
+                            let commit = self.commit(&server.id);
+                            let active = shift.trigger_keys.contains(key);
+                            let id = SharedString::from(format!("shift-{key}"));
+                            let toggled = key.clone();
+                            key_cap(id, key.clone(), active, busy, move |cx| {
+                                let key = toggled.clone();
+                                commit(
+                                    cx,
+                                    Box::new(move |server| {
+                                        toggle(&mut server.spammer.shift_mode.trigger_keys, &key);
+                                        server.spammer = server.spammer.normalized();
+                                    }),
+                                );
+                            })
+                        })),
+                )
             })
     }
 
-    fn render_gear(
-        &self,
-        server: &ServerConfig,
-        busy: bool,
-        mode: Option<&str>,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn render_gear(&self, server: &ServerConfig, busy: bool, cx: &App) -> Div {
         let gear = &server.spammer.gear_switch;
-        let state = gear.enabled.then_some(match mode {
-            Some("atk") => "ATK",
-            Some("def") => "DEF",
-            _ => "activo",
-        });
-        let open = cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.gear_open = !this.gear_open;
-            cx.notify();
-        });
-        let section = section(
-            "gear",
-            "Cambio de equipo ATK / DEF",
-            state,
-            self.gear_open,
-            open,
-        );
-        let Some(fields) = self.fields.as_ref().filter(|_| self.gear_open) else {
+        let section = v_flex().gap_2();
+        let Some(fields) = &self.fields else {
             return section;
         };
         let commit = self.commit(&server.id);
         let section = section.child(option(
             "gear-on",
-            "Al mantener la tecla del spammer equipa ATK; al soltarla, DEF.",
+            "Cambio de equipo ATK / DEF",
+            "Al mantener la tecla equipa ATK; al soltarla, DEF.",
             gear.enabled,
             busy,
             move |on, cx| {
@@ -200,7 +193,7 @@ impl CombatView {
             .map(String::as_str);
         let commit = self.commit(&server.id);
         section
-            .child(picker(
+            .child(h_flex().child(picker(
                 "gear-add",
                 "Agregar tecla",
                 key_options(free),
@@ -216,13 +209,13 @@ impl CombatView {
                         Box::new(move |server| server.spammer.gear_switch.rules.push(rule)),
                     );
                 },
-            ))
+            )))
             .children(
                 gear.rules
                     .iter()
                     .map(|rule| self.render_gear_rule(server, rule, busy)),
             )
-            .child(Dial::row(&fields.gear_delay, "Cambio", busy, cx))
+            .child(Dial::row(&fields.gear_delay, "Espera al cambiar", busy, cx))
     }
 
     fn render_gear_rule(&self, server: &ServerConfig, rule: &GearSwitchRule, busy: bool) -> Div {
@@ -293,61 +286,6 @@ impl CombatView {
             }))
             .child(picker(id("add"), "+ tecla", key_options(free), busy, flip))
     }
-}
-
-/// A row that opens and closes an optional part of the panel.
-fn section(
-    id: &'static str,
-    title: &'static str,
-    state: Option<&'static str>,
-    open: bool,
-    toggle: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
-) -> Div {
-    let icon = if open {
-        IconName::ChevronUp
-    } else {
-        IconName::ChevronDown
-    };
-    v_flex()
-        .gap_2()
-        .pt_2()
-        .border_t_1()
-        .border_color(rgb(LINE))
-        .child(
-            h_flex()
-                .gap_2()
-                .child(caption(title))
-                .when_some(state, |row, state| row.child(note(OK, state)))
-                .child(div().flex_1())
-                .child(
-                    Button::new(id)
-                        .xsmall()
-                        .ghost()
-                        .icon(icon)
-                        .accessibility_label(title)
-                        .on_click(toggle),
-                ),
-        )
-}
-
-fn option(
-    id: &'static str,
-    text: &'static str,
-    on: bool,
-    disabled: bool,
-    change: impl Fn(bool, &mut App) + 'static,
-) -> Div {
-    h_flex()
-        .gap_3()
-        .child(caption(text).flex_1().min_w_0())
-        .child(
-            Switch::new(id)
-                .accessibility_label(text)
-                .checked(on)
-                .color(rgb(OK))
-                .disabled(disabled)
-                .on_change(move |on, _, cx| change(*on, cx)),
-        )
 }
 
 fn toggle(keys: &mut Vec<String>, key: &str) {

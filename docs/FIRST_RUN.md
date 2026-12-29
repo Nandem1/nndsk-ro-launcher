@@ -1,5 +1,8 @@
 # First-run contract and acceptance
 
+> **Before 0.5.0 this launcher used Tauri, React and Node.** Their commands and results below are kept as
+> evidence of that time; the current ones are in [`AGENTS.md`](../AGENTS.md).
+
 This change is based on `baf3272aa7db850d924aa3b3348311a218fd129b` (`v0.2.0`).
 The default at this investigation was nndsk-ro-proton `0.1.0-dev.2`; Wine 7.16 Staging/TkG amd64 is
 the separate per-server fallback. Runtime/client patches and graphics configuration
@@ -262,7 +265,7 @@ Historical evidence: the unpublished local 0.2.0 test build was
    it does not change the launcher, supervisor or game environment contracts.
 
 5. Add the actual client EXE; leave primary nndsk-ro-proton selected, no automation
-   required. Press **Preparar entorno**. Expected stages: host capability check;
+   required. Press **Preparar**. Expected stages: host capability check;
    versioned nndsk/UMU download and integrity; session handshake; Steam Runtime
    versioned download/SHA256/mtree; wineboot; Gecko/graphics/vcredist/d3dx9/fonts;
    audio configuration; owned-process cleanup; **Listo**, then OpenSetup/patcher.

@@ -70,6 +70,7 @@ impl Launcher {
                         this.settings = Some(settings);
                         this.runners = runners;
                         this.log("Runner importado".into());
+                        this.forget_standings();
                         this.check_environment(cx);
                     }
                     Err(error) => this.error = Some(error),

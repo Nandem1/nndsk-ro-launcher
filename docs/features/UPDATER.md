@@ -23,6 +23,9 @@ La CLI escribe:
 Copia el **contenido** del `.pub` a `PUBLIC_KEY` en `crates/ro-launcher-app/src/updater/release.rs`.
 No pongas una ruta de fichero.
 
+La ventana ya no usa Tauri; del proyecto queda sólo este CLI, que firma. Por eso la carpeta y los secretos
+conservan su nombre: es el que el CLI espera.
+
 El launcher exige `version:` en el comentario firmado, así que un `latest.json` que anuncie otra
 versión con un artefacto viejo pero bien firmado se rechaza. El CLI escribe ese campo desde la 2.12;
 `check-release-invariants.mjs` no admite uno anterior ni otra dependencia junto a él.

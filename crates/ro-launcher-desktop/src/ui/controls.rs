@@ -7,7 +7,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
-use gpui_kit::component::{Disableable, Selectable, Sizable, h_flex};
+use gpui_kit::component::{Disableable, Sizable, h_flex};
 use gpui_kit::*;
 
 use super::caption;
@@ -89,7 +89,6 @@ impl Draft {
             })
             .child(
                 Input::new(&this.read(cx).input)
-                    .small()
                     .disabled(disabled)
                     .aria_label(name),
             )
@@ -180,6 +179,8 @@ pub fn picker(
     let pick = Rc::new(pick);
     Button::new(id)
         .small()
+        .h(px(32.))
+        .px_3()
         .outline()
         .label(label.clone())
         .dropdown_caret(true)
@@ -216,7 +217,7 @@ pub fn key_cap(
     let button = Button::new(id)
         .small()
         .label(key)
-        .selected(active)
+        .toggled(active)
         .disabled(disabled)
         .h(px(28.))
         .min_w(px(32.))

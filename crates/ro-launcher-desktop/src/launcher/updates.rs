@@ -6,7 +6,7 @@ use gpui_kit::*;
 use ro_launcher_app::Application;
 use ro_launcher_app::api;
 use ro_launcher_app::host::AppHost;
-use ro_launcher_app::models::update::{UpdatePhase, UpdateSnapshot};
+use ro_launcher_app::models::update::UpdateSnapshot;
 
 use super::Launcher;
 
@@ -73,9 +73,5 @@ impl Launcher {
     /// Nothing may be open or starting while the program is replaced.
     pub fn can_update(&self) -> bool {
         !self.busy() && self.clients.is_empty()
-    }
-
-    pub fn packaged(&self) -> bool {
-        !matches!(self.update, None | Some(UpdatePhase::Unavailable { .. }))
     }
 }

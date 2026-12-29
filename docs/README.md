@@ -8,13 +8,23 @@ La documentación se divide por autoridad, no por la fase en que se implementó:
   asistencia al usuario y evolución de la preparación del entorno.
 - [`PTRACE_SESSION_SUPERVISOR_PLAN.md`](PTRACE_SESSION_SUPERVISOR_PLAN.md): contrato detallado de
   `ro-sessiond`, memoria y lifecycle supervisado.
+- [`NNDSK_RO_PROTON.md`](NNDSK_RO_PROTON.md) y [`WINE_716_RUNTIME.md`](WINE_716_RUNTIME.md): los dos
+  runners que ofrece el launcher.
+- [`FIRST_RUN.md`](FIRST_RUN.md): primer arranque, qué revisar si la preparación falla y su aceptación.
+- [`features/GAME_INSTALLERS.md`](features/GAME_INSTALLERS.md): instalar un juego desde su `.exe`.
 - [`features/DISCORD_RICH_PRESENCE_PLAN.md`](features/DISCORD_RICH_PRESENCE_PLAN.md): diseño de la
   integración Discord Rich Presence.
-- [`FINAL_HARDENING_PLAN.md`](FINAL_HARDENING_PLAN.md): origen de los identificadores `F-xx`. Se
-  retira cuando se cierren sus pendientes externos (§12 y §14).
 - [`features/UPDATER.md`](features/UPDATER.md): firma, custodia de la clave y calificación del updater.
   El corte de versión lo hace `scripts/bump-version.mjs` y el skill `release-ro-launcher`.
 - [`adr/`](adr/): decisiones arquitectónicas y su justificación.
+
+Registros históricos, escritos cuando la ventana era de Tauri. Explican por qué algo es como es; no son
+instrucciones:
+
+- [`FINAL_HARDENING_PLAN.md`](FINAL_HARDENING_PLAN.md): origen de los identificadores `F-xx`. Se
+  retira cuando se cierren sus pendientes externos (§12 y §14).
+- [`LIFECYCLE_RACE_AUDIT.md`](LIFECYCLE_RACE_AUDIT.md) y
+  [`SECURITY_REVIEW_2026-10-21.md`](SECURITY_REVIEW_2026-10-21.md): auditorías de octubre de 2026.
 
 Los contratos de implementación de las fases 0–8 se retiraron después de completarse. Para una
 investigación histórica deben consultarse mediante Git, no copiarse a documentos vigentes.
