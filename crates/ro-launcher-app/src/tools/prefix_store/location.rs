@@ -688,6 +688,44 @@ pub fn proton_runner_vkd3d_companions_available(proton_root: &Path) -> bool {
     })
 }
 
+/// Rebuilding replaces the whole root. It is refused when that root also holds the game: put there
+/// by an installer, or copied by hand into its virtual disk.
+pub fn ensure_rebuild_keeps_game(
+    location: &PrefixLocation,
+    server: Option<&ServerConfig>,
+) -> Result<(), String> {
+    ensure_managed_reset_allowed(location)?;
+    ensure_installation_rebuild_allowed(Path::new(&location.path))?;
+    let Some(server) = server else {
+        return Ok(());
+    };
+    if server.installation.is_some() {
+        return Err("Este servidor conserva una instalación de juego. La reconstrucción está bloqueada para proteger sus archivos y configuración; usa la reparación de componentes".into());
+    }
+    ensure_game_outside(Path::new(&location.path), server)
+}
+
+fn ensure_game_outside(prefix: &Path, server: &ServerConfig) -> Result<(), String> {
+    let root = match std::fs::canonicalize(prefix) {
+        Ok(root) => root,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(format!(
+                "No se pudo verificar dónde está el juego; no se reconstruirá el entorno: {error}"
+            ))
+        }
+    };
+    let files = [Some(&server.executable_path), server.patcher_path.as_ref()];
+    for file in files.into_iter().flatten().map(Path::new) {
+        // A file that is gone still counts by where it says it is.
+        let real = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+        if real.starts_with(&root) || file.starts_with(prefix) {
+            return Err("El juego está dentro de este entorno y se borraría al rearmarlo. Muévelo a otra carpeta y actualiza su ruta en el servidor".into());
+        }
+    }
+    Ok(())
+}
+
 pub fn ensure_managed_reset_allowed(location: &PrefixLocation) -> Result<(), String> {
     if !location.managed || location.scope == PrefixScope::Custom {
         return Err("Por seguridad, el launcher no elimina WINEPREFIX personalizados".to_string());
@@ -827,6 +865,32 @@ mod tests {
     use super::*;
     use serde::Deserialize;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn a_game_inside_the_environment_blocks_its_rebuild() {
+        let base = std::env::temp_dir().join(format!("ro-game-inside-{}", std::process::id()));
+        let (prefix, games) = (base.join("prefix"), base.join("games"));
+        std::fs::create_dir_all(prefix.join("drive_c/RO")).unwrap();
+        std::fs::create_dir_all(&games).unwrap();
+        std::fs::write(prefix.join("drive_c/RO/Ragexe.exe"), "MZ").unwrap();
+        std::fs::write(games.join("Ragexe.exe"), "MZ").unwrap();
+        std::os::unix::fs::symlink(prefix.join("drive_c/RO"), base.join("link")).unwrap();
+        let server = |path: PathBuf| ServerConfig::new("S", path.to_str().unwrap());
+
+        assert!(ensure_game_outside(&prefix, &server(games.join("Ragexe.exe"))).is_ok());
+        for inside in [
+            prefix.join("drive_c/RO/Ragexe.exe"),
+            prefix.join("drive_c/RO/missing.exe"),
+            base.join("link/Ragexe.exe"),
+        ] {
+            assert!(ensure_game_outside(&prefix, &server(inside)).is_err());
+        }
+        let mut patched = server(games.join("Ragexe.exe"));
+        let patcher = prefix.join("drive_c/RO/Ragexe.exe");
+        patched.patcher_path = Some(patcher.to_str().unwrap().into());
+        assert!(ensure_game_outside(&prefix, &patched).is_err());
+        std::fs::remove_dir_all(base).unwrap();
+    }
 
     #[test]
     fn custom_setup_never_bootstraps_missing_external_parents() {

@@ -62,9 +62,12 @@ impl CombatView {
 
     fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(scanner) = &self.scanner {
-            let process = self.launcher.read(cx).playing().and_then(Process::of);
-            // Addresses found in one process say nothing about the next.
-            if process.as_ref() != Some(&scanner.read(cx).process) {
+            let launcher = self.launcher.read(cx);
+            let process = launcher.playing().and_then(Process::of);
+            // Addresses found in one process say nothing about the next, and a tool that is reading
+            // already chose its own.
+            if process.as_ref() != Some(&scanner.read(cx).process) || launcher.combat.reads_memory()
+            {
                 self.close_scanner(cx);
             }
         }

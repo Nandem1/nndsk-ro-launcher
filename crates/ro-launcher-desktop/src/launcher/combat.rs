@@ -10,7 +10,7 @@ use ro_launcher_app::models::spammer::SpammerStatusEvent;
 use ro_tools_core::ClientProfile;
 
 use super::Launcher;
-use crate::saves::Unsaved;
+use crate::saves::{Delivered, Unsaved};
 
 /// What the player asked for. What the tool is really doing is in its status.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -57,6 +57,14 @@ impl Combat {
             let switch = self.switch(tool);
             active == Some(false) && switch.on && !switch.busy
         });
+        // A last word from a tool that is already off says nothing about the current game.
+        let listens = |tool| {
+            let switch = self.switch(tool);
+            switch.on || switch.busy
+        };
+        let autopot = autopot.filter(|_| listens(CombatTool::Autopot));
+        let autobuff = autobuff.filter(|_| listens(CombatTool::Autobuff));
+        let spammer = spammer.filter(|_| listens(CombatTool::Spammer));
         if let Some(status) = autopot {
             self.autopot = status;
         }
@@ -93,8 +101,36 @@ impl Combat {
             CombatTool::Spammer,
         ] {
             let switch = self.switch_mut(tool);
-            if !switch.busy {
-                switch.on = playing && running.contains(&tool);
+            if switch.busy {
+                continue;
+            }
+            switch.on = playing && running.contains(&tool);
+            if !switch.on {
+                self.forget_status(tool);
+            }
+        }
+    }
+
+    /// Keeps only why it stopped.
+    fn forget_status(&mut self, tool: CombatTool) {
+        match tool {
+            CombatTool::Autopot => {
+                self.autopot = AutopotStatusEvent {
+                    error: self.autopot.error.take(),
+                    ..Default::default()
+                }
+            }
+            CombatTool::Autobuff => {
+                self.autobuff = AutobuffStatusEvent {
+                    error: self.autobuff.error.take(),
+                    ..Default::default()
+                }
+            }
+            CombatTool::Spammer => {
+                self.spammer = SpammerStatusEvent {
+                    error: self.spammer.error.take(),
+                    ..Default::default()
+                }
             }
         }
     }
@@ -103,12 +139,22 @@ impl Combat {
         &self.switches[tool as usize]
     }
 
+    /// AutoPot and AutoBuff pick their addresses when they start.
+    pub fn reads_memory(&self) -> bool {
+        [CombatTool::Autopot, CombatTool::Autobuff]
+            .into_iter()
+            .any(|tool| self.switch(tool).on || self.switch(tool).busy)
+    }
+
     fn switch_mut(&mut self, tool: CombatTool) -> &mut Switch {
         &mut self.switches[tool as usize]
     }
 
-    pub fn keep_failures(&mut self, failures: Vec<(CombatTool, String)>) {
-        for (tool, error) in failures {
+    pub fn keep_failures(&mut self, delivered: Delivered) {
+        if self.client.as_ref().map(|client| &client.client_id) != Some(&delivered.client) {
+            return;
+        }
+        for (tool, error) in delivered.failures {
             let switch = self.switch_mut(tool);
             // Switched off meanwhile: there was nothing left to update.
             if switch.on {
@@ -168,8 +214,8 @@ impl Launcher {
         let changes = self.combat.running_changes(&self.servers[index], &edited);
         self.servers[index] = edited;
         let unsaved = Unsaved {
-            servers: self.servers.clone(),
-            changes,
+            tools: changes,
+            ..Unsaved::put(self.servers[index].clone())
         };
         self.write(unsaved, cx);
     }
@@ -194,14 +240,12 @@ impl Launcher {
             busy: true,
             error: None,
         };
+        let asked = client.clone();
         let request = self.backend.run(move |app, host| async move {
-            match (tool, on) {
-                (CombatTool::Autopot, true) => api::start_autopot(host, &app, server).await,
-                (CombatTool::Autopot, false) => api::stop_autopot(&app).await,
-                (CombatTool::Autobuff, true) => api::start_autobuff(host, &app, server).await,
-                (CombatTool::Autobuff, false) => api::stop_autobuff(&app).await,
-                (CombatTool::Spammer, true) => api::start_spammer(host, &app, server).await,
-                (CombatTool::Spammer, false) => api::stop_spammer(&app).await,
+            if on {
+                api::start_tool(host, &app, &asked, tool, server).await
+            } else {
+                api::stop_tool(&app, &asked, tool).await
             }
         });
         cx.notify();

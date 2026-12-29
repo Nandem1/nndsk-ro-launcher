@@ -24,5 +24,5 @@ pub async fn reset_prefix(
     runner: Option<String>,
     operation_id: Option<String>,
 ) -> Result<(), String> {
-    api::reset_prefix(host(app), &state, server, runner, operation_id).await
+    api::reset_prefix(host(app), &state, server, runner, operation_id, None).await
 }

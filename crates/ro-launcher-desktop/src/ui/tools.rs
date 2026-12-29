@@ -32,8 +32,14 @@ enum Change {
     Uninstall,
 }
 
-fn same_files(a: &ServerConfig, b: &ServerConfig) -> bool {
-    a.id == b.id && a.executable_path == b.executable_path && a.patcher_path == b.patcher_path
+/// Whether what was found for one still describes the other. The name helps to find the patcher.
+fn same_client(a: &ServerConfig, b: &ServerConfig) -> bool {
+    a.id == b.id
+        && a.name == b.name
+        && a.executable_path == b.executable_path
+        && a.patcher_path == b.patcher_path
+        && a.launch.strategy == b.launch.strategy
+        && a.launch.require_webview2 == b.launch.require_webview2
 }
 
 impl ToolsView {
@@ -41,7 +47,7 @@ impl ToolsView {
         cx.observe(&launcher, |this, _, cx| {
             let selected = this.launcher.read(cx).selected_server();
             let same = match (selected, &this.subject) {
-                (Some(new), Some(old)) => same_files(new, old),
+                (Some(new), Some(old)) => same_client(new, old),
                 (None, None) => true,
                 _ => false,
             };
@@ -82,13 +88,32 @@ impl ToolsView {
             return;
         };
         let backend = self.launcher.read(cx).backend.clone();
+        let changed = server.id.clone();
         let answer = backend.run(move |_, host| async move {
-            Ok(match change {
-                Change::Install => api::install_dgvoodoo(host, server).await?.status,
-                Change::Uninstall => api::uninstall_dgvoodoo(host, server).await?.status,
-            })
+            match change {
+                Change::Install => api::install_dgvoodoo(host, server).await.map(|_| ()),
+                Change::Uninstall => api::uninstall_dgvoodoo(host, server).await.map(|_| ()),
+            }
         });
-        self.wait(answer, cx);
+        // Overtakes any search on its way: it may have read the folder half changed.
+        self.request += 1;
+        self.busy = true;
+        self.error = None;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = answer.await;
+            this.update(cx, |this, cx| {
+                // Whatever is selected by now may share that folder.
+                this.scan(cx);
+                if this.subject.as_ref().map(|server| &server.id) == Some(&changed) {
+                    this.error = result.err();
+                } else if let Err(error) = result {
+                    this.launcher
+                        .update(cx, |launcher, _| launcher.log(format!("dgVoodoo: {error}")));
+                }
+            })
+        })
+        .detach();
     }
 
     fn wait(

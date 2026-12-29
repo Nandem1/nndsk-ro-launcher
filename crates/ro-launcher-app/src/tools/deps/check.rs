@@ -7,7 +7,7 @@ use crate::models::server::ServerConfig;
 use crate::tools::environment::{self, host};
 use crate::tools::prefix::audio;
 use crate::tools::prefix_store::{
-    ensure_custom_setup_allowed, ensure_managed_path_safe, ensure_managed_reset_allowed,
+    ensure_custom_setup_allowed, ensure_managed_path_safe, ensure_rebuild_keeps_game,
     inspect_prefix, is_dxvk_installed, manifest_matches_stored_location,
     proton_runner_vkd3d_companions_available, proton_vkd3d_companions_available,
     resolve_server_prefix_with_runner, stored_manifest_matches_runner, PrefixScope,
@@ -261,7 +261,7 @@ async fn check_runtime_dependencies(
         incompatible_manifest || (ctx.location.managed && (health.legacy_marker || runner_unknown));
     let rebuild_allowed = requires_rebuild
         && ctx.location.managed
-        && ensure_managed_reset_allowed(&ctx.location).is_ok();
+        && ensure_rebuild_keeps_game(&ctx.location, server.as_ref()).is_ok();
     let can_setup = runner_setup_available
         && required_verbs_available
         && path_safe
@@ -413,7 +413,7 @@ async fn check_runtime_dependencies(
         can_reset: runner_setup_available
             && required_verbs_available
             && runner_vkd3d_ok
-            && ensure_managed_reset_allowed(&ctx.location).is_ok(),
+            && ensure_rebuild_keeps_game(&ctx.location, server.as_ref()).is_ok(),
         checks,
         environment: None,
         runtime_plan: Some(runtime_plan),
@@ -479,7 +479,7 @@ fn managed_runtime_pending(
             .manifest
             .as_ref()
             .is_some_and(|_| !manifest_compatible);
-    let reset_allowed = ensure_managed_reset_allowed(&location).is_ok();
+    let reset_allowed = ensure_rebuild_keeps_game(&location, server).is_ok();
     let needs_local_import = managed_id.is_some_and(|id| {
         crate::tools::artifacts::catalog_descriptor(id).is_some_and(|descriptor| {
             matches!(

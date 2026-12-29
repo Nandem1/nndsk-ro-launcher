@@ -34,7 +34,9 @@ pub use deps::*;
 pub use installations::*;
 pub use launcher::*;
 pub use observations::*;
-pub use play::{launch_prepared, prepare_play, PlayTarget, Preparation};
+pub use play::{
+    launch_prepared, prepare_play, rebuild_environment, repair_environment, PlayTarget, Preparation,
+};
 pub use prefix::*;
 pub use runners::*;
 pub use server_tools::*;

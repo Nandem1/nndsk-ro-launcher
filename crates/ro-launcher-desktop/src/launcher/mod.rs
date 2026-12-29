@@ -12,11 +12,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use futures::channel::oneshot;
 use gpui_kit::*;
-use ro_launcher_app::api::{self, PlayTarget};
+use ro_launcher_app::api::{self, CombatTool, PlayTarget};
 use ro_launcher_app::host::ExitEvent;
 use ro_launcher_app::models::dependency::DependencyStatus;
 use ro_launcher_app::models::game_client::GameClientSnapshot;
+use ro_launcher_app::models::installation::InstallationDraft;
 use ro_launcher_app::models::progress::ProgressEvent;
 use ro_launcher_app::models::runner::RunnerInfo;
 use ro_launcher_app::models::server::ServerConfig;
@@ -30,6 +32,7 @@ pub use play::Rebuild;
 
 /// A tool says it is off slightly before the backend lets go of it.
 const TOOL_SETTLES: Duration = Duration::from_millis(200);
+type Census = (Vec<GameClientSnapshot>, Vec<CombatTool>);
 const BUSY: &str = "Espera a que termine la operación en curso";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,7 +145,7 @@ impl Launcher {
             self.recheck_tools(cx);
         }
         for exit in mail.exits {
-            self.report_exit(exit);
+            self.report_exit(exit, cx);
         }
         if mail.clients_changed {
             self.refresh_clients(cx);
@@ -164,7 +167,8 @@ impl Launcher {
         .detach();
     }
 
-    fn report_exit(&mut self, exit: ExitEvent) {
+    fn report_exit(&mut self, exit: ExitEvent, cx: &mut Context<Self>) {
+        self.recount_observations(cx);
         if exit.requested || exit.code == 0 {
             self.log(format!("{} cerrado", exit.server_name));
         } else {
@@ -186,27 +190,29 @@ impl Launcher {
     fn refresh_clients(&mut self, cx: &mut Context<Self>) {
         self.census += 1;
         let census = self.census;
-        let request = self.backend.run(|app, _| async move {
-            let clients = api::list_game_clients(&app)?;
-            Ok((clients, api::running_tools(&app).await))
-        });
+        let request = self
+            .backend
+            .run(|app, _| async move { api::playing_now(&app).await });
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
-                if census != this.census {
-                    return;
+                if census == this.census {
+                    this.take_census(result);
+                    cx.notify();
                 }
-                match result {
-                    Ok((clients, running)) => {
-                        this.combat.follow(&clients, &running);
-                        this.clients = clients;
-                    }
-                    Err(error) => this.error = Some(error),
-                }
-                cx.notify();
             })
         })
         .detach();
+    }
+
+    fn take_census(&mut self, result: Result<Census, String>) {
+        match result {
+            Ok((clients, running)) => {
+                self.combat.follow(&clients, &running);
+                self.clients = clients;
+            }
+            Err(error) => self.error = Some(error),
+        }
     }
 
     pub fn load(&mut self, cx: &mut Context<Self>) {
@@ -331,37 +337,68 @@ impl Launcher {
                 .position(|server| server.id == id)
                 .ok_or("Ese servidor ya no está en la lista")?,
         };
-        let server = &mut servers[index];
-        edit(server);
-        server.validate_executable_available()?;
+        edit(&mut servers[index]);
+        servers[index].validate_executable_available()?;
+        let server = servers[index].clone();
         let id = server.id.clone();
-        self.save_servers(servers, Some(id), cx);
+        self.save_servers(servers, Some(id), Unsaved::put(server), cx);
         Ok(())
     }
 
-    /// Takes in a server the backend just wrote on its own, and writes the list again: a save that
-    /// was already waiting did not know about it.
-    pub fn adopt(&mut self, server: ServerConfig, cx: &mut Context<Self>) {
-        if !self.loaded() {
-            self.load(cx);
-            return;
+    /// Turns a finished installation into a server. The launcher owns this, not the page that asked:
+    /// the server must show up even if the page was closed or the last step failed.
+    pub fn finish_installation(
+        &mut self,
+        draft: InstallationDraft,
+        executable: String,
+        patcher: Option<String>,
+        cx: &mut Context<Self>,
+    ) -> oneshot::Receiver<Result<(), String>> {
+        let (reply, answer) = oneshot::channel();
+        if self.busy() || !self.loaded() {
+            let _ = reply.send(Err(BUSY.into()));
+            return answer;
         }
-        let id = server.id.clone();
-        self.servers.retain(|known| known.id != id);
-        self.servers.push(server);
-        self.write(Unsaved::servers(self.servers.clone()), cx);
-        self.select(id, cx);
+        self.activity = Activity::Saving;
+        let request = self.backend.run(|app, _| async move {
+            let result = api::confirm_installation(&app, draft.id, executable, patcher).await;
+            let mut servers = api::list_servers(&app)?;
+            servers.retain(|server| server.id == draft.server_id);
+            Ok((result.map(|_| ()), servers.pop()))
+        });
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let (result, added) = match request.await {
+                Ok((result, added)) => (result, added),
+                Err(error) => (Err(error), None),
+            };
+            this.update(cx, |this, cx| {
+                this.activity = Activity::Idle;
+                let known = |id: &str| this.servers.iter().any(|server| server.id == id);
+                if let Some(server) = added.filter(|server| !known(&server.id)) {
+                    let id = server.id.clone();
+                    this.servers.push(server);
+                    this.select(id, cx);
+                }
+                cx.notify();
+            })
+            .ok();
+            let _ = reply.send(result);
+        })
+        .detach();
+        answer
     }
 
     /// Saves without holding the window up.
     fn write(&mut self, unsaved: Unsaved, cx: &mut Context<Self>) {
-        let reaches_tools = unsaved.changes.is_some();
+        let reaches_tools = unsaved.tools.is_some();
         let request = self.backend.save(unsaved);
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
                 match result {
-                    Ok(failures) => this.combat.keep_failures(failures),
+                    Ok(Some(delivered)) => this.combat.keep_failures(delivered),
+                    Ok(None) => {}
                     Err(error) => this.error = Some(format!("No se pudo guardar: {error}")),
                 }
                 if reaches_tools {
@@ -386,7 +423,7 @@ impl Launcher {
             .clone()
             .filter(|selected| selected != id)
             .or_else(|| servers.first().map(|server| server.id.clone()));
-        self.save_servers(servers, selected, cx);
+        self.save_servers(servers, selected, Unsaved::removed(id.into()), cx);
     }
 
     /// Adding or removing keeps the window busy until it is on disk, because playing needs it.
@@ -394,6 +431,7 @@ impl Launcher {
         &mut self,
         servers: Vec<ServerConfig>,
         selected: Option<String>,
+        unsaved: Unsaved,
         cx: &mut Context<Self>,
     ) {
         if self.busy() {
@@ -403,7 +441,7 @@ impl Launcher {
         self.error = None;
         self.servers = servers;
         self.selected = selected;
-        let request = self.backend.save(Unsaved::servers(self.servers.clone()));
+        let request = self.backend.save(unsaved);
         self.finish_save(async { request.await.map(|_| ()) }, |_| {}, cx);
     }
 
@@ -419,12 +457,11 @@ impl Launcher {
             this.update(cx, |this, cx| {
                 this.activity = Activity::Idle;
                 match result {
-                    Ok(()) => {
-                        apply(this);
-                        this.check_environment(cx);
-                    }
+                    Ok(()) => apply(this),
                     Err(error) => this.error = Some(error),
                 }
+                // Also after a failure: what was known belongs to the previous settings.
+                this.check_environment(cx);
                 cx.notify();
             })
         })

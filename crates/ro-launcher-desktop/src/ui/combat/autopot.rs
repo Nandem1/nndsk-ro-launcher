@@ -30,8 +30,7 @@ impl CombatView {
         let status = launcher.combat.autopot.clone();
         let switch = launcher.combat.switch(CombatTool::Autopot).clone();
         let playing = launcher.playing().is_some();
-        // Both tools read the game through this profile, chosen when they start.
-        let reading = playing && (switch.on || launcher.combat.switch(CombatTool::Autobuff).on);
+        let reading = playing && launcher.combat.reads_memory();
         let access = status
             .memory_access
             .or_else(|| launcher.playing().and_then(|client| client.memory_access));

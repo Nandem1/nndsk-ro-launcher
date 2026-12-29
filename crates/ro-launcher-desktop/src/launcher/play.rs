@@ -17,6 +17,13 @@ pub enum Rebuild {
     Repair,
 }
 
+pub struct RebuildPlan {
+    pub kind: Rebuild,
+    /// What a rebuild deletes.
+    pub path: String,
+    pub target: PlayTarget,
+}
+
 impl Launcher {
     /// Values the launch arguments ask for, such as a user name.
     pub fn required_fields(&self) -> Vec<String> {
@@ -43,7 +50,7 @@ impl Launcher {
         self.wanted = Arc::new(AtomicBool::new(true));
         let (wanted, operation) = (self.wanted.clone(), self.operation.clone());
         let preparing = target.clone();
-        let request = self.backend.run(|app, host| async move {
+        let request = self.backend.build(|app, host| async move {
             let still_wanted = || wanted.load(Ordering::Acquire);
             api::prepare_play(host, &app, &preparing, operation, still_wanted).await
         });
@@ -82,17 +89,23 @@ impl Launcher {
         self.log(format!("Lanzando {}...", target.server.name));
         let client_id = uuid::Uuid::new_v4().to_string();
         let request = self.backend.run(|app, host| async move {
-            api::launch_prepared(host, &app, &target, client_id, values).await
+            let result = api::launch_prepared(host, &app, &target, client_id, values).await;
+            Ok((result, api::playing_now(&app).await))
         });
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
                 this.activity = Activity::Idle;
+                let result = result.and_then(|(launched, census)| {
+                    // Together with the launch: until then its server could be removed.
+                    this.census += 1;
+                    this.take_census(census);
+                    launched
+                });
                 if let Err(error) = result {
                     this.log(error.clone());
                     this.error = Some(error);
                 }
-                this.refresh_clients(cx);
                 cx.notify();
             })
         })
@@ -115,24 +128,40 @@ impl Launcher {
         }
     }
 
-    /// Runs what the player confirmed, unless the window has moved on since the question.
-    pub fn start_rebuild(&mut self, server: &str, rebuild: Rebuild, cx: &mut Context<Self>) {
-        if self.selected.as_deref() != Some(server) || self.rebuild() != Some(rebuild) {
+    /// What the player is about to be asked, tied to exactly what is on screen.
+    pub fn plan_rebuild(&self) -> Option<RebuildPlan> {
+        let Environment::Known(status) = &self.environment else {
+            return None;
+        };
+        Some(RebuildPlan {
+            kind: self.rebuild()?,
+            path: status.prefix_path.clone(),
+            target: self.target()?,
+        })
+    }
+
+    /// Runs what the player confirmed. The backend refuses if the settings or the directory are no
+    /// longer the ones in the question.
+    pub fn start_rebuild(&mut self, plan: RebuildPlan, cx: &mut Context<Self>) {
+        if self.selected.as_ref() != Some(&plan.target.server.id)
+            || self.rebuild() != Some(plan.kind)
+        {
             return;
         }
-        let Some(target) = self.target() else { return };
         self.activity = Activity::Preparing;
         self.progress = None;
         self.error = None;
         self.operation = uuid::Uuid::new_v4().to_string();
-        let operation = Some(self.operation.clone());
-        let name = target.server.name.clone();
+        let operation = self.operation.clone();
+        let name = plan.target.server.name.clone();
         self.log(format!("Rearmando el entorno de {name}..."));
-        let request = self.backend.run(move |app, host| async move {
-            let (server, runner) = (Some(target.server), Some(target.default_runner));
-            match rebuild {
-                Rebuild::Reset => api::reset_prefix(host, &app, server, runner, operation).await,
-                Rebuild::Repair => api::setup_prefix(host, &app, server, runner, operation).await,
+        let request = self.backend.build(move |app, host| async move {
+            let RebuildPlan { kind, path, target } = plan;
+            match kind {
+                Rebuild::Reset => {
+                    api::rebuild_environment(host, &app, &target, path, operation).await
+                }
+                Rebuild::Repair => api::repair_environment(host, &app, &target, operation).await,
             }
         });
         cx.notify();

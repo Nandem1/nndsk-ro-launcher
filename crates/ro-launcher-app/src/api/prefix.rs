@@ -8,7 +8,7 @@ use crate::tools::environment::ensure_selected_runtime_for_preparation;
 use crate::tools::prefix;
 use crate::tools::prefix_store::recover_interrupted_prefix;
 use crate::tools::prefix_store::{
-    ensure_custom_setup_allowed, ensure_managed_path_safe, ensure_managed_reset_allowed,
+    ensure_custom_setup_allowed, ensure_managed_path_safe, ensure_rebuild_keeps_game,
     inspect_prefix, manifest_matches_stored_location, proton_runner_vkd3d_companions_available,
     stored_manifest_matches_runner, PREFIX_SCHEMA_V3, PREFIX_SCHEMA_VERSION,
 };
@@ -121,30 +121,26 @@ async fn setup_prefix_owned(
         }
     }
     if rebuild_managed {
-        ensure_managed_reset_allowed(&ctx.location)?;
+        ensure_rebuild_keeps_game(&ctx.location, server.as_ref())?;
         return prefix::reset_runtime_prefix(&app, &game, &sessions, &ctx, requirements).await;
     }
     prefix::setup_runtime_prefix(&app, &game, &sessions, &ctx, requirements).await
 }
 
+/// `confirmed_path` is the directory the player agreed to delete, when the host asked.
 pub async fn reset_prefix(
     app: AppHost,
     state: &Application,
     server: Option<ServerConfig>,
     runner: Option<String>,
     operation_id: Option<String>,
+    confirmed_path: Option<String>,
 ) -> Result<(), String> {
-    if server
-        .as_ref()
-        .is_some_and(|server| server.installation.is_some())
-    {
-        return Err("Este servidor conserva una instalación de juego. La reconstrucción está bloqueada para proteger sus archivos y configuración; usa la reparación de componentes".into());
-    }
     let game = state.game.clone();
     let sessions = state.sessions.clone();
     prefix::run_prefix_operation(
         operation_id,
-        reset_prefix_owned(app, game, sessions, server, runner),
+        reset_prefix_owned(app, game, sessions, server, runner, confirmed_path),
     )
     .await
 }
@@ -155,6 +151,7 @@ async fn reset_prefix_owned(
     sessions: RunnerSessionRegistry,
     server: Option<ServerConfig>,
     runner: Option<String>,
+    confirmed_path: Option<String>,
 ) -> Result<(), String> {
     ensure_selected_runtime_for_preparation(
         &app,
@@ -163,9 +160,16 @@ async fn reset_prefix_owned(
     )
     .await?;
     let ctx = resolve_recovered_context(server.as_ref(), runner.clone()).await?;
+    // Recovery may have moved the binding since the player was shown what would be deleted.
+    if confirmed_path.is_some_and(|path| path != ctx.prefix) {
+        return Err(format!(
+            "El entorno del servidor ahora está en {}. No se borró nada; revisa y vuelve a confirmar",
+            ctx.prefix
+        ));
+    }
     let requirements = runtime_requirements(server.as_ref(), &ctx, runner.as_deref())?;
     validate_requirement_support(&ctx, requirements)?;
-    ensure_managed_reset_allowed(&ctx.location)?;
+    ensure_rebuild_keeps_game(&ctx.location, server.as_ref())?;
     prefix::reset_runtime_prefix(&app, &game, &sessions, &ctx, requirements).await
 }
 

@@ -85,6 +85,44 @@ pub async fn prepare_play(
     .await
 }
 
+/// Deletes and builds again the environment at `path`, which the player confirmed.
+pub async fn rebuild_environment(
+    app: AppHost,
+    state: &Application,
+    target: &PlayTarget,
+    path: String,
+    operation_id: String,
+) -> Result<(), String> {
+    target.ensure_saved(state)?;
+    super::reset_prefix(
+        app,
+        state,
+        Some(target.server.clone()),
+        target.runner(),
+        Some(operation_id),
+        Some(path),
+    )
+    .await
+}
+
+/// Installs what an existing environment lacks. Deletes nothing.
+pub async fn repair_environment(
+    app: AppHost,
+    state: &Application,
+    target: &PlayTarget,
+    operation_id: String,
+) -> Result<(), String> {
+    target.ensure_saved(state)?;
+    super::setup_prefix(
+        app,
+        state,
+        Some(target.server.clone()),
+        target.runner(),
+        Some(operation_id),
+    )
+    .await
+}
+
 pub async fn launch_prepared(
     app: AppHost,
     state: &Application,

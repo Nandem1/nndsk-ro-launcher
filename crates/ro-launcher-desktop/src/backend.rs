@@ -4,17 +4,18 @@
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use ro_launcher_app::Application;
-use ro_launcher_app::api::{self, CombatTool};
+use ro_launcher_app::api;
 use ro_launcher_app::host::{AppEvent, AppHost, HostAdapter};
 use ro_launcher_app::models::update::UpdateUnavailableReason;
 use tokio::runtime::Runtime;
 use tokio_util::task::TaskTracker;
 
 use crate::inbox::{Inbox, Outbox, pair};
-use crate::saves::{Saves, Unsaved};
+use crate::saves::{Delivered, Saves, Unsaved};
 
 #[derive(Clone)]
 pub struct Backend {
@@ -23,12 +24,16 @@ pub struct Backend {
     saves: Arc<Saves>,
     /// Everything the window asked for that has not finished.
     operations: TaskTracker,
+    /// The ones among them that are changing an environment.
+    building: TaskTracker,
+    scans: Arc<tokio::sync::Mutex<()>>,
     runtime: Arc<Runtime>,
 }
 
 /// How long closing waits for an operation to finish or undo itself. Whatever is left after that is
 /// recovered the next time the environment is used.
-const SETTLE: Duration = Duration::from_secs(5);
+const SETTLES: Duration = Duration::from_secs(5);
+const BUILD_SETTLES: Duration = Duration::from_secs(30);
 
 struct Adapter(Outbox);
 
@@ -63,6 +68,8 @@ impl Backend {
             app: Arc::new(Application::new(env!("CARGO_PKG_VERSION"))),
             saves: Arc::default(),
             operations: TaskTracker::new(),
+            building: TaskTracker::new(),
+            scans: Arc::default(),
             runtime: Arc::new(runtime),
         };
         (backend, inbox)
@@ -107,43 +114,102 @@ impl Backend {
         }
     }
 
-    /// Writes the server list and then hands the changed settings to the tools that are running.
-    /// Saves happen one by one and in order; a burst of edits collapses into the last one.
-    pub fn save(
+    /// For operations that change an environment. Closing waits longer for them: one repaired in
+    /// place has to be put back in order by the same programs that closing would stop.
+    pub fn build<T, F, O>(
         &self,
-        unsaved: Unsaved,
-    ) -> impl Future<Output = Result<Vec<(CombatTool, String)>, String>> + use<> {
-        self.saves.post(unsaved);
-        let saves = self.saves.clone();
-        self.run(|app, host| async move {
-            let written = saves
-                .write(|servers| api::save_servers(&app, servers))
-                .await?;
-            Ok(match written {
-                Some(changes) => api::update_running_tools(host, &app, changes).await,
-                None => Vec::new(),
-            })
+        operation: O,
+    ) -> impl Future<Output = Result<T, String>> + use<T, F, O>
+    where
+        O: FnOnce(Arc<Application>, AppHost) -> F,
+        T: Send + 'static,
+        F: Future<Output = Result<T, String>> + Send + 'static,
+    {
+        let building = self.building.token();
+        self.run(|app, host| {
+            let work = operation(app, host);
+            async move {
+                let _building = building;
+                work.await
+            }
         })
     }
 
-    /// Takes effect before returning, so it can never cancel the search that comes next.
+    /// Memory searches take turns. One that was cancelled leaves nothing behind for the next, even
+    /// if it had not started when it was cancelled.
+    pub fn scan<T, F, O>(
+        &self,
+        cancelled: Arc<AtomicBool>,
+        operation: O,
+    ) -> impl Future<Output = Result<T, String>> + use<T, F, O>
+    where
+        O: FnOnce(Arc<Application>, AppHost) -> F + Send + 'static,
+        T: Send + 'static,
+        F: Future<Output = Result<T, String>> + Send + 'static,
+    {
+        let turns = self.scans.clone();
+        self.run(|app, host| async move {
+            let _turn = turns.lock().await;
+            let gone = || cancelled.load(Ordering::Acquire);
+            if gone() {
+                return Err("Búsqueda cancelada".into());
+            }
+            let result = operation(app.clone(), host).await;
+            if gone() {
+                api::cancel_autopot_memory_scan(&app);
+            }
+            result
+        })
+    }
+
+    /// Writes the edits and then hands the changed settings to the tools that are running. A burst
+    /// of edits collapses into the last one.
+    pub fn save(
+        &self,
+        unsaved: Unsaved,
+    ) -> impl Future<Output = Result<Option<Delivered>, String>> + use<> {
+        self.saves.post(unsaved);
+        let saves = self.saves.clone();
+        self.run(|app, host| async move {
+            saves
+                .write(
+                    |servers| api::change_servers(&app, servers),
+                    |tools| api::update_running_tools(host, &app, tools),
+                )
+                .await
+        })
+    }
+
+    /// Takes effect before returning.
     pub fn cancel_memory_scan(&self) {
         api::cancel_autopot_memory_scan(&self.app);
     }
 
-    /// Writes what is still unsaved, stops everything, and gives running operations a moment to
-    /// finish or undo what they were doing.
+    /// Writes what is still unsaved, lets a change to an environment finish, stops everything, and
+    /// gives the other operations a moment to notice.
     pub fn shutdown(&self) {
         self.runtime.block_on(async {
-            let last = self
-                .saves
-                .write(|servers| api::save_servers(&self.app, servers));
+            // The tools are about to stop: only the disk matters now.
+            let last = self.saves.write(
+                |servers| api::change_servers(&self.app, servers),
+                async |_| Vec::new(),
+            );
             if let Err(error) = last.await {
                 eprintln!("[ro-launcher] last changes not saved: {error}");
             }
+            settle(&self.building, BUILD_SETTLES, "environment change").await;
             self.app.shutdown().await;
-            self.operations.close();
-            let _ = tokio::time::timeout(SETTLE, self.operations.wait()).await;
+            settle(&self.operations, SETTLES, "operation").await;
         });
+    }
+}
+
+async fn settle(tasks: &TaskTracker, limit: Duration, what: &str) {
+    tasks.close();
+    if tokio::time::timeout(limit, tasks.wait()).await.is_err() {
+        eprintln!(
+            "[ro-launcher] closing with {} {what}(s) unfinished after {limit:?}",
+            tasks.len()
+        );
     }
 }

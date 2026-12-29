@@ -16,6 +16,15 @@ pub async fn start_autopot(
     server: ServerConfig,
 ) -> Result<(), String> {
     let _tool_lifecycle = state.tool_lifecycle.lock().await;
+    start_autopot_locked(app, state, server).await
+}
+
+/// The caller holds `tool_lifecycle`.
+pub(super) async fn start_autopot_locked(
+    app: AppHost,
+    state: &Application,
+    server: ServerConfig,
+) -> Result<(), String> {
     server.validate_executable_available()?;
     state.game.sole_running_pid_for(&server.id)?;
 

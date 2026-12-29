@@ -45,39 +45,43 @@ impl Installations {
         self.drafts.iter().find(|draft| draft.id == id)
     }
 
+    /// Reads the list again. Only the latest answer counts.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.ask(|_, _| Ok(()), cx).detach();
+        self.request += 1;
+        let request = self.request;
+        let answer = self.backend.run_blocking(api::list_installations);
+        cx.spawn(async move |this, cx| {
+            let drafts = answer.await;
+            this.update(cx, |this, cx| {
+                if request != this.request {
+                    return;
+                }
+                match drafts {
+                    Ok(drafts) => {
+                        this.drafts = drafts;
+                        this.error = None;
+                    }
+                    Err(error) => this.error = Some(error),
+                }
+                this.watch(cx);
+                cx.notify();
+            })
+        })
+        .detach();
     }
 
-    /// Runs a change and then reads the whole list again.
+    /// Runs a change and then reads the list: only a reading that starts after the change is sure to
+    /// include it.
     pub fn ask<T: Send + 'static>(
         &mut self,
         change: impl FnOnce(&Application, AppHost) -> Result<T, String> + Send + 'static,
         cx: &mut Context<Self>,
     ) -> Task<Result<T, String>> {
-        self.request += 1;
-        let request = self.request;
         let host = self.backend.host.clone();
-        let answer = self.backend.run_blocking(move |app| {
-            let changed = change(app, host);
-            Ok((changed, api::list_installations(app)))
-        });
+        let answer = self.backend.run_blocking(move |app| change(app, host));
         cx.spawn(async move |this, cx| {
-            let (changed, drafts) = answer.await?;
-            this.update(cx, |this, cx| {
-                if request == this.request {
-                    match drafts {
-                        Ok(drafts) => {
-                            this.drafts = drafts;
-                            this.error = None;
-                        }
-                        Err(error) => this.error = Some(error),
-                    }
-                    this.watch(cx);
-                    cx.notify();
-                }
-            })
-            .ok();
+            let changed = answer.await;
+            this.update(cx, |this, cx| this.refresh(cx)).ok();
             changed
         })
     }

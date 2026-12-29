@@ -214,18 +214,22 @@ impl InstallView {
     }
 
     fn finish(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.id.clone() else { return };
+        let id = self.id.as_deref();
+        let Some(draft) = id.and_then(|id| self.installations.read(cx).get(id).cloned()) else {
+            return;
+        };
         let executable = self.executable.read(cx).value().trim().to_string();
         let patcher = Some(self.patcher.read(cx).value().trim().to_string());
         let patcher = patcher.filter(|path| !path.is_empty());
-        let backend = self.launcher.read(cx).backend.clone();
-        let answer = backend.run(|app, _| async move {
-            api::confirm_installation(&app, id, executable, patcher).await
+        let answer = self.launcher.update(cx, |launcher, cx| {
+            launcher.finish_installation(draft, executable, patcher, cx)
         });
-        let task = cx.spawn(async move |_, _| answer.await);
-        self.wait(task, window, cx, |this, server, _, cx| {
-            this.launcher
-                .update(cx, |launcher, cx| launcher.adopt(server, cx));
+        let task = cx.spawn(async move |_, _| {
+            answer
+                .await
+                .unwrap_or_else(|_| Err("La ventana se está cerrando".into()))
+        });
+        self.wait(task, window, cx, |this, (), _, cx| {
             this.installations
                 .update(cx, |installations, cx| installations.refresh(cx));
             cx.emit(DismissEvent);

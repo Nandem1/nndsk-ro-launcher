@@ -1,12 +1,15 @@
 //! Settings that apply to every server, and the local record of past runs.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use gpui_kit::*;
 use ro_launcher_app::api;
 use ro_launcher_app::models::settings::AppSettings;
 
 use super::{Activity, Launcher};
+
+const RUN_IS_RECORDED: Duration = Duration::from_secs(2);
 
 impl Launcher {
     /// The default runner stays put while something is using it.
@@ -47,9 +50,15 @@ impl Launcher {
         self.error = None;
         let request = self.backend.run(|app, _| async move {
             let archive = archive.to_string_lossy().into_owned();
-            settings.default_runner = api::import_managed_runtime_archive(archive).await?;
-            api::save_settings(&app, settings.clone()).await?;
-            Ok((settings, api::list_runners().await?))
+            let imported = api::import_managed_runtime_archive(archive).await?;
+            let runners = api::list_runners().await?;
+            // Older packages can be imported for the environments that still use them, but only the
+            // runners on offer may be chosen.
+            if runners.iter().any(|runner| runner.path == imported) {
+                settings.default_runner = imported;
+                api::save_settings(&app, settings.clone()).await?;
+            }
+            Ok((settings, runners))
         });
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -67,6 +76,15 @@ impl Launcher {
                 }
                 cx.notify();
             })
+        })
+        .detach();
+    }
+
+    /// The run is written down a moment after the game closes.
+    pub(super) fn recount_observations(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(RUN_IS_RECORDED).await;
+            this.update(cx, |this, cx| this.count_observations(cx))
         })
         .detach();
     }

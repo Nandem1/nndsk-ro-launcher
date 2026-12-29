@@ -117,16 +117,11 @@ impl Shell {
     }
 
     fn confirm_rebuild(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {
-        let launcher = self.launcher.read(cx);
-        let (Some(rebuild), Some(server), Environment::Known(status)) = (
-            launcher.rebuild(),
-            launcher.selected_server(),
-            &launcher.environment,
-        ) else {
+        let Some(plan) = self.launcher.read(cx).plan_rebuild() else {
             return;
         };
-        let (id, name, path) = (server.id.clone(), &server.name, &status.prefix_path);
-        let (question, detail, action) = match rebuild {
+        let (name, path) = (&plan.target.server.name, &plan.path);
+        let (question, detail, action) = match plan.kind {
             Rebuild::Reset => (
                 format!("¿Rearmar el entorno de {name}?"),
                 format!("Se borra únicamente {path} y se vuelve a construir. Tu juego no se toca."),
@@ -146,7 +141,7 @@ impl Shell {
             cx,
             move |this: &mut Self, cx| {
                 this.launcher.update(cx, |launcher, cx| {
-                    launcher.start_rebuild(&id, rebuild, cx);
+                    launcher.start_rebuild(plan, cx);
                 });
             },
         );

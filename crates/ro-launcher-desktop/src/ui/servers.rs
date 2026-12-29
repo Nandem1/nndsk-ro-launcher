@@ -24,6 +24,7 @@ impl Shell {
             .unfinished()
             .map(|draft| (draft.id.clone(), draft.name.clone(), draft.status))
             .collect();
+        let failed = self.installations.read(cx).error.clone();
         let empty = servers.is_empty() && installing.is_empty();
         let mut rows = Vec::with_capacity(servers.len());
         for (id, name) in servers {
@@ -60,7 +61,20 @@ impl Shell {
                         ))
                     })
                     .children(rows)
-                    .children(installing),
+                    .children(installing)
+                    .when_some(failed, |list, error| {
+                        list.child(caption(error).text_color(rgb(BAD))).child(
+                            h_flex().child(
+                                Button::new("retry-installations")
+                                    .xsmall()
+                                    .label("Volver a leer las instalaciones")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.installations
+                                            .update(cx, |all, cx| all.refresh(cx));
+                                    })),
+                            ),
+                        )
+                    }),
             )
             .child(
                 Button::new("add-server")

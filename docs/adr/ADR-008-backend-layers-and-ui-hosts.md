@@ -57,8 +57,12 @@ Reglas de esa ventana:
   recién preparado nunca abre el juego solo, y ambas fallan si la configuración guardada cambió.
 - Agregar o quitar un servidor espera al disco. Los ajustes se ven al instante y se escriben en orden; una
   escritura fallida queda pendiente y se reintenta. Si la lista no se pudo leer, no se escribe.
+- La ventana manda sólo los servidores que cambiaron (`api::change_servers`), nunca la lista completa: así no
+  puede deshacer lo que agregó una instalación.
+- Rearmar lleva la configuración y la carpeta que el jugador confirmó, y se rechaza si el juego está dentro.
 - Un cambio de ajustes lleva el cliente para el que se hizo: nunca llega a otro juego.
 - Los interruptores muestran lo que el backend dice que está corriendo, y lo encendido siempre se puede
   apagar.
-- Al cerrar se guarda, se detiene todo y se espera un momento a que las operaciones terminen.
+- Al cerrar se guarda, se deja terminar un cambio de entorno en curso, se detiene todo y se espera un
+  momento al resto.
 - Los benchmarks A/B siguen en el backend, pero no tienen pantalla aquí.

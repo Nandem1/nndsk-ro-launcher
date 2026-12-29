@@ -2,6 +2,8 @@
 //! in the game, and types it again until one address is left.
 
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -74,6 +76,7 @@ pub(super) struct Scanner {
     previous: Option<String>,
     found: Found,
     busy: bool,
+    cancelled: Arc<AtomicBool>,
     error: Option<String>,
 }
 
@@ -114,6 +117,7 @@ impl Scanner {
                 ..Default::default()
             },
             busy: false,
+            cancelled: Arc::default(),
             error: None,
         };
         let first = if known.is_some() {
@@ -126,6 +130,7 @@ impl Scanner {
     }
 
     pub(super) fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
         self.backend.cancel_memory_scan();
     }
 
@@ -170,7 +175,9 @@ impl Scanner {
         let (step, found) = (self.step, self.found.clone());
         let request = self
             .backend
-            .run(move |app, host| async move { search(&app, host, step, value, found).await });
+            .scan(self.cancelled.clone(), move |app, host| async move {
+                search(&app, host, step, value, found).await
+            });
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = request.await;
