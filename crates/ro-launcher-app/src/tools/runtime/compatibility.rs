@@ -660,7 +660,9 @@ mod tests {
         assert!(check
             .message
             .contains("se probó con nndsk-ro-proton 0.1.0-dev.1"));
-        assert!(check.message.contains("usa nndsk-ro-proton 0.1.0-dev.3"));
+        assert!(check
+            .message
+            .ends_with(crate::tools::runners::MANAGED_RUNNER_LABEL));
         assert!(check
             .remediation
             .unwrap()
