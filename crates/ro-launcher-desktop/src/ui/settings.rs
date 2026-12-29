@@ -101,6 +101,7 @@ impl Shell {
                         ),
                 )
             })
+            .child(self.render_updates(cx))
     }
 
     fn import_runner(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {

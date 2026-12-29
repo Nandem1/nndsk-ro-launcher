@@ -1,11 +1,12 @@
 //! What the window shows and the actions behind its buttons. No drawing here.
 //!
 //! This file holds the state, the server list and the environment check. The rest of the actions
-//! are in `play`, `settings` and `combat`.
+//! are in `play`, `settings`, `combat` and `updates`.
 
 mod combat;
 mod play;
 mod settings;
+mod updates;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -23,6 +24,8 @@ use ro_launcher_app::models::progress::ProgressEvent;
 use ro_launcher_app::models::runner::RunnerInfo;
 use ro_launcher_app::models::server::ServerConfig;
 use ro_launcher_app::models::settings::AppSettings;
+use ro_launcher_app::models::update::UpdatePhase;
+use ro_launcher_app::updater::ReleaseChannel;
 
 use crate::backend::Backend;
 use crate::inbox::{Inbox, MAX_LOG_LINES, Mail};
@@ -72,6 +75,9 @@ pub struct Launcher {
     /// Runs of the game recorded on this computer.
     pub observations: usize,
     pub combat: Combat,
+    /// Where a new version of the launcher stands. `None` until the first answer.
+    pub update: Option<UpdatePhase>,
+    channel: Result<Arc<ReleaseChannel>, String>,
     operation: String,
     /// Cleared when the selection changes, so a pending preparation does not start building.
     wanted: Arc<AtomicBool>,
@@ -91,6 +97,7 @@ impl Drop for Launcher {
 
 impl Launcher {
     pub fn new(backend: Backend, inbox: Inbox, cx: &mut Context<Self>) -> Self {
+        let channel = backend.release_channel();
         let mut launcher = Self {
             backend,
             servers: Vec::new(),
@@ -106,6 +113,8 @@ impl Launcher {
             logged: 0,
             observations: 0,
             combat: Combat::new(),
+            update: None,
+            channel,
             operation: String::new(),
             wanted: Arc::new(AtomicBool::new(true)),
             check: 0,
@@ -114,6 +123,7 @@ impl Launcher {
         };
         launcher.listen(inbox, cx);
         launcher.load(cx);
+        launcher.check_update(cx);
         launcher
     }
 
@@ -143,6 +153,9 @@ impl Launcher {
             .receive(mail.autopot, mail.autobuff, mail.spammer)
         {
             self.recheck_tools(cx);
+        }
+        if mail.update.is_some() {
+            self.update = mail.update;
         }
         for exit in mail.exits {
             self.report_exit(exit, cx);

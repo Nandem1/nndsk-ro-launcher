@@ -46,7 +46,7 @@ export function nextVersion(current, spec) {
 export function cargoPackageVersion(toml) {
   const match = toml.match(/^version\s*=\s*"([^"]+)"/m)
   if (!match) {
-    throw new Error('no package version in src-tauri/Cargo.toml')
+    throw new Error('no package version in Cargo.toml')
   }
   return match[1]
 }
@@ -56,6 +56,9 @@ export function readAppVersion(files) {
     'package.json': files.packageJson.version,
     'src-tauri/tauri.conf.json': files.tauriConf.version,
     'src-tauri/Cargo.toml': cargoPackageVersion(files.cargoToml),
+    'crates/ro-launcher-desktop/Cargo.toml': cargoPackageVersion(
+      files.desktopToml,
+    ),
   }
   const unique = new Set(Object.values(versions))
   if (unique.size !== 1) {
@@ -74,6 +77,10 @@ function loadRepoFiles() {
     packageLock: readFileSync(join(root, 'package-lock.json'), 'utf8'),
     tauriConf: readJson(join(root, 'src-tauri', 'tauri.conf.json')),
     cargoToml: readFileSync(join(root, 'src-tauri', 'Cargo.toml'), 'utf8'),
+    desktopToml: readFileSync(
+      join(root, 'crates', 'ro-launcher-desktop', 'Cargo.toml'),
+      'utf8',
+    ),
     cargoLock: readFileSync(join(root, 'Cargo.lock'), 'utf8'),
   }
 }
@@ -100,12 +107,21 @@ export function applyVersion(files, from, to) {
     `version = "${to}"`,
     'src-tauri/Cargo.toml package version',
   )
-  const cargoLock = replaceOnce(
-    files.cargoLock,
-    `name = "ro-launcher"\nversion = "${from}"`,
-    `name = "ro-launcher"\nversion = "${to}"`,
-    'Cargo.lock ro-launcher version',
+  const desktopToml = replaceOnce(
+    files.desktopToml,
+    `\nversion = "${from}"\n`,
+    `\nversion = "${to}"\n`,
+    'crates/ro-launcher-desktop/Cargo.toml package version',
   )
+  let cargoLock = files.cargoLock
+  for (const name of ['ro-launcher', 'ro-launcher-desktop']) {
+    cargoLock = replaceOnce(
+      cargoLock,
+      `name = "${name}"\nversion = "${from}"`,
+      `name = "${name}"\nversion = "${to}"`,
+      `Cargo.lock ${name} version`,
+    )
+  }
   let packageLock = replaceOnce(
     files.packageLock,
     `"name": "ro-launcher",\n  "version": "${from}"`,
@@ -118,7 +134,7 @@ export function applyVersion(files, from, to) {
     `"name": "ro-launcher",\n      "version": "${to}"`,
     'package-lock.json workspace version',
   )
-  return { packageJson, packageLock, tauriConf, cargoToml, cargoLock }
+  return { packageJson, packageLock, tauriConf, cargoToml, desktopToml, cargoLock }
 }
 
 function writeRepoFiles(files) {
@@ -132,6 +148,10 @@ function writeRepoFiles(files) {
     `${JSON.stringify(files.tauriConf, null, 2)}\n`,
   )
   writeFileSync(join(root, 'src-tauri', 'Cargo.toml'), files.cargoToml)
+  writeFileSync(
+    join(root, 'crates', 'ro-launcher-desktop', 'Cargo.toml'),
+    files.desktopToml,
+  )
   writeFileSync(join(root, 'Cargo.lock'), files.cargoLock)
 }
 
@@ -142,7 +162,8 @@ function printHelp() {
   node scripts/bump-version.mjs <patch|minor|major|X.Y.Z>
 
 Writes the same version to package.json, package-lock.json,
-src-tauri/tauri.conf.json, src-tauri/Cargo.toml, and Cargo.lock.
+src-tauri/tauri.conf.json, src-tauri/Cargo.toml,
+crates/ro-launcher-desktop/Cargo.toml, and Cargo.lock.
 Then runs scripts/check-release-invariants.mjs.
 `)
 }

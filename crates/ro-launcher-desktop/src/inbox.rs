@@ -14,6 +14,7 @@ use ro_launcher_app::models::autobuff::AutobuffStatusEvent;
 use ro_launcher_app::models::autopot::AutopotStatusEvent;
 use ro_launcher_app::models::progress::ProgressEvent;
 use ro_launcher_app::models::spammer::SpammerStatusEvent;
+use ro_launcher_app::models::update::UpdatePhase;
 
 pub const MAX_LOG_LINES: usize = 500;
 
@@ -26,6 +27,7 @@ pub struct Mail {
     pub autopot: Option<AutopotStatusEvent>,
     pub autobuff: Option<AutobuffStatusEvent>,
     pub spammer: Option<SpammerStatusEvent>,
+    pub update: Option<UpdatePhase>,
 }
 
 #[derive(Clone)]
@@ -71,8 +73,7 @@ impl Outbox {
                 AppEvent::AutopotStatus(status) => mail.autopot = Some(status),
                 AppEvent::AutobuffStatus(status) => mail.autobuff = Some(status),
                 AppEvent::SpammerStatus(status) => mail.spammer = Some(status),
-                // The window has no updater yet.
-                AppEvent::Update(_) => return,
+                AppEvent::Update(update) => mail.update = Some(update.phase),
             }
         }
         // A full channel means a wake-up is already pending and will find this mail too.

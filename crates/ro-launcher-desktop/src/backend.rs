@@ -2,19 +2,21 @@
 //! awaits the result.
 
 use std::future::Future;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use ro_launcher_app::Application;
 use ro_launcher_app::api;
 use ro_launcher_app::host::{AppEvent, AppHost, HostAdapter};
 use ro_launcher_app::models::update::UpdateUnavailableReason;
+use ro_launcher_app::updater::{RelaunchAdmission, ReleaseChannel};
 use tokio::runtime::Runtime;
 use tokio_util::task::TaskTracker;
 
 use crate::inbox::{Inbox, Outbox, pair};
+use crate::package;
 use crate::saves::{Delivered, Saves, Unsaved};
 
 #[derive(Clone)]
@@ -27,6 +29,7 @@ pub struct Backend {
     /// The ones among them that are changing an environment.
     building: TaskTracker,
     scans: Arc<tokio::sync::Mutex<()>>,
+    relaunch: Arc<OnceLock<(PathBuf, RelaunchAdmission)>>,
     runtime: Arc<Runtime>,
 }
 
@@ -51,8 +54,7 @@ impl HostAdapter for Adapter {
     }
 
     fn packaged_appimage(&self) -> Result<PathBuf, UpdateUnavailableReason> {
-        // There is no signed package for this window yet.
-        Err(UpdateUnavailableReason::NotPackaged)
+        package::appimage()
     }
 }
 
@@ -70,6 +72,7 @@ impl Backend {
             operations: TaskTracker::new(),
             building: TaskTracker::new(),
             scans: Arc::default(),
+            relaunch: Arc::default(),
             runtime: Arc::new(runtime),
         };
         (backend, inbox)
@@ -178,6 +181,24 @@ impl Backend {
                 )
                 .await
         })
+    }
+
+    pub fn release_channel(&self) -> Result<Arc<ReleaseChannel>, String> {
+        ReleaseChannel::new(self.host.clone(), env!("CARGO_PKG_VERSION")).map(Arc::new)
+    }
+
+    /// Keeps new games out from now on, and opens the installed version once this one is done.
+    pub fn relaunch_after_shutdown(&self, admission: RelaunchAdmission) -> Result<(), String> {
+        let target =
+            package::appimage().map_err(|_| "Esta ventana no viene de un AppImage instalado")?;
+        self.relaunch
+            .set((target, admission))
+            .map_err(|_| "Ya se está reiniciando".into())
+    }
+
+    /// The version to open now that everything stopped, if the player asked for it.
+    pub fn next_version(&self) -> Option<&Path> {
+        self.relaunch.get().map(|(target, _)| target.as_path())
     }
 
     /// Takes effect before returning.

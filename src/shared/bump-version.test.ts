@@ -20,6 +20,10 @@ function loadFiles() {
       readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8'),
     ),
     cargoToml: readFileSync(join(root, 'src-tauri/Cargo.toml'), 'utf8'),
+    desktopToml: readFileSync(
+      join(root, 'crates/ro-launcher-desktop/Cargo.toml'),
+      'utf8',
+    ),
     cargoLock: readFileSync(join(root, 'Cargo.lock'), 'utf8'),
   }
 }
@@ -55,6 +59,10 @@ describe('applyVersion', () => {
     expect(files.tauriConf.version).toBe(next)
     expect(files.cargoToml).toMatch(new RegExp(`^version = "${next}"$`, 'm'))
     expect(files.cargoToml).toContain('tauri-build = { version = "2"')
+    expect(files.desktopToml).toMatch(new RegExp(`^version = "${next}"$`, 'm'))
+    expect(files.cargoLock).toContain(
+      `name = "ro-launcher-desktop"\nversion = "${next}"`,
+    )
     expect(files.cargoLock).toContain(
       `name = "ro-launcher"\nversion = "${next}"`,
     )

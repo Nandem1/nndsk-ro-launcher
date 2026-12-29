@@ -76,13 +76,23 @@ const cargoLockLauncher = cargoLock.match(
   /\[\[package\]\]\nname = "ro-launcher"\nversion = "([^"]+)"/,
 )
 
+const desktopToml = readFileSync(
+  join(root, 'crates', 'ro-launcher-desktop', 'Cargo.toml'),
+  'utf8',
+)
+const cargoLockDesktop = cargoLock.match(
+  /\[\[package\]\]\nname = "ro-launcher-desktop"\nversion = "([^"]+)"/,
+)
+
 const versions = {
   'package.json': packageJson.version,
   'package-lock.json': packageLock.version,
   'package-lock.json packages[""]': packageLock.packages?.['']?.version,
   'src-tauri/tauri.conf.json': tauriConf.version,
   'src-tauri/Cargo.toml': cargoVersion,
+  'crates/ro-launcher-desktop/Cargo.toml': cargoPackageVersion(desktopToml),
   'Cargo.lock ro-launcher': cargoLockLauncher?.[1],
+  'Cargo.lock ro-launcher-desktop': cargoLockDesktop?.[1],
 }
 
 const unique = new Set(Object.values(versions))
@@ -144,6 +154,23 @@ if (
 
 if (pubkey !== EXPECTED_PUBKEY) {
   fail('plugins.updater.pubkey is not the production updater key')
+}
+
+// The native window carries its own copy of both; an installed launcher trusts nothing else.
+const releaseRs = readFileSync(
+  join(root, 'crates', 'ro-launcher-app', 'src', 'updater', 'release.rs'),
+  'utf8',
+)
+for (const [name, value] of [
+  ['ENDPOINT', EXPECTED_ENDPOINT],
+  ['PUBLIC_KEY', EXPECTED_PUBKEY],
+]) {
+  const constant = releaseRs.match(
+    new RegExp(`^const ${name}: &str =\\s*"([^"]+)";$`, 'm'),
+  )
+  if (constant?.[1] !== value) {
+    fail(`updater/release.rs ${name} is not the production value`)
+  }
 }
 
 const deps = {

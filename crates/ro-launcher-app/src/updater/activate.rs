@@ -1,4 +1,4 @@
-//! Post-verification activation only. Tauri authenticates the bytes before this call.
+//! Post-verification activation only. `release` authenticates the bytes before this call.
 //! The caller holds F-01's operation gate; cross-process exclusion belongs to F-04.
 
 use std::ffi::OsString;

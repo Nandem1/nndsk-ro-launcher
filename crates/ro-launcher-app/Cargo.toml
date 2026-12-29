@@ -17,6 +17,10 @@ crossbeam-channel = "0.5"
 libc = "0.2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 sha2 = "0.10"
+# Signed updates. The verifier is the one the release signer is tested against.
+minisign-verify = "0.3"
+base64 = "0.22"
+semver = "1"
 tar = "0.4"
 flate2 = "1"
 xz2 = "0.1"
@@ -32,4 +36,8 @@ chrono = { version = "0.4", features = ["serde"] }
 proc-macro2 = "1"
 syn = { version = "2", features = ["full", "visit"] }
 toml = "0.8"
+# Updater tests only: a loopback HTTPS server and disposable signing keys.
+minisign = "0.7"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 tokio = { version = "1", features = ["test-util"] }

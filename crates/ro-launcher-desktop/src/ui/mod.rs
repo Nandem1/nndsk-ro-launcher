@@ -7,6 +7,7 @@ mod server_form;
 mod servers;
 mod settings;
 mod tools;
+mod updates;
 
 use std::path::Path;
 

@@ -6,12 +6,14 @@ use std::time::Duration;
 
 use super::{OperationGuard, OperationLockError};
 
-// Tauri 2.11.2 app.rs:1422-1428 completes RunEvent::Exit and Tauri cleanup BEFORE
-// process.rs:74-91 spawns the successor and immediately exits. One second allows
-// scheduling that final handoff, without waiting for service cleanup in a duplicate launch.
+// Tauri starts its successor just before exiting, so the new process may find the lock still held
+// for an instant. One second covers that without waiting for the cleanup of a duplicate launch.
 const HANDOFF_TIMEOUT: Duration = Duration::from_secs(1);
 
-pub fn with_desktop_instance(data_root: &Path, initialize: impl FnOnce()) -> Result<(), String> {
+pub fn with_desktop_instance<T>(
+    data_root: &Path,
+    initialize: impl FnOnce() -> T,
+) -> Result<T, String> {
     with_instance(data_root, HANDOFF_TIMEOUT, initialize).map_err(|error| match error {
         OperationLockError::Busy(_) => {
             format!("RO-Launcher ya está abierto para {}", data_root.display())
@@ -20,17 +22,15 @@ pub fn with_desktop_instance(data_root: &Path, initialize: impl FnOnce()) -> Res
     })
 }
 
-fn with_instance(
+fn with_instance<T>(
     data_root: &Path,
     timeout: Duration,
-    initialize: impl FnOnce(),
-) -> Result<(), OperationLockError> {
+    initialize: impl FnOnce() -> T,
+) -> Result<T, OperationLockError> {
     let _instance = OperationGuard::acquire_for("instance", data_root, timeout)?;
-    // The lexical guard includes Builder construction, setup, the complete .run(),
-    // RunEvent::Exit cleanup and restart's spawn/exit. process::exit/SIGKILL release
-    // the kernel lock even when Rust destructors do not run.
-    initialize();
-    Ok(())
+    // Held for the whole callback: construction, event loop and exit cleanup. process::exit and
+    // SIGKILL release the kernel lock even when Rust destructors do not run.
+    Ok(initialize())
 }
 
 #[cfg(test)]

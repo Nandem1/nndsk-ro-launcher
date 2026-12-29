@@ -7686,21 +7686,27 @@ name = "ro-launcher-app"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "chrono",
  "crossbeam-channel",
  "flate2",
  "libc",
+ "minisign",
+ "minisign-verify",
  "proc-macro2",
+ "rcgen",
  "reqwest 0.12.28",
  "ro-session-protocol",
  "ro-tools-core",
  "ro-tools-linux",
+ "semver",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "syn 2.0.117",
  "tar",
  "tokio",
+ "tokio-rustls",
  "toml 0.8.23",
  "uuid",
  "xz2",
@@ -7709,7 +7715,7 @@ dependencies = [
 
 [[package]]
 name = "ro-launcher-desktop"
-version = "0.1.0"
+version = "0.4.1"
 dependencies = [
  "futures",
  "gpui-kit",
