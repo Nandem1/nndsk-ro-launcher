@@ -402,6 +402,28 @@ fn role_label(role: super::model::ObservedMaterialRole) -> String {
 mod tests {
     use super::*;
 
+    /// These digests name directories on disk: moving one strands every game installed there.
+    #[test]
+    fn every_managed_proton_keeps_the_prefix_identity_it_shipped_with() {
+        let identity = |id: &str| {
+            let binding = resolve_prefix_binding_for_managed_descriptor_id(None, id).unwrap();
+            binding.desired_fingerprint.digest.hex_digest()
+        };
+        assert_eq!(
+            [
+                "nndsk-ro-proton-0.1.0-dev.1",
+                "nndsk-ro-proton-0.1.0-dev.2",
+                "nndsk-ro-proton-0.1.0-dev.3",
+            ]
+            .map(identity),
+            [
+                "8125bd07b57bf45d594e9e6f648e4cd471b369a02c3965caac7eba3f82d28ca7",
+                "e6842d2fdf5bd870f8d810b0f4081d9d63da39907937ae78329f596831a5a40f",
+                "28503fb035c34503aa80854e0fc345a4665e48730c258853e55e5bf201ab8ee6"
+            ]
+        );
+    }
+
     #[test]
     fn managed_descriptor_binding_uses_golden_proton_fingerprint() {
         let binding = resolve_prefix_binding_for_managed_descriptor_id(

@@ -9,7 +9,7 @@ use crate::platform::{
     winetricks_path, UMU_RUN_BIN,
 };
 use crate::tools::runners::{apply_prefix_env, ProcessEnv};
-use crate::tools::runners::{managed_proton_path, managed_umu_path};
+use crate::tools::runners::{effective_runner, managed_proton_path, managed_umu_path};
 
 const DEFAULT_GAME_ID: &str = "0";
 const PROTON_CA_BUNDLE: &str = "/etc/ssl/certs/ca-certificates.crt";
@@ -860,11 +860,8 @@ pub(crate) fn select_effective_runner(
     server: Option<&ServerConfig>,
     default_runner: Option<String>,
 ) -> Option<String> {
-    server
-        .and_then(|server| server.runner.as_ref())
-        .filter(|runner| !runner.trim().is_empty())
-        .cloned()
-        .or(default_runner)
+    let own = server.and_then(|server| server.runner.as_deref());
+    effective_runner(own, default_runner.as_deref()).map(str::to_string)
 }
 
 pub async fn resolve_effective_runner(

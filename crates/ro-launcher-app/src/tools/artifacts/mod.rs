@@ -17,7 +17,7 @@ use crate::host::AppHost;
 use crate::utils::{app_data_dir, OperationGuard};
 
 pub(crate) use descriptor::{
-    catalog_descriptor, decode_hex_digest, expected_digest_hex, ArtifactArchitecture,
+    catalog, catalog_descriptor, decode_hex_digest, expected_digest_hex, ArtifactArchitecture,
     ArtifactDescriptor, ArtifactSource, ExpectedDigest, DXVK_SHA256, LEGACY_MANAGED_RUNNER_ID,
     LOCAL_MANAGED_RUNNER_ID, MANAGED_DXVK_ID, MANAGED_RUNNER_ID, MANAGED_RUNNER_LABEL,
     MANAGED_WINE716_ID, MANAGED_WINE716_LABEL, PREVIOUS_MANAGED_RUNNER_ID, UMU_ID,

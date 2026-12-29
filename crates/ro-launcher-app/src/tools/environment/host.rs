@@ -1,6 +1,7 @@
 //! Preflight of concrete host capabilities; package guidance lives separately.
 use crate::models::dependency::{DependencyStatus, RuntimeCheck, RuntimeCheckSeverity};
 use crate::platform::{executable_in_path, sanitize_appimage_env};
+use crate::tools::runners::SelectedRunner;
 use std::path::Path;
 use std::time::Duration;
 
@@ -30,38 +31,26 @@ fn check(
     }
 }
 
-pub(crate) fn selection_uses_proton(server: Option<&str>, default: Option<&str>) -> bool {
-    let selected = server
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| default.filter(|s| !s.trim().is_empty()));
-    selected.is_none_or(|s| Path::new(s).file_name().is_some_and(|s| s == "proton"))
+/// Everything the host must provide for a selection, before touching its files.
+pub(crate) async fn selection_checks(
+    selected: SelectedRunner,
+    provisioning: bool,
+) -> Vec<RuntimeCheck> {
+    let mut checks = host_checks(selected.uses_proton(), provisioning).await;
+    if let Some(wine) = selected.wine_needing_host_i386() {
+        let available = crate::platform::is_executable_file(Path::new("/lib/ld-linux.so.2"));
+        checks.extend(i386_loader_check(wine.version, available));
+    }
+    checks
 }
 
-pub(crate) fn selection_uses_managed_wine716(server: Option<&str>, default: Option<&str>) -> bool {
-    server
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .or_else(|| default.map(str::trim).filter(|s| !s.is_empty()))
-        .is_some_and(|s| crate::tools::runners::is_managed_wine716_path(Path::new(s)))
-}
-
-pub(crate) fn wine716_loader_check(available: bool) -> Option<RuntimeCheck> {
+pub(crate) fn i386_loader_check(wine_version: &str, available: bool) -> Option<RuntimeCheck> {
     (!available).then(|| check("host-elf32", RuntimeCheckSeverity::Error,
-        "El loader ELF i386 /lib/ld-linux.so.2 requerido por el artifact Wine 7.16 no está disponible",
+        &format!("El loader ELF i386 /lib/ld-linux.so.2 requerido por el artifact Wine {wine_version} no está disponible"),
         "Activa multilib y repara el loader de 32 bits del host (Arch: lib32-glibc). Un archivo Wine existente no garantiza que su intérprete ELF esté instalado"))
 }
 
-pub(crate) fn selected_wine716_loader_check(required: bool) -> Option<RuntimeCheck> {
-    required
-        .then(|| {
-            wine716_loader_check(crate::platform::is_executable_file(Path::new(
-                "/lib/ld-linux.so.2",
-            )))
-        })
-        .flatten()
-}
-
-pub(crate) async fn host_checks(proton: bool, provisioning: bool) -> Vec<RuntimeCheck> {
+async fn host_checks(proton: bool, provisioning: bool) -> Vec<RuntimeCheck> {
     let mut checks = Vec::new();
     if std::env::var_os("HOME").is_none_or(|home| {
         let home = Path::new(&home);
@@ -195,12 +184,13 @@ mod tests {
     }
     #[test]
     fn wine_override_does_not_require_umu_or_python() {
-        assert!(!selection_uses_proton(
+        let uses_proton = |server, default| SelectedRunner::new(server, default).uses_proton();
+        assert!(!uses_proton(
             Some("/fallback/bin/wine"),
             Some("/primary/proton")
         ));
-        assert!(selection_uses_proton(Some("  "), Some("/primary/proton")));
-        assert!(selection_uses_proton(None, None));
+        assert!(uses_proton(Some("  "), Some("/primary/proton")));
+        assert!(uses_proton(None, None));
     }
 
     #[tokio::test]
@@ -296,12 +286,11 @@ mod tests {
 
     #[test]
     fn missing_legacy_elf_interpreter_is_a_host_error_not_a_corrupt_artifact() {
-        assert!(wine716_loader_check(true).is_none());
-        let check = wine716_loader_check(false).unwrap();
+        assert!(i386_loader_check("7.16", true).is_none());
+        let check = i386_loader_check("7.16", false).unwrap();
         assert_eq!(check.id, "host-elf32");
         assert_eq!(check.severity, RuntimeCheckSeverity::Error);
         assert!(host_blocker(&[check]).unwrap().contains("lib32-glibc"));
-        assert!(selected_wine716_loader_check(false).is_none());
     }
 
     #[tokio::test]

@@ -1,5 +1,5 @@
 use crate::host::AppHost;
-use crate::tools::runners::{ensure_runtime_requirement, selected_runtime_requirement};
+use crate::tools::runners::SelectedRunner;
 
 use super::host;
 
@@ -10,22 +10,11 @@ pub(crate) async fn ensure_selected_runtime(
     server_runner: Option<&str>,
     default_runner: Option<&str>,
 ) -> Result<(), String> {
-    let mut checks = host::host_checks(
-        host::selection_uses_proton(server_runner, default_runner),
-        false,
-    )
-    .await;
-    checks.extend(host::selected_wine716_loader_check(
-        host::selection_uses_managed_wine716(server_runner, default_runner),
-    ));
-    if let Some(error) = host::host_blocker(&checks) {
+    let selected = SelectedRunner::new(server_runner, default_runner);
+    if let Some(error) = host::host_blocker(&host::selection_checks(selected, false).await) {
         return Err(error);
     }
-    ensure_runtime_requirement(
-        app,
-        selected_runtime_requirement(server_runner, default_runner),
-    )
-    .await
+    selected.ensure(app).await
 }
 
 pub(crate) async fn ensure_selected_runtime_for_preparation(
@@ -34,9 +23,7 @@ pub(crate) async fn ensure_selected_runtime_for_preparation(
     default_runner: Option<&str>,
 ) -> Result<(), String> {
     super::preflight_preparation(server_runner, default_runner).await?;
-    ensure_runtime_requirement(
-        app,
-        selected_runtime_requirement(server_runner, default_runner),
-    )
-    .await
+    SelectedRunner::new(server_runner, default_runner)
+        .ensure(app)
+        .await
 }

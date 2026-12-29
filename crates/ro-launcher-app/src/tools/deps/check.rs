@@ -14,8 +14,7 @@ use crate::tools::prefix_store::{
     PREFIX_SCHEMA_V3, PREFIX_SCHEMA_VERSION,
 };
 use crate::tools::runners::{
-    is_managed_wine716_path, managed_dxvk_ready, managed_proton_id_for_path, managed_proton_path,
-    managed_proton_ready, managed_runtime_ready_for_id, managed_wine716_ready, MANAGED_RUNNER_ID,
+    effective_runner, managed_dxvk_ready, managed_proton_path, managed_proton_ready, SelectedRunner,
 };
 use crate::tools::runtime::{
     assess_compatibility, build_runtime_plan_summary, compatibility_ipc, gepard_runtime_check,
@@ -36,18 +35,13 @@ pub async fn check_dependencies(
     server: Option<ServerConfig>,
     runner: Option<String>,
 ) -> Result<DependencyStatus, String> {
-    let proton = host::selection_uses_proton(
+    let selected = SelectedRunner::new(
         server.as_ref().and_then(|server| server.runner.as_deref()),
         runner.as_deref(),
     );
     // Observe preparation tools even for a healthy prefix, but scope their
     // absence to prepare/rebuild. They must never become launch dependencies.
-    let mut checks = host::host_checks(proton, true).await;
-    let wine716 = host::selection_uses_managed_wine716(
-        server.as_ref().and_then(|server| server.runner.as_deref()),
-        runner.as_deref(),
-    );
-    checks.extend(host::selected_wine716_loader_check(wine716));
+    let checks = host::selection_checks(selected, true).await;
     let mut status = check_runtime_dependencies(app, server, runner)
         .await
         .map_err(|error| {
@@ -65,18 +59,11 @@ async fn check_runtime_dependencies(
     server: Option<ServerConfig>,
     runner: Option<String>,
 ) -> Result<DependencyStatus, String> {
-    let selected = effective_runner_path(
+    let selected = SelectedRunner::new(
         server.as_ref().and_then(|server| server.runner.as_deref()),
         runner.as_deref(),
     );
-    let managed_id = selected
-        .map(|path| managed_proton_id_for_path(Path::new(path)))
-        .unwrap_or(Some(MANAGED_RUNNER_ID));
-    if managed_id.is_some_and(|id| !managed_runtime_ready_for_id(id))
-        || selected.is_some_and(|path| {
-            is_managed_wine716_path(Path::new(path)) && !managed_wine716_ready()
-        })
-    {
+    if selected.pending() {
         return managed_runtime_pending(server.as_ref(), runner.as_deref());
     }
     let ctx = resolve_context(server.as_ref(), runner.clone()).await?;
@@ -425,15 +412,16 @@ fn managed_runtime_pending(
     server: Option<&ServerConfig>,
     selected_runner: Option<&str>,
 ) -> Result<DependencyStatus, String> {
-    let effective_runner = effective_runner_path(
-        server.and_then(|server| server.runner.as_deref()),
-        selected_runner,
-    );
-    let pending_wine =
-        effective_runner.is_some_and(|path| is_managed_wine716_path(Path::new(path)));
-    let managed_id = effective_runner
-        .map(|path| managed_proton_id_for_path(Path::new(path)))
-        .unwrap_or(Some(MANAGED_RUNNER_ID));
+    let server_runner = server.and_then(|server| server.runner.as_deref());
+    let effective_runner = effective_runner(server_runner, selected_runner);
+    let selected = SelectedRunner::new(server_runner, selected_runner);
+    let (pending_wine, managed_id) = match selected {
+        SelectedRunner::Managed(descriptor) if selected.uses_proton() => {
+            (None, Some(descriptor.id))
+        }
+        SelectedRunner::Managed(descriptor) => (Some(descriptor.version), None),
+        SelectedRunner::ExternalProton | SelectedRunner::ExternalWine => (None, None),
+    };
     let location = if let Some(id) = managed_id {
         resolve_prefix_binding_for_managed_descriptor_id(server, id)?.location
     } else {
@@ -454,11 +442,7 @@ fn managed_runtime_pending(
         .map(Path::new)
         .map(|path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()))
         .unwrap_or_else(managed_proton_path);
-    let expected_runner_kind = if expected_runner_path
-        .file_name()
-        .and_then(|name| name.to_str())
-        == Some("proton")
-    {
+    let expected_runner_kind = if selected.uses_proton() {
         "proton"
     } else {
         "wine"
@@ -495,8 +479,8 @@ fn managed_runtime_pending(
         && !needs_local_import;
     let runtime_warning = if needs_local_import {
         "El runtime local anterior no está instalado. Importa su paquete verificado o selecciona explícitamente nndsk-ro-proton 0.1.0-dev.3, disponible por descarga; el entorno existente se conservará".to_string()
-    } else if pending_wine {
-        "Wine 7.16 Staging/TkG amd64 se descargará y verificará por SHA-256 al preparar el entorno; no requiere UMU ni descargar Proton. Necesita las librerías del host de 32 y 64 bits".to_string()
+    } else if let Some(version) = pending_wine {
+        format!("Wine {version} Staging/TkG amd64 se descargará y verificará por SHA-256 al preparar el entorno; no requiere UMU ni descargar Proton. Necesita las librerías del host de 32 y 64 bits")
     } else {
         "Runtime administrado pendiente. Al preparar el entorno se comprobarán UMU y Proton; solo se descargará lo que falte o no pase la validación".to_string()
     };
@@ -544,8 +528,8 @@ fn managed_runtime_pending(
         prefix_ok: false,
         prefix_warning,
         dxvk_ok: false,
-        dxvk_warning: Some(if pending_wine {
-            "DXVK 2.6.2 se descargará y verificará para Wine 7.16".to_string()
+        dxvk_warning: Some(if let Some(version) = pending_wine {
+            format!("DXVK 2.6.2 se descargará y verificará para Wine {version}")
         } else {
             "DXVK está incluido en el runtime administrado".to_string()
         }),
@@ -587,15 +571,6 @@ fn managed_runtime_pending(
     })
 }
 
-fn effective_runner_path<'a>(
-    server_runner: Option<&'a str>,
-    selected_runner: Option<&'a str>,
-) -> Option<&'a str> {
-    server_runner
-        .filter(|runner| !runner.trim().is_empty())
-        .or_else(|| selected_runner.filter(|runner| !runner.trim().is_empty()))
-}
-
 async fn resolve_context(
     server: Option<&ServerConfig>,
     runner: Option<String>,
@@ -614,7 +589,7 @@ fn proton_dxvk_available(proton_root: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::effective_runner_path;
+    use crate::tools::runners::effective_runner;
 
     #[test]
     fn missing_managed_wine_reports_a_downloadable_wine_not_a_proton_failure() {
@@ -643,11 +618,11 @@ mod tests {
     #[test]
     fn empty_server_runner_does_not_mask_the_global_selection() {
         assert_eq!(
-            effective_runner_path(Some("  "), Some("/opt/wine/bin/wine")),
+            effective_runner(Some("  "), Some("/opt/wine/bin/wine")),
             Some("/opt/wine/bin/wine")
         );
         assert_eq!(
-            effective_runner_path(Some("/server/wine"), Some("/global/wine")),
+            effective_runner(Some("/server/wine"), Some("/global/wine")),
             Some("/server/wine")
         );
     }
