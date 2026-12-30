@@ -862,14 +862,14 @@ fn playing_draws_the_window_only_for_news(cx: &mut TestAppContext) {
     }
     assert_eq!(DRAWN.take(), 100, "one by one");
 
-    for n in 0..100 {
+    for n in 100..200 {
         outbox.post(life(n));
         outbox.post(line(n));
     }
     stage.cx.run_until_parked();
     assert_eq!(DRAWN.take(), 1, "together");
     let shown = stage.launcher(|launcher, _| (launcher.combat.autopot.cur_hp, launcher.logs.len()));
-    assert_eq!(shown, (99, 100));
+    assert_eq!(shown, (199, 100));
 
     DRAWN.set(0);
     stage.cx.executor().advance_clock(Duration::from_secs(60));
