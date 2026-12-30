@@ -47,6 +47,12 @@ impl<T: 'static> Requests<T> {
         };
         waiting.remove(index).1
     }
+
+    /// What is still waiting for an answer.
+    pub fn waiting(&self) -> Vec<String> {
+        let waiting = self.0.lock().unwrap();
+        waiting.iter().map(|(asked, _)| asked.clone()).collect()
+    }
 }
 
 impl<T> Reply<T> {

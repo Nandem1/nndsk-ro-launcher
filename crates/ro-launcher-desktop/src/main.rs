@@ -88,15 +88,15 @@ fn run() -> Option<PathBuf> {
                 ..TitleBar::window_options()
             };
             let window = gpui_kit::open_window(options, cx, move |window, cx| {
-                let installations = cx.new(|cx| {
-                    let mut installations = Installations::new(for_window.clone());
-                    installations.refresh(cx);
-                    installations
-                });
                 let launcher = cx.new(|cx| {
-                    let mut launcher = Launcher::new(for_window);
+                    let mut launcher = Launcher::new(for_window.clone());
                     launcher.start(inbox, cx);
                     launcher
+                });
+                let installations = cx.new(|cx| {
+                    let mut installations = Installations::new(for_window);
+                    installations.refresh(cx);
+                    installations
                 });
                 cx.new(|cx| ui::Shell::new(launcher, installations, window, cx))
             });

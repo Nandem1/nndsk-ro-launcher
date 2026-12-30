@@ -308,8 +308,9 @@ impl Launcher {
         cx.spawn(async move |this, cx| {
             let (result, input) = futures::join!(request, input);
             this.update(cx, |this, cx| {
+                let read = result.is_ok();
                 this.finish_loading(result, input, cx);
-                if this.loaded() {
+                if read {
                     this.count_observations(cx);
                 }
             })

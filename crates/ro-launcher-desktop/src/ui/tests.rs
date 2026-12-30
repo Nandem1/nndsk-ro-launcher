@@ -5,6 +5,7 @@
 use core::prelude::v1::test;
 use std::sync::Arc;
 
+use gpui_kit::base::test_support::{TextSnapshot, texts};
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::*;
 use ro_launcher_app::api::{CombatTool, Preparation};
@@ -27,7 +28,7 @@ use ro_launcher_app::models::settings::AppSettings;
 use super::Shell;
 use crate::backend::Backend;
 use crate::installations::Installations;
-use crate::launcher::{Activity, Launcher, Loaded, Standing};
+use crate::launcher::{Activity, Launcher, Loaded};
 use crate::script::Script;
 
 const WIDE: Size<Pixels> = size(px(1280.), px(860.));
@@ -118,12 +119,30 @@ impl<'a> Stage<'a> {
         self.look(|window, _| window.try_find(id).is_some_and(|found| found.visible()))
     }
 
+    fn reads(&mut self, words: &str) -> bool {
+        let said = |found: &TextSnapshot| found.visible() && found.text().contains(words);
+        self.look(|window, _| texts(window).iter().any(said))
+    }
+
     fn label(&mut self, id: &'static str) -> String {
         self.look(|window, _| window.find(id).label().unwrap_or_default().to_string())
     }
 
     fn places<const N: usize>(&mut self, ids: [&'static str; N]) -> [Bounds<Pixels>; N] {
         self.look(|window, _| ids.map(|id| window.find(id).bounds()))
+    }
+}
+
+/// Something was asked and the test never noticed.
+impl Drop for Stage<'_> {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let script = &self.script;
+            assert_eq!(script.input.waiting(), [""; 0]);
+            assert_eq!(script.checks.waiting(), [""; 0]);
+            assert_eq!(script.tools.waiting(), [""; 0]);
+            assert_eq!(script.preparations.waiting(), [""; 0]);
+        }
     }
 }
 
@@ -247,7 +266,7 @@ fn no_permission() -> InputAccess {
         step: Some(InputStep::Run {
             commands: vec!["sudo usermod -aG input player".into()],
             restart: false,
-            exposes_keyboard: false,
+            exposes_keyboard: true,
         }),
     }
 }
@@ -256,27 +275,36 @@ fn no_permission() -> InputAccess {
 #[gpui_kit::test]
 fn a_missing_permission_is_on_screen_until_it_is_given(cx: &mut TestAppContext) {
     let mut stage = Stage::open(cx, SMALL);
+    let missing = |stage: &mut Stage| {
+        let why = stage.reads("AutoPot, AutoBuff y Spammer necesitan un permiso")
+            && stage.reads("no funcionarán hasta que se lo des");
+        assert_eq!(why, stage.shows("check-input"));
+        assert_eq!(why, stage.shows("copy-input-commands"));
+        why
+    };
     stage.load(&["a"], no_permission());
-    assert!(stage.shows("check-input"), "before the server is checked");
-    assert!(stage.shows("copy-input-commands"));
+    assert!(missing(&mut stage), "before the server is checked");
 
     let status = playable(no_permission());
     stage.script.checks.take("a").send(Ok(status));
-    assert!(stage.shows("check-input"), "with everything else ready");
+    stage.script.tools.take("a").send(Ok(tools()));
+    assert!(missing(&mut stage), "with everything else ready");
     stage.click("buffs");
-    assert!(stage.shows("check-input"), "in the other tab");
+    let tab = stage.look(|window, _| window.find("buffs").checked());
+    assert_eq!(tab, Some(true));
+    assert!(missing(&mut stage), "in the other tab");
 
     stage.click("check-input");
     stage.script.input.take("input").send(Ok(no_permission()));
-    assert!(stage.shows("check-input"), "it is still missing");
+    assert!(missing(&mut stage), "it is still missing");
 
     stage.playing(&[client("1", "a")], &[]);
-    assert!(stage.shows("check-input"), "while playing");
+    assert!(missing(&mut stage), "while playing");
 
     stage.click("check-input");
     let granted = Ok(InputAccess::GRANTED);
     stage.script.input.take("input").send(granted);
-    assert!(!stage.shows("check-input"), "it was given");
+    assert!(!missing(&mut stage), "it was given");
 }
 
 /// The player aims at it: it has to be in the same place whatever the server is going through.
@@ -295,6 +323,7 @@ fn play_stays_where_it_is(cx: &mut TestAppContext, size: Size<Pixels>) {
     assert_eq!(stage.label("play"), "Jugar");
     assert_eq!(stage.places(page), start, "looking for the tools");
     stage.script.tools.take(NAME).send(Ok(tools()));
+    assert!(stage.shows("open-setup") && stage.shows("open-patcher"));
     assert_eq!(stage.places(page), start, "ready");
 
     stage.click("play");
@@ -305,6 +334,7 @@ fn play_stays_where_it_is(cx: &mut TestAppContext, size: Size<Pixels>) {
     stage.cx.run_until_parked();
 
     // A new check found that something is missing.
+    assert_eq!(stage.places(page), start, "checking what was built");
     stage.script.checks.take(NAME).send(Ok(unprepared()));
     assert_eq!(stage.label("play"), "Preparar");
     assert_eq!(stage.places(page), start, "unprepared");
@@ -323,24 +353,21 @@ fn play_stays_where_it_is(cx: &mut TestAppContext, size: Size<Pixels>) {
     stage.script.preparations.take(NAME).send(answer);
     stage.cx.run_until_parked();
 
+    assert_eq!(stage.places(page), start, "checking again");
     stage.script.checks.take(NAME).send(Ok(blocked()));
     assert_eq!(stage.label("play"), "Volver a comprobar");
     assert_eq!(stage.places(header), start[..3], "blocked");
     stage.click("play");
-    stage
-        .script
-        .checks
-        .take(NAME)
-        .send(Err("No responde".into()));
+    assert_eq!(stage.places(header), start[..3], "checking a blocked one");
+    let failed = Err("No responde".into());
+    stage.script.checks.take(NAME).send(failed);
     assert_eq!(stage.places(header), start[..3], "the check failed");
     stage.click("play");
+    assert_eq!(stage.places(header), start[..3], "checking a failed one");
     let status = playable(InputAccess::GRANTED);
     stage.script.checks.take(NAME).send(Ok(status));
-    stage.cx.run_until_parked();
-    assert_eq!(
-        stage.launcher(|launcher, _| launcher.selected_standing()),
-        Standing::Ready
-    );
+    assert_eq!(stage.label("play"), "Jugar");
+    assert_eq!(stage.places(page), start, "ready again");
 
     stage.launcher(|launcher, cx| {
         launcher.activity = Activity::Launching;

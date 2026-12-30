@@ -108,8 +108,7 @@ impl Backend {
         (backend, inbox)
     }
 
-    /// A backend that starts nothing. What the script does not know how to answer makes the test
-    /// fail.
+    /// Its operations never run. What the script does not know how to answer makes the test fail.
     #[cfg(test)]
     pub fn scripted() -> (Self, Arc<Script>) {
         let script = Arc::new(Script::default());

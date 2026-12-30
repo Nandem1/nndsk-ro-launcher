@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use gpui_kit::component::label::Label;
 use gpui_kit::component::{Disableable, StyledExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -47,7 +48,7 @@ impl CombatView {
                     .min_w_0()
                     .text_size(px(15.))
                     .font_semibold()
-                    .child(title),
+                    .child(told(title)),
             )
             // Its room is always there, so the answer does not push the title.
             .child(
@@ -62,7 +63,7 @@ impl CombatView {
                 .text_color(rgb(WARN)),
             )
             .child(recheck);
-        let body = v_flex().gap_2().pl(px(20.)).child(text);
+        let body = v_flex().gap_2().pl(px(20.)).child(told(text));
         let body = match step {
             InputStep::Run {
                 commands,
@@ -122,6 +123,11 @@ impl CombatView {
                     })),
             )
     }
+}
+
+/// What the player has to know, also read aloud and found by the tests.
+fn told(text: impl Into<SharedString>) -> Label {
+    Label::new(text).text_color(rgb(INK)).line_height(phi())
 }
 
 fn words(input: &InputAccess, step: &InputStep) -> (String, &'static str) {
