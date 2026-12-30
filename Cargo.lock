@@ -6569,7 +6569,7 @@ dependencies = [
 
 [[package]]
 name = "ro-launcher-desktop"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "futures",
  "gpui-kit",
