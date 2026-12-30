@@ -21,6 +21,8 @@ pub struct AutobuffEngine<M: MemoryReader, I: KeyPressWriter> {
     config: AutobuffConfig,
     profile: ClientProfile,
     last_used: HashMap<String, Instant>,
+    /// How many times each rule was tried since its status was last seen.
+    tries: HashMap<String, u32>,
 }
 
 impl<M: MemoryReader, I: KeyPressWriter> AutobuffEngine<M, I> {
@@ -31,6 +33,7 @@ impl<M: MemoryReader, I: KeyPressWriter> AutobuffEngine<M, I> {
             config: config.clamped(),
             profile,
             last_used: HashMap::new(),
+            tries: HashMap::new(),
         }
     }
 
@@ -43,6 +46,7 @@ impl<M: MemoryReader, I: KeyPressWriter> AutobuffEngine<M, I> {
         // Cooldowns belong to the old client. A replacement has no knowledge of
         // whether those key presses reached the new game process.
         self.last_used.clear();
+        self.tries.clear();
     }
 
     pub fn tick(&mut self) -> Result<AutobuffTick, ToolsError> {
@@ -73,28 +77,47 @@ impl<M: MemoryReader, I: KeyPressWriter> AutobuffEngine<M, I> {
             .iter()
             .filter(|rule| rule.enabled)
             .collect();
-        rules.sort_by_key(|rule| rule.priority);
+        // One that keeps not working, because its item ran out, goes behind the others instead of
+        // taking every turn.
+        rules.sort_by_key(|rule| {
+            (
+                self.tries.get(&rule.id).copied().unwrap_or(0),
+                rule.priority,
+            )
+        });
 
+        let mut failure = None;
         for rule in rules {
             let present = active.contains(&rule.status_id)
                 || (rule.status_id == OVERTHRUST && active.contains(&OVERTHRUST_MAX));
             let cooling_down = self.last_used.get(&rule.id).is_some_and(|last| {
                 now.duration_since(*last) < Duration::from_millis(rule.cooldown_ms)
             });
+            if present {
+                self.tries.remove(&rule.id);
+            }
             if present || cooling_down || (quagmire && QUAGMIRE_BLOCKED.contains(&rule.status_id)) {
                 continue;
             }
-            self.input.press_key(&rule.key)?;
+            *self.tries.entry(rule.id.clone()).or_default() += 1;
+            // Its key may be the one the Spammer holds: that says nothing about the other rules.
+            if let Err(error) = self.input.press_key(&rule.key) {
+                failure.get_or_insert(error);
+                continue;
+            }
             self.last_used.insert(rule.id.clone(), now);
             return Ok(AutobuffTick {
                 active_statuses: active.len(),
                 applied_rule: Some(rule.label.clone()),
             });
         }
-        Ok(AutobuffTick {
-            active_statuses: active.len(),
-            applied_rule: None,
-        })
+        match failure {
+            Some(error) => Err(error),
+            None => Ok(AutobuffTick {
+                active_statuses: active.len(),
+                applied_rule: None,
+            }),
+        }
     }
 }
 
@@ -204,6 +227,64 @@ mod tests {
             profile(),
         );
         assert_eq!(engine.tick().unwrap().applied_rule.as_deref(), Some("AGI"));
+    }
+
+    /// Refuses one key, as when the Spammer is holding it.
+    struct Busy(&'static str);
+    impl KeyPressWriter for Busy {
+        fn press_key(&self, key: &str) -> Result<(), ToolsError> {
+            if key == self.0 {
+                return Err(ToolsError::Other("ocupada".into()));
+            }
+            Ok(())
+        }
+    }
+
+    fn two_rules(cooldown_ms: u64) -> AutobuffConfig {
+        let rules = [("first", 3, "F1", 0), ("second", 4, "F2", 1)];
+        AutobuffConfig {
+            enabled: true,
+            delay_ms: 300,
+            rules: rules
+                .map(|(id, status_id, key, priority)| AutobuffRule {
+                    id: id.into(),
+                    label: id.into(),
+                    key: key.into(),
+                    cooldown_ms,
+                    priority,
+                    ..rule(status_id)
+                })
+                .into(),
+        }
+    }
+
+    #[test]
+    fn a_rule_that_never_works_leaves_turns_for_the_others() {
+        let input = Input(Mutex::new(vec![]));
+        let mut engine = AutobuffEngine::new(memory(100, 0), input, two_rules(100), profile());
+        let mut applied = Vec::new();
+        for _ in 0..4 {
+            applied.push(engine.tick().unwrap().applied_rule.unwrap());
+            // Its cooldown always ends before the next look.
+            engine.last_used.clear();
+        }
+        assert_eq!(applied, ["first", "second", "first", "second"]);
+
+        // Seen working: it is first in line again.
+        engine.memory = memory(100, 3);
+        engine.tick().unwrap();
+        engine.last_used.clear();
+        engine.memory = memory(100, 0);
+        assert_eq!(engine.tick().unwrap().applied_rule.unwrap(), "first");
+    }
+
+    #[test]
+    fn a_busy_key_does_not_hold_back_the_other_rules() {
+        let config = two_rules(60_000);
+        let mut engine = AutobuffEngine::new(memory(100, 0), Busy("F1"), config, profile());
+        assert_eq!(engine.tick().unwrap().applied_rule.unwrap(), "second");
+        // Nothing else to try: now it does have to be said.
+        assert!(engine.tick().is_err());
     }
 
     #[test]

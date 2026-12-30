@@ -16,6 +16,9 @@ pub use messages::{memory_access_preflight_token, memory_start_error, MEMORY_SES
 pub use reader::SharedMemorySession;
 pub use session::{MemoryAncestor, MemorySession};
 
+/// How often a running tool looks again at a game whose memory it could not read yet.
+pub const PROBE_AGAIN: std::time::Duration = std::time::Duration::from_secs(1);
+
 pub(crate) struct Entry {
     generation: u64,
     session: Arc<MemorySession>,

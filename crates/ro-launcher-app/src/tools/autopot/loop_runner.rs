@@ -11,6 +11,7 @@ use crate::models::memory::{MemoryAccess, ProfileMemory};
 use crate::tools::input::{emit_status_if_changed, InputGateway, InputSource};
 use crate::tools::memory_sessions::{
     memory_start_error, MemorySessionRegistry, SharedMemorySession, MEMORY_SESSION_MISSING,
+    PROBE_AGAIN,
 };
 
 use super::service::new_ticker;
@@ -52,6 +53,7 @@ pub async fn run(context: RunContext) {
     let mut engine = AutopotEngine::new(memory, writer, config.clone(), profile);
     let mut current_config = config;
     let mut ticker = new_ticker(current_config.delay_ms);
+    let mut last_probe = Instant::now();
     let mut metrics_ticker = tokio::time::interval(std::time::Duration::from_secs(10));
     metrics_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     metrics_ticker.tick().await;
@@ -63,6 +65,16 @@ pub async fn run(context: RunContext) {
     loop {
         tokio::select! {
             _ = ticker.tick() => {
+                if memory_access.usable()
+                    && !matches!(profile_memory, ProfileMemory::Valid | ProfileMemory::NotConfigured)
+                    && last_probe.elapsed() >= PROBE_AGAIN
+                {
+                    // Right after opening, the game may not have its memory in place yet.
+                    last_probe = Instant::now();
+                    if let Some(session) = memory_registry.get(&identity_rx.borrow()) {
+                        profile_memory = session.profile_memory(Some(hp_base));
+                    }
+                }
                 if !memory_access.usable() || profile_memory != ProfileMemory::Valid {
                     let prev = status_arc.lock().unwrap().clone();
                     let error = if !memory_access.usable() {
@@ -163,9 +175,14 @@ pub async fn run(context: RunContext) {
             }
             changed = config_rx.changed() => {
                 if changed.is_ok() {
-                    current_config = config_rx.borrow().clone().clamped();
+                    let config = config_rx.borrow().clone().clamped();
+                    if config.delay_ms != current_config.delay_ms {
+                        ticker = new_ticker(config.delay_ms);
+                        // The first tick is immediate, and a potion may have just been used.
+                        ticker.reset();
+                    }
+                    current_config = config;
                     engine.update_config(current_config.clone());
-                    ticker = new_ticker(current_config.delay_ms);
                 }
             }
             changed = identity_rx.changed() => {
@@ -180,6 +197,8 @@ pub async fn run(context: RunContext) {
                     } else {
                         memory_access = MemoryAccess::ProcessExitedOrReused;
                         profile_memory = ProfileMemory::InvalidRead;
+                        // Copied first: `emit_status_if_changed` takes the same lock.
+                        let previous = status_arc.lock().unwrap().clone();
                         emit_status_if_changed(
                             &app,
                             &status_arc,
@@ -192,7 +211,7 @@ pub async fn run(context: RunContext) {
                                 error: Some(MEMORY_SESSION_MISSING.to_string()),
                                 memory_access: Some(memory_access),
                                 profile_memory: Some(profile_memory),
-                                ..status_arc.lock().unwrap().clone()
+                                ..previous
                             },
                         );
                     }

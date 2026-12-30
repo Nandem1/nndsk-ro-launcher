@@ -364,8 +364,11 @@ pub struct UinputWriter {
 
 impl UinputWriter {
     pub fn press_key(&self, key: &str) -> Result<(), ToolsError> {
-        self.submit(CommandKind::PressKey(key.to_string()), None, None)
-            .map(|_| ())
+        if self.submit(CommandKind::PressKey(key.to_string()), None, None)? {
+            Ok(())
+        } else {
+            Err(ToolsError::Other("uinput: la tecla llegó tarde".into()))
+        }
     }
 
     pub fn spam_cycle(
@@ -424,10 +427,14 @@ impl UinputWriter {
         cancellation: Option<SpamCancellation>,
     ) -> Result<bool, ToolsError> {
         let enqueued = Instant::now();
-        let deadline = if matches!(kind, CommandKind::SpamCycle { .. }) {
-            absolute_deadline.or(Some(enqueued + self.deadline_budget))
-        } else {
-            None
+        let deadline = match kind {
+            CommandKind::SpamCycle { .. } => {
+                absolute_deadline.or(Some(enqueued + self.deadline_budget))
+            }
+            // Whoever asked gives up at that point, and may have asked again or stopped.
+            CommandKind::PressKey(_) => Some(enqueued + ACK_TIMEOUT),
+            // Letting go of a key is never too late.
+            CommandKind::ReleaseSpam | CommandKind::KeyEvent(..) => None,
         };
         let reliable_cleanup = matches!(&kind, CommandKind::ReleaseSpam);
         let (ack_tx, ack_rx) = bounded(1);
