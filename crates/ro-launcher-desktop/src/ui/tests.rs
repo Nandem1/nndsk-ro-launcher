@@ -4,11 +4,14 @@
 // `gpui_kit::*` brings its own `test`, which needs this one.
 use core::prelude::v1::test;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gpui_kit::base::test_support::{TextSnapshot, texts};
 use gpui_kit::test::{TestQueryExt, TestWindowExt};
 use gpui_kit::*;
 use ro_launcher_app::api::{CombatTool, Preparation};
+use ro_launcher_app::host::{AppEvent, LogEvent};
+use ro_launcher_app::models::autopot::AutopotStatusEvent;
 use ro_launcher_app::models::dependency::{
     DependencyStatus, InputAccess, InputStep, RuntimeCheckSeverity,
 };
@@ -29,9 +32,10 @@ use ro_tools_core::AutobuffRule;
 
 use super::Shell;
 use crate::backend::Backend;
+use crate::inbox::pair;
 use crate::installations::Installations;
 use crate::launcher::{Activity, Launcher, Loaded};
-use crate::script::Script;
+use crate::script::{DRAWN, Script};
 
 const WIDE: Size<Pixels> = size(px(1280.), px(860.));
 const SMALL: Size<Pixels> = size(px(940.), px(620.));
@@ -767,4 +771,50 @@ fn a_check_that_was_asked_for_always_answers(cx: &mut TestAppContext) {
     stage.script.input.take("input").send(granted);
     assert!(stage.reads("Permiso listo"));
     stage.script.tools.take("a").send(Ok(tools()));
+}
+
+/// The window is drawn next to a game: once for each piece of news, once for many that come
+/// together, and never when nothing happens.
+#[gpui_kit::test]
+fn playing_draws_the_window_only_for_news(cx: &mut TestAppContext) {
+    let mut stage = Stage::ready(cx);
+    let (outbox, inbox) = pair();
+    stage.launcher(|launcher, cx| launcher.listen(inbox, cx));
+    stage.playing(&[client("1", "a")], &[CombatTool::Autopot]);
+    let life = |cur_hp| {
+        AppEvent::AutopotStatus(AutopotStatusEvent {
+            active: true,
+            cur_hp,
+            max_hp: 1000,
+            ..Default::default()
+        })
+    };
+    let line = |n: u32| {
+        AppEvent::ToolLog(LogEvent {
+            line: format!("Línea {n}"),
+        })
+    };
+    outbox.post(life(1000));
+    stage.cx.run_until_parked();
+
+    DRAWN.set(0);
+    for hp in 0..100 {
+        outbox.post(life(hp));
+        stage.cx.run_until_parked();
+    }
+    assert_eq!(DRAWN.take(), 100, "one by one");
+
+    for n in 0..100 {
+        outbox.post(life(n));
+        outbox.post(line(n));
+    }
+    stage.cx.run_until_parked();
+    assert_eq!(DRAWN.take(), 1, "together");
+    let shown = stage.launcher(|launcher, _| (launcher.combat.autopot.cur_hp, launcher.logs.len()));
+    assert_eq!(shown, (99, 100));
+
+    DRAWN.set(0);
+    stage.cx.executor().advance_clock(Duration::from_secs(60));
+    stage.cx.run_until_parked();
+    assert_eq!(DRAWN.take(), 0, "in peace");
 }

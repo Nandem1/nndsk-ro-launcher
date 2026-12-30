@@ -1,6 +1,7 @@
 //! What a window test answers in place of the system. A request waits here until the test decides
 //! what comes back and when, so the order of the answers is the test's.
 
+use std::cell::Cell;
 use std::sync::Mutex;
 
 use futures::FutureExt;
@@ -64,4 +65,9 @@ impl<T> Reply<T> {
     pub fn send(self, answer: Result<T, String>) {
         assert!(self.0.send(answer).is_ok(), "nobody waits for this answer");
     }
+}
+
+thread_local! {
+    /// How many times the window was drawn. A part that changes redraws it whole.
+    pub static DRAWN: Cell<usize> = const { Cell::new(0) };
 }
