@@ -321,7 +321,7 @@ async fn setup_resolved_prefix(
     configure_ui_font_fallback(app, op).await?;
 
     emit_progress(app, "Configurando audio...", 96);
-    audio::ensure_audio_driver(Some(app), op).await?;
+    audio::ensure_audio_driver(app, op).await?;
 
     emit_progress(app, "Cerrando los procesos de preparación...", 98);
     Ok(())

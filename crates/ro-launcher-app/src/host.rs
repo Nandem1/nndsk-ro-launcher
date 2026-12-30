@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde::Serialize;
 use tokio::runtime::Handle;
 
 use crate::models::{
@@ -15,13 +14,12 @@ use crate::models::{
     update::{UpdateSnapshot, UpdateUnavailableReason},
 };
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone)]
 pub struct LogEvent {
     pub line: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct ExitEvent {
     pub client_id: String,
     pub server_id: String,

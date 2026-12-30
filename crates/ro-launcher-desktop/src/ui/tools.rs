@@ -93,8 +93,8 @@ impl ToolsView {
         let changed = server.id.clone();
         let answer = backend.run(move |_, host| async move {
             match change {
-                Change::Install => api::install_dgvoodoo(host, server).await.map(|_| ()),
-                Change::Uninstall => api::uninstall_dgvoodoo(host, server).await.map(|_| ()),
+                Change::Install => api::install_dgvoodoo(host, server).await,
+                Change::Uninstall => api::uninstall_dgvoodoo(server).await,
             }
         });
         // Overtakes any search on its way: it may have read the folder half changed.

@@ -7,18 +7,15 @@ use ro_tools_linux::{verify_process_identity, ProcessIdentity};
 use crate::tools::memory_sessions::{
     memory_start_error, MemorySession, MemorySessionRegistry, MEMORY_SESSION_MISSING,
 };
-use serde::Serialize;
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct MemoryScanProgress {
     pub pid: u32,
     pub candidate_count: usize,
     pub confirmed: Option<DetectedMemoryLayout>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct DetectedMemoryLayout {
     pub hp_base: String,
     pub current_hp: u32,
@@ -28,40 +25,34 @@ pub struct DetectedMemoryLayout {
     pub status_buffer: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct DetectedNameAddress {
     pub pid: u32,
     pub character_name: String,
     pub name_address: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct LevelScanProgress {
     pub pid: u32,
     pub candidate_count: usize,
     pub confirmed: Option<DetectedLevelAddress>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct DetectedLevelAddress {
     pub level_address: String,
     pub job_level_address: Option<String>,
-    pub current_level: u32,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct MapScanProgress {
     pub pid: u32,
     pub candidate_count: usize,
     pub confirmed: Option<DetectedMapAddress>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct DetectedMapAddress {
     pub map_address: String,
     pub map_name: String,
@@ -880,7 +871,6 @@ fn detect_level_address(
     Some(DetectedLevelAddress {
         level_address: format_address(level_address),
         job_level_address,
-        current_level,
     })
 }
 

@@ -126,11 +126,7 @@ pub mod mock {
                     Ok(CheckOutcome::Current)
                 }
                 MockCheck::Available { version, notes } => {
-                    let release = ReleaseSummary {
-                        version,
-                        published_at: None,
-                        notes,
-                    };
+                    let release = ReleaseSummary { version, notes };
                     *self.slot.lock().unwrap() = Some(release.clone());
                     Ok(CheckOutcome::Available { release })
                 }

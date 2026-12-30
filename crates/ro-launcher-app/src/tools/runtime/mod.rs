@@ -41,9 +41,9 @@ pub(crate) use observation::{
     StartupFailureClass,
 };
 pub(crate) use observation_store::{
-    delete_observations, enqueue_persist_finished, enqueue_persist_started,
-    enqueue_persist_unreached, export_observations, list_observations, new_observation_id,
-    ObservationFinishedPayload, ObservationStartedPayload,
+    count_observations, delete_observations, enqueue_persist_finished, enqueue_persist_started,
+    enqueue_persist_unreached, export_observations, new_observation_id, ObservationFinishedPayload,
+    ObservationStartedPayload,
 };
 #[cfg(test)]
 pub(crate) use probe::probe_runner;

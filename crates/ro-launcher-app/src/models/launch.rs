@@ -62,8 +62,7 @@ impl LaunchConfig {
 
 /// Valores efímeros recibidos al lanzar. No implementa `Debug` ni `Serialize`
 /// para reducir el riesgo de persistirlos o incluirlos accidentalmente en logs.
-#[derive(Clone, Default, Deserialize)]
-#[serde(transparent)]
+#[derive(Clone, Default)]
 pub struct LaunchValues(HashMap<String, String>);
 
 impl LaunchValues {

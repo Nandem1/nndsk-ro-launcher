@@ -7,7 +7,6 @@ pub mod game_client;
 pub mod installation;
 pub mod launch;
 pub mod memory;
-pub mod observation;
 pub mod progress;
 pub mod runner;
 pub mod server;

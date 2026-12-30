@@ -119,7 +119,7 @@ pub(super) fn import_archive_locked(
     Ok(destination.join(descriptor.id))
 }
 
-/// All artifact classes use this owned task. Dropping an IPC or preparation waiter cannot free
+/// All artifact classes use this owned task. Dropping an caller or preparation waiter cannot free
 /// its guard while download or extraction is still using private paths.
 pub(crate) async fn download_managed_runtime(
     app: &AppHost,

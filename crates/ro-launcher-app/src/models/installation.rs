@@ -107,15 +107,12 @@ impl InstallationDraft {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Debug, Clone)]
 pub struct CreateInstallation {
     pub name: String,
     pub installer_path: String,
-    #[serde(default)]
     pub destination_path: Option<String>,
     pub runner: String,
-    #[serde(default)]
     pub require_webview2: bool,
 }
 

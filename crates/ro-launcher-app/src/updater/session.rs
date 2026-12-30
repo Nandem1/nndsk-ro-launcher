@@ -58,7 +58,7 @@ impl UpdateLease {
     }
 
     /// Admission and spawn have no intervening await. The task owns the guard through
-    /// final publication; dropping its IPC waiter only detaches the JoinHandle.
+    /// final publication; dropping its waiter only detaches the JoinHandle.
     async fn run_owned<F, Fut>(&self, body: F) -> UpdateSnapshot
     where
         F: FnOnce(Self) -> Fut + Send + 'static,

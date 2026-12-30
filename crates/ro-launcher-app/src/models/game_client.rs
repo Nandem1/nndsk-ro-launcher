@@ -1,16 +1,13 @@
 use super::memory::{MemoryAccess, ProfileMemory};
-use serde::Serialize;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameClientStatus {
     Launching,
     Running,
     Stopping,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameClientSnapshot {
     pub client_id: String,
     pub server_id: String,

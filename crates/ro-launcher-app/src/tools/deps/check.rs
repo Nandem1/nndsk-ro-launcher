@@ -388,10 +388,8 @@ async fn check_runtime_dependencies(
     Ok(DependencyStatus {
         audio_warning,
         input: detect_input_access(),
-        prefix_ok,
         prefix_warning,
         runner_kind,
-        runner_ok: runner_vkd3d_ok,
         runner_warning: (!runner_vkd3d_ok)
             .then(|| "La distribución Proton no contiene el runtime VKD3D completo".to_string()),
         prefix_path: ctx.prefix,
@@ -536,10 +534,8 @@ fn managed_runtime_pending(
     Ok(DependencyStatus {
         audio_warning,
         input: detect_input_access(),
-        prefix_ok: false,
         prefix_warning,
         runner_kind: expected_runner_kind.to_string(),
-        runner_ok: false,
         runner_warning: Some(runtime_warning),
         prefix_path: location.path.clone(),
         prefix_scope: location.scope.as_str().to_string(),
@@ -616,7 +612,6 @@ mod tests {
         let pending =
             super::managed_runtime_pending(Some(&server), Some(path.to_str().unwrap())).unwrap();
         assert_eq!(pending.runner_kind, "wine");
-        assert!(!pending.runner_ok);
         assert!(!pending.ready_to_launch);
         assert!(pending
             .runner_warning

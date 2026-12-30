@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use crate::models::dependency::{DependencyStatus, RuntimeCheckSeverity};
 use crate::models::environment::{
     EnvironmentAction, EnvironmentAssessment, EnvironmentDomain, EnvironmentIntent,
-    EnvironmentIssue, HostFamily, LaunchReadiness, ToolProvider,
+    EnvironmentIssue, HostFamily, LaunchReadiness,
 };
 
 use super::guidance;
@@ -111,12 +111,6 @@ fn assess_for_family(status: &DependencyStatus, family: HostFamily) -> Environme
         });
     }
     EnvironmentAssessment {
-        schema_version: 1,
-        provider: if status.runner_kind == "proton" {
-            ToolProvider::ProtonTools
-        } else {
-            ToolProvider::WineHostTools
-        },
         launch: if status.ready_to_launch {
             LaunchReadiness::Ready
         } else if status.can_setup {
@@ -124,8 +118,6 @@ fn assess_for_family(status: &DependencyStatus, family: HostFamily) -> Environme
         } else {
             LaunchReadiness::Blocked
         },
-        preparation_available: status.can_setup,
-        rebuild_available: status.can_reset,
         issues,
         actions,
     }
@@ -140,10 +132,8 @@ mod tests {
         DependencyStatus {
             audio_warning: None,
             input: crate::models::dependency::InputAccess::GRANTED,
-            prefix_ok: true,
             prefix_warning: None,
             runner_kind: "wine".into(),
-            runner_ok: true,
             runner_warning: None,
             prefix_path: "/unused/prefix".into(),
             prefix_scope: "isolated".into(),
@@ -172,7 +162,6 @@ mod tests {
             vec![missing("host-cabextract"), missing("host-unzip")],
         );
         assert!(status.ready_to_launch);
-        assert!(status.runner_ok);
         assert!(status.runner_warning.is_none());
         assert!(!status.can_setup && !status.can_reset);
         let assessment = assess_for_family(&status, HostFamily::Arch);
@@ -181,15 +170,10 @@ mod tests {
             .issues
             .iter()
             .all(|issue| !issue.affects.contains(&EnvironmentIntent::Launch)));
-        let json = serde_json::to_value(assessment).unwrap();
-        assert_eq!(json["schemaVersion"], 1);
-        assert_eq!(json["provider"], "wineHostTools");
-        assert_eq!(json["actions"][1]["kind"], "hostGuide");
-        assert_eq!(
-            json["actions"][1]["packages"],
-            serde_json::json!(["cabextract", "unzip"])
-        );
-        assert!(json.get("preparation_available").is_none());
+        let EnvironmentAction::HostGuide { packages, .. } = &assessment.actions[1] else {
+            panic!("the missing tools have to be named");
+        };
+        assert_eq!(packages, &["cabextract", "unzip"]);
     }
 
     #[test]
@@ -227,7 +211,7 @@ mod tests {
         let mut status = ready_wine();
         super::super::host::apply_host_checks(&mut status, vec![missing("host-elf32")]);
         assert!(!status.ready_to_launch && !status.can_setup && !status.can_reset);
-        assert!(status.runner_ok && status.prefix_ok);
+        assert!(status.runner_warning.is_none() && status.prefix_warning.is_none());
         assert_eq!(
             assess_for_family(&status, HostFamily::Other).launch,
             LaunchReadiness::Blocked
