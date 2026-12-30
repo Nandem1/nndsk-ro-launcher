@@ -2,6 +2,7 @@ mod combat;
 mod controls;
 mod install;
 mod loading;
+mod motion;
 mod play;
 mod question;
 mod server_form;
@@ -28,6 +29,9 @@ use tools::ToolsView;
 
 pub use question::install as install_questions;
 
+/// Height of the closed log.
+const LOG_BAR: f32 = 42.;
+
 /// The whole window: the servers on the left; the current page and the log on the right.
 pub struct Shell {
     launcher: Entity<Launcher>,
@@ -43,6 +47,9 @@ pub struct Shell {
     combat: Entity<CombatView>,
     /// The environment check, explained.
     details: bool,
+    /// Server on screen the last time something changed.
+    viewed: Option<String>,
+    scroll: ScrollHandle,
     logs: ScrollHandle,
     log_lines: usize,
     logs_open: bool,
@@ -58,11 +65,18 @@ enum Page {
 impl Shell {
     pub fn new(launcher: Entity<Launcher>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.observe(&launcher, |this, launcher, cx| {
-            // Follow new lines, but let the player scroll back while nothing new arrives.
+            // Follow new lines, unless the player went back to read earlier ones.
             let lines = launcher.read(cx).logged;
             if this.log_lines != lines {
                 this.log_lines = lines;
-                this.logs.scroll_to_bottom();
+                if at_the_end(&this.logs) {
+                    this.logs.scroll_to_bottom();
+                }
+            }
+            if this.viewed != launcher.read(cx).selected {
+                this.viewed = launcher.read(cx).selected.clone();
+                this.details = false;
+                this.back_to_top();
             }
             if this.fields_for != launcher.read(cx).selected {
                 this.fields.clear();
@@ -81,6 +95,8 @@ impl Shell {
             fields_missing: false,
             tools: cx.new(|cx| ToolsView::new(launcher.clone(), cx)),
             combat: cx.new(|cx| CombatView::new(launcher.clone(), window, cx)),
+            viewed: None,
+            scroll: ScrollHandle::new(),
             logs: ScrollHandle::new(),
             log_lines: 0,
             logs_open: false,
@@ -92,7 +108,12 @@ impl Shell {
     fn show_main(&mut self, cx: &mut Context<Self>) {
         self.page = Page::Main;
         self.fields.clear();
+        self.back_to_top();
         cx.notify();
+    }
+
+    fn back_to_top(&self) {
+        self.scroll.set_offset(Point::default());
     }
 
     fn open_server_form(&mut self, id: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
@@ -120,26 +141,38 @@ impl Shell {
         self.page = Page::Install(view);
     }
 
-    fn render_page(&self, cx: &mut Context<Self>) -> AnyElement {
-        match &self.page {
-            Page::Server(form) => form.clone().into_any_element(),
-            Page::Install(view) => view.clone().into_any_element(),
-            Page::Settings => self.render_settings(cx).into_any_element(),
-            Page::Main => v_flex()
-                .gap_3()
-                .child(self.render_server(cx))
-                .when(self.launcher.read(cx).selected.is_some(), |page| {
-                    page.child(self.combat.clone())
-                })
-                .into_any_element(),
-        }
+    fn render_page(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (id, page) = match &self.page {
+            Page::Server(form) => ("page-server", div().child(form.clone())),
+            Page::Install(view) => ("page-install", div().child(view.clone())),
+            Page::Settings => ("page-settings", div().child(self.render_settings(cx))),
+            Page::Main => (
+                "page-main",
+                v_flex()
+                    .gap_3()
+                    .child(self.render_server(window, cx))
+                    .when(self.launcher.read(cx).selected.is_some(), |page| {
+                        page.child(self.combat.clone())
+                    }),
+            ),
+        };
+        motion::appear(id, page)
     }
 
     /// The last thing that went wrong, over whatever page is open so that nothing moves.
-    fn render_error(&self, cx: &mut Context<Self>) -> Option<Div> {
+    fn render_error(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let error = self.launcher.read(cx).error.clone()?;
+        let id = SharedString::from(format!("error-{error}"));
         let text = notice(BAD)
-            .child(div().flex_1().min_w_0().child(error))
+            .child(
+                div()
+                    .id("error-text")
+                    .flex_1()
+                    .min_w_0()
+                    .max_h(px(200.))
+                    .overflow_y_scroll()
+                    .child(error),
+            )
             .child(
                 Button::new("dismiss-error")
                     .small()
@@ -153,10 +186,11 @@ impl Shell {
                         });
                     })),
             );
-        Some(
+        Some(motion::appear(
+            id,
             div()
                 .absolute()
-                .bottom_0()
+                .bottom(px(LOG_BAR + 10.))
                 .left_0()
                 .right_0()
                 .rounded(px(11.))
@@ -164,17 +198,19 @@ impl Shell {
                 .border_color(rgb(BAD).opacity(0.4))
                 .bg(rgb(PANEL))
                 .shadow_lg()
+                .occlude()
                 .child(text),
-        )
+        ))
     }
 
-    /// One line with the latest news, or the whole log.
-    fn render_logs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// One line with the latest news. The whole log opens upwards, over the page.
+    fn render_logs(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let logs = &self.launcher.read(cx).logs;
         let open = self.logs_open;
         let last = logs.back().cloned().unwrap_or_default();
         let has_logs = !logs.is_empty();
         let bar = h_flex()
+            .h(px(LOG_BAR - 2.))
             .gap_3()
             .child(div().font_semibold().child("Registro"))
             .child(
@@ -210,44 +246,52 @@ impl Shell {
                 )
             })
             .child(
-                disclosure("toggle-logs", open, if open { "Cerrar" } else { "Abrir" }).on_click(
-                    cx.listener(|this, _, _, cx| {
+                disclosure("toggle-logs", open, if open { "Cerrar" } else { "Abrir" })
+                    .min_w(px(84.))
+                    .on_click(cx.listener(|this, _, _, cx| {
                         this.logs_open = !this.logs_open;
                         this.logs.scroll_to_bottom();
                         cx.notify();
-                    }),
-                ),
+                    })),
             );
-        card()
-            .flex_none()
-            .py_2()
-            .gap_2()
-            .child(bar)
-            .when(open, |card| {
-                card.child(
-                    div()
-                        .id("logs")
-                        .track_scroll(&self.logs)
-                        .overflow_y_scroll()
-                        .h(px(200.))
-                        .mb_2()
-                        .p_3()
-                        .rounded(px(9.))
-                        .bg(rgb(FIELD))
-                        .font_family(MONO)
-                        .text_size(px(11.))
-                        .text_color(rgb(MUTED))
-                        .when(!has_logs, |list| {
-                            list.child("Todavía no hay nada que contar.")
-                        })
-                        .children(logs.iter().cloned()),
-                )
-            })
+        let list = motion::unfold("log-list", open, window, cx, |cx| {
+            let logs = &self.launcher.read(cx).logs;
+            div().pt_3().child(
+                div()
+                    .id("logs")
+                    .track_scroll(&self.logs)
+                    .overflow_y_scroll()
+                    .h(px(240.))
+                    .p_3()
+                    .rounded(px(9.))
+                    .bg(rgb(FIELD))
+                    .font_family(MONO)
+                    .text_size(px(11.))
+                    .text_color(rgb(MUTED))
+                    .when(!has_logs, |list| {
+                        list.child("Todavía no hay nada que contar.")
+                    })
+                    .children(logs.iter().cloned()),
+            )
+        });
+        div().relative().flex_none().h(px(LOG_BAR)).child(
+            card()
+                .absolute()
+                .bottom_0()
+                .left_0()
+                .right_0()
+                .py_0()
+                .gap_0()
+                .occlude()
+                .when(list.is_some(), |card| card.shadow_lg())
+                .children(list)
+                .child(bar),
+        )
     }
 }
 
 impl Render for Shell {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .size_full()
             .bg(rgb(SURFACE))
@@ -270,30 +314,32 @@ impl Render for Shell {
                     .items_stretch()
                     .gap_3()
                     .p_3()
-                    .child(self.render_sidebar(cx))
+                    .child(self.render_sidebar(window, cx))
                     .child(
                         v_flex()
+                            .relative()
                             .flex_1()
                             .min_w_0()
                             .gap_3()
                             .child(
                                 div()
-                                    .relative()
+                                    .id("main")
                                     .flex_1()
                                     .min_h_0()
-                                    .child(
-                                        div()
-                                            .id("main")
-                                            .size_full()
-                                            .overflow_y_scroll()
-                                            .child(self.render_page(cx)),
-                                    )
-                                    .children(self.render_error(cx)),
+                                    .track_scroll(&self.scroll)
+                                    .overflow_y_scroll()
+                                    .child(self.render_page(window, cx)),
                             )
-                            .child(self.render_logs(cx)),
+                            .child(self.render_logs(window, cx))
+                            .children(self.render_error(cx)),
                     ),
             )
     }
+}
+
+/// Whether the last line is in view, give or take one.
+fn at_the_end(list: &ScrollHandle) -> bool {
+    list.max_offset().y + list.offset().y < px(24.)
 }
 
 fn card() -> Div {

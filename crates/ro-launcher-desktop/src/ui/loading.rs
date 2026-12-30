@@ -1,16 +1,24 @@
-//! Shapes shown while an answer is on its way. They are as big as what replaces them.
+//! Shapes shown while an answer is on its way. They are as big as what replaces them, and still:
+//! an answer can take long, and the window must cost nothing next to a game.
 
-use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::*;
 
 use super::card;
+use crate::theme::*;
 
 /// Height of the changing part of the server card.
 pub const SLOT: f32 = 40.;
 
-fn shape(width: f32, height: f32) -> Skeleton {
-    Skeleton::new().w(px(width)).h(px(height)).rounded(px(7.))
+/// Height of a server in the list.
+pub const ROW: f32 = 52.;
+
+fn shape(width: f32, height: f32) -> Div {
+    div()
+        .w(px(width))
+        .h(px(height))
+        .rounded(px(7.))
+        .bg(rgb(RAISED))
 }
 
 pub fn loading_buttons() -> Div {
@@ -23,7 +31,7 @@ pub fn loading_rows() -> Vec<Div> {
     [96., 132., 80.]
         .map(|width| {
             v_flex()
-                .h(px(51.))
+                .h(px(ROW))
                 .pl(px(28.))
                 .justify_center()
                 .gap_2()
@@ -38,7 +46,7 @@ pub fn loading_page() -> Div {
     let tool = || {
         card()
             .flex_1()
-            .h(px(320.))
+            .h(px(325.))
             .gap_4()
             .child(shape(96., 16.))
             .child(shape(180., 10.))
@@ -53,7 +61,7 @@ pub fn loading_page() -> Div {
                         .justify_between()
                         .child(
                             v_flex()
-                                .h(px(58.))
+                                .h(px(59.))
                                 .justify_center()
                                 .gap_3()
                                 .child(shape(160., 20.))
@@ -69,6 +77,6 @@ pub fn loading_page() -> Div {
                         .child(loading_buttons()),
                 ),
         )
-        .child(shape(240., 32.))
+        .child(shape(240., 34.))
         .child(h_flex().gap_3().child(tool()).child(tool()))
 }

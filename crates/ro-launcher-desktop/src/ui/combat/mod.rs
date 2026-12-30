@@ -17,10 +17,14 @@ use ro_launcher_app::models::server::ServerConfig;
 
 use super::caption;
 use super::controls::{Dial, Draft};
+use super::motion::{appear, toward};
 use crate::launcher::{Activity, Launcher};
 use crate::theme::*;
 use autobuff::RuleDrafts;
 use scanner::{Process, Scanner};
+
+/// Width of a tab.
+const TAB: f32 = 117.;
 
 pub struct CombatView {
     launcher: Entity<Launcher>,
@@ -84,7 +88,10 @@ impl CombatView {
         if self.fields.as_ref().map(|fields| &fields.server) != Some(&server.id) {
             self.leave(window, cx);
             self.fields = Some(self.fields_for(&server, window, cx));
+            self.presets_open = false;
         }
+        // Still open after the first one is added: the next one is probably there too.
+        self.presets_open |= server.autobuff.rules.is_empty();
         let Some(fields) = &mut self.fields else {
             return;
         };
@@ -215,6 +222,12 @@ impl CombatView {
         let switch = self.launcher.read(cx).combat.switch(tool);
         let playing = self.launcher.read(cx).playing().is_some();
         let (on, busy) = (switch.on && playing, switch.busy);
+        // Asked for, not done yet.
+        let (state, lit) = match (busy, on) {
+            (true, true) => ("Activando...".into(), false),
+            (true, false) => ("Desactivando...".into(), false),
+            _ => (state.into(), lit),
+        };
         let usable = usable && self.launcher.read(cx).permitted(tool);
         let launcher = self.launcher.clone();
         let name = match tool {
@@ -346,38 +359,56 @@ fn note(color: u32, text: impl Into<SharedString>) -> Div {
 }
 
 impl Render for CombatView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let side = toward("combat-tab", self.buffs, window, cx);
         let tab = |id, label, buffs: bool| {
             let active = self.buffs == buffs;
             Button::new(id)
                 .small()
                 .h(px(28.))
-                .flex_1()
+                .w(px(TAB))
+                .ghost()
                 .label(label)
                 .toggled(active)
-                .when(!active, |tab| tab.ghost().text_color(rgb(MUTED)))
+                .bg(transparent_black())
+                .text_color(rgb(if active { INK } else { MUTED }))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.buffs = buffs;
                     cx.notify();
                 }))
         };
         let tabs = h_flex()
-            .w(px(240.))
-            .gap_1()
+            .relative()
+            .w(px(TAB * 2. + 6.))
             .p(px(3.))
             .rounded(px(11.))
             .bg(rgb(PANEL))
+            .child(
+                div()
+                    .absolute()
+                    .top(px(3.))
+                    .left(px(3. + TAB * side))
+                    .w(px(TAB))
+                    .h(px(28.))
+                    .rounded(px(9.))
+                    .bg(rgb(LINE)),
+            )
             .child(tab("combat", "Combate", false))
             .child(tab("buffs", "Buffs", true));
         let body = match self.launcher.read(cx).selected_server().cloned() {
-            None => div().into_any_element(),
-            Some(server) if self.buffs => self.render_autobuff(&server, cx).into_any_element(),
-            Some(server) => h_flex()
-                .gap_3()
-                .items_stretch()
-                .child(self.render_autopot(&server, cx).flex_1().min_w_0())
-                .child(self.render_spammer(&server, cx).flex_1().min_w_0())
-                .into_any_element(),
+            None => appear("no-tools", div()).into_any_element(),
+            Some(server) if self.buffs => {
+                let panel = self.render_autobuff(&server, window, cx);
+                appear("buffs-body", panel).into_any_element()
+            }
+            Some(server) => {
+                let panels = h_flex()
+                    .gap_3()
+                    .items_stretch()
+                    .child(self.render_autopot(&server, window, cx).flex_1().min_w_0())
+                    .child(self.render_spammer(&server, window, cx).flex_1().min_w_0());
+                appear("combat-body", panels).into_any_element()
+            }
         };
         let permission = self.render_permission(cx);
         v_flex()

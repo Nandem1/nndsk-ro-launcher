@@ -49,9 +49,18 @@ impl CombatView {
                     .font_semibold()
                     .child(title),
             )
-            .when(check == InputCheck::Unchanged, |row| {
-                row.child(caption("Todavía falta").text_color(rgb(WARN)))
-            })
+            // Its room is always there, so the answer does not push the title.
+            .child(
+                caption(if check == InputCheck::Unchanged {
+                    "Todavía falta"
+                } else {
+                    ""
+                })
+                .flex_none()
+                .w(px(80.))
+                .text_right()
+                .text_color(rgb(WARN)),
+            )
             .child(recheck);
         let body = v_flex().gap_2().pl(px(20.)).child(text);
         let body = match step {

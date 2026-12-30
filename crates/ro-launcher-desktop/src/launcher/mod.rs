@@ -53,7 +53,8 @@ pub enum Activity {
 /// Answer of the environment check for the current selection.
 pub enum Environment {
     Unknown,
-    Checking,
+    /// With the answer it had before, if this server had one: it is still what is on screen.
+    Checking(Option<Box<DependencyStatus>>),
     Known(Box<DependencyStatus>),
     Failed(String),
 }
@@ -279,6 +280,8 @@ impl Launcher {
     pub fn load(&mut self, cx: &mut Context<Self>) {
         self.activity = Activity::Loading;
         self.error = None;
+        // Known before the first server is shown, so that asking for them later moves nothing.
+        let input = self.backend.run_blocking(|_| Ok(api::check_input_access()));
         let request = self.backend.run(|app, _| async move {
             let settings = api::load_settings(&app).await?;
             let runners = api::list_runners().await?;
@@ -286,9 +289,13 @@ impl Launcher {
             Ok((servers, settings, runners, api::take_storage_notices(&app)?))
         });
         cx.spawn(async move |this, cx| {
-            let result = request.await;
+            let (result, input) = futures::join!(request, input);
             this.update(cx, |this, cx| {
                 this.activity = Activity::Idle;
+                match input {
+                    Ok(input) => this.input = input,
+                    Err(error) => this.log(error),
+                }
                 match result {
                     Ok((servers, settings, runners, notices)) => {
                         for notice in notices {
@@ -347,6 +354,8 @@ impl Launcher {
         }
         self.wanted.store(false, Ordering::Release);
         self.selected = Some(id);
+        self.environment = Environment::Unknown;
+        self.input_check = InputCheck::Idle;
         self.error = None;
         self.check_environment(cx);
         cx.notify();
@@ -359,7 +368,12 @@ impl Launcher {
             self.environment = Environment::Unknown;
             return;
         };
-        self.environment = Environment::Checking;
+        let earlier = match std::mem::replace(&mut self.environment, Environment::Unknown) {
+            Environment::Known(status) => Some(status),
+            Environment::Checking(earlier) => earlier,
+            Environment::Unknown | Environment::Failed(_) => None,
+        };
+        self.environment = Environment::Checking(earlier);
         let id = target.server.id.clone();
         let request = self.backend.run(|_, host| async move {
             api::check_dependencies(host, Some(target.server), Some(target.default_runner)).await
@@ -371,8 +385,10 @@ impl Launcher {
                     this.standings.insert(id, standing(&result));
                     this.environment = match result {
                         Ok(status) => {
-                            this.input = status.input.clone();
-                            this.input_check = InputCheck::Idle;
+                            if this.input != status.input {
+                                this.input = status.input.clone();
+                                this.input_check = InputCheck::Idle;
+                            }
                             Environment::Known(Box::new(status))
                         }
                         Err(error) => Environment::Failed(error),
@@ -450,6 +466,14 @@ impl Launcher {
         self.standings.clear();
     }
 
+    /// It was just built or repaired: what was wrong before must not be shown again.
+    fn forget_environment(&mut self, server: &str) {
+        self.standings.remove(server);
+        if self.selected.as_deref() == Some(server) {
+            self.environment = Environment::Unknown;
+        }
+    }
+
     pub fn selected_standing(&self) -> Standing {
         self.selected
             .as_deref()
@@ -462,7 +486,7 @@ impl Launcher {
         } else if let Some(standing) = self.standings.get(server) {
             *standing
         } else if self.selected.as_deref() == Some(server)
-            && matches!(self.environment, Environment::Checking)
+            && matches!(self.environment, Environment::Checking(_))
         {
             Standing::Checking
         } else {
@@ -597,7 +621,10 @@ impl Launcher {
         self.activity = Activity::Saving;
         self.error = None;
         self.servers = servers;
-        self.selected = selected;
+        if self.selected != selected {
+            self.selected = selected;
+            self.environment = Environment::Unknown;
+        }
         let request = self.backend.save(unsaved);
         self.finish_save(async { request.await.map(|_| ()) }, |_| {}, cx);
     }

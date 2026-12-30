@@ -12,6 +12,7 @@ use ro_launcher_app::models::tool_kind::ToolKind;
 
 use super::controls::confirm;
 use super::loading::loading_buttons;
+use super::motion::unfold;
 use super::{action, caption, disclosure, notice};
 use crate::launcher::{Environment, Launcher};
 use crate::theme::*;
@@ -56,6 +57,7 @@ impl ToolsView {
             if !same {
                 this.subject = selected.cloned();
                 this.status = None;
+                this.details = false;
                 this.scan(cx);
             }
             cx.notify();
@@ -231,17 +233,19 @@ impl ToolsView {
 }
 
 impl Render for ToolsView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let ready = matches!(
             &self.launcher.read(cx).environment,
             Environment::Known(status) if status.ready_to_launch
         );
         let busy = self.busy;
-        let area = v_flex()
-            .gap_3()
-            .when_some(self.error.clone(), |area, error| {
-                area.child(notice(BAD).child(div().flex_1().min_w_0().child(error)))
-            });
+        // Below the buttons, which stay where they are.
+        let error = self.error.clone().map(|error| {
+            div()
+                .pt_3()
+                .child(notice(BAD).child(div().flex_1().min_w_0().child(error)))
+        });
+        let area = v_flex();
         let rescan = Button::new("tools-scan")
             .small()
             .ghost()
@@ -251,14 +255,16 @@ impl Render for ToolsView {
             .on_click(cx.listener(|this, _, _, cx| this.scan(cx)));
         let Some(status) = &self.status else {
             if busy {
-                return area.child(loading_buttons());
+                return area.child(loading_buttons()).children(error);
             }
-            return area.child(
-                h_flex()
-                    .h(px(32.))
-                    .child(caption("Sin información de este cliente.").flex_1())
-                    .child(rescan),
-            );
+            return area
+                .child(
+                    h_flex()
+                        .h(px(32.))
+                        .child(caption("Sin información de este cliente.").flex_1())
+                        .child(rescan),
+                )
+                .children(error);
         };
         let program = |id, label, tool: &ToolInfo, kind, cx: &mut Context<Self>| {
             tool.found.then(|| {
@@ -318,13 +324,20 @@ impl Render for ToolsView {
                 )
             })
             .child(rescan);
-        area.child(row).when(open && !notes.is_empty(), |area| {
-            area.child(
-                notice(WARN)
-                    .items_start()
-                    .child(v_flex().flex_1().min_w_0().gap_1().children(notes)),
-            )
-        })
+        let id = self.subject.as_ref().map(|server| server.id.as_str());
+        let id = format!("notes-{}", id.unwrap_or_default());
+        let notes = (!notes.is_empty())
+            .then(|| {
+                unfold(id, open, window, cx, |_| {
+                    div().pt_3().child(
+                        notice(WARN)
+                            .items_start()
+                            .child(v_flex().flex_1().min_w_0().gap_1().children(notes)),
+                    )
+                })
+            })
+            .flatten();
+        area.child(row).children(error).children(notes)
     }
 }
 
