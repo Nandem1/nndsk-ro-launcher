@@ -4,7 +4,7 @@ use crate::utils::app_data_dir;
 use crate::utils::process::redact_sensitive_values;
 use crate::utils::process::ProcessExit;
 
-use super::host_gpu::HostGpuObservationIpc;
+use super::host_gpu::HostGpuObservation;
 
 pub(crate) const RUNTIME_OBSERVATION_SCHEMA_VERSION: u32 = 1;
 
@@ -139,7 +139,7 @@ pub(crate) fn classify_run_outcome(input: OutcomeInput) -> RunOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct FingerprintEnvelopeIpc {
+pub(crate) struct FingerprintEnvelope {
     pub schema_version: u64,
     pub algorithm: String,
     pub digest: String,
@@ -147,7 +147,7 @@ pub(crate) struct FingerprintEnvelopeIpc {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
-pub(crate) enum ObservationSubjectIpc {
+pub(crate) enum ObservationSubject {
     Absent,
     Unreadable,
     #[serde(rename_all = "camelCase")]
@@ -159,44 +159,44 @@ pub(crate) enum ObservationSubjectIpc {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ObservationReceiptIpc {
+pub(crate) struct ObservationReceipt {
     pub artifact_id: String,
     pub source: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ProcessIdentityIpc {
+pub(crate) struct ProcessIdentityRecord {
     pub pid: u32,
     pub start_time: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ObservationProcessIpc {
-    pub game: Option<ProcessIdentityIpc>,
-    pub controller: Option<ProcessIdentityIpc>,
-    pub final_game: Option<ProcessIdentityIpc>,
+pub(crate) struct ObservationProcess {
+    pub game: Option<ProcessIdentityRecord>,
+    pub controller: Option<ProcessIdentityRecord>,
+    pub final_game: Option<ProcessIdentityRecord>,
     pub identity_stale: bool,
     pub handoff_count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ObservationSupervisorIpc {
+pub(crate) struct ObservationSupervisor {
     pub enabled: bool,
-    pub supervisor: Option<ProcessIdentityIpc>,
+    pub supervisor: Option<ProcessIdentityRecord>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ObservationAppImageIpc {
+pub(crate) struct ObservationAppImage {
     pub appdir_set: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ObservationFlagsIpc {
+pub(crate) struct ObservationFlags {
     pub observe: bool,
     pub graphics: bool,
     pub compat: bool,
@@ -219,8 +219,8 @@ pub(crate) struct RuntimeObservationV1 {
     pub game_executable_name: String,
     pub invocation_target: String,
     pub plan_id: String,
-    pub runtime_fingerprint: FingerprintEnvelopeIpc,
-    pub prefix_fingerprint: FingerprintEnvelopeIpc,
+    pub runtime_fingerprint: FingerprintEnvelope,
+    pub prefix_fingerprint: FingerprintEnvelope,
     pub prefix_token: String,
     pub selection_source: String,
     pub runner_kind: String,
@@ -228,13 +228,13 @@ pub(crate) struct RuntimeObservationV1 {
     pub dxvk_provider: String,
     pub dxvk_component_id: String,
     pub overlay_verified: bool,
-    pub receipts: Vec<ObservationReceiptIpc>,
-    pub subject: ObservationSubjectIpc,
-    pub host_gpu: HostGpuObservationIpc,
-    pub process: ObservationProcessIpc,
-    pub supervisor: ObservationSupervisorIpc,
-    pub appimage: ObservationAppImageIpc,
-    pub flags: ObservationFlagsIpc,
+    pub receipts: Vec<ObservationReceipt>,
+    pub subject: ObservationSubject,
+    pub host_gpu: HostGpuObservation,
+    pub process: ObservationProcess,
+    pub supervisor: ObservationSupervisor,
+    pub appimage: ObservationAppImage,
+    pub flags: ObservationFlags,
     pub outcome: Option<RunOutcome>,
     pub visual_check: VisualCheckStatus,
     pub plan_availability: PlanAvailability,
@@ -336,12 +336,12 @@ mod tests {
             game_executable_name: "ragexe.exe".to_string(),
             invocation_target: "game".to_string(),
             plan_id: "plan".to_string(),
-            runtime_fingerprint: FingerprintEnvelopeIpc {
+            runtime_fingerprint: FingerprintEnvelope {
                 schema_version: 1,
                 algorithm: "sha256".to_string(),
                 digest: "a".repeat(64),
             },
-            prefix_fingerprint: FingerprintEnvelopeIpc {
+            prefix_fingerprint: FingerprintEnvelope {
                 schema_version: 1,
                 algorithm: "sha256".to_string(),
                 digest: "b".repeat(64),
@@ -354,25 +354,25 @@ mod tests {
             dxvk_component_id: "runner/dxvk".to_string(),
             overlay_verified: false,
             receipts: Vec::new(),
-            subject: ObservationSubjectIpc::Absent,
-            host_gpu: HostGpuObservationIpc {
+            subject: ObservationSubject::Absent,
+            host_gpu: HostGpuObservation {
                 completeness: "unavailable".to_string(),
                 cards: Vec::new(),
                 vulkan_api: None,
             },
-            process: ObservationProcessIpc {
+            process: ObservationProcess {
                 game: None,
                 controller: None,
                 final_game: None,
                 identity_stale: false,
                 handoff_count: 0,
             },
-            supervisor: ObservationSupervisorIpc {
+            supervisor: ObservationSupervisor {
                 enabled: true,
                 supervisor: None,
             },
-            appimage: ObservationAppImageIpc { appdir_set: false },
-            flags: ObservationFlagsIpc {
+            appimage: ObservationAppImage { appdir_set: false },
+            flags: ObservationFlags {
                 observe: true,
                 graphics: true,
                 compat: true,

@@ -1,8 +1,6 @@
 use ro_tools_core::SpammerConfig;
-use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SpammerStatusEvent {
     pub active: bool,
     pub effective_delay_ms: u64,
@@ -13,10 +11,8 @@ pub struct SpammerStatusEvent {
     pub cycle_count: u64,
     pub error: Option<String>,
     /// Modo de equipo activo del gear switch: "atk", "def" o None si está desactivado.
-    #[serde(default)]
     pub gear_mode: Option<String>,
     /// Shift sintético retenido por un trigger de Sharp Shooting/FAS.
-    #[serde(default)]
     pub shift_active: bool,
 }
 

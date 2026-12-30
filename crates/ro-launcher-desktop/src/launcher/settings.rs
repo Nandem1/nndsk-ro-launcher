@@ -95,10 +95,7 @@ impl Launcher {
     }
 
     pub fn export_observations(&mut self, to: PathBuf, cx: &mut Context<Self>) {
-        self.observations_after(
-            move || api::export_runtime_observations(to.to_string_lossy().into_owned()).map(|_| ()),
-            cx,
-        );
+        self.observations_after(move || api::export_runtime_observations(&to), cx);
     }
 
     pub fn delete_observations(&mut self, cx: &mut Context<Self>) {
@@ -112,7 +109,7 @@ impl Launcher {
     ) {
         let request = self.backend.run_blocking(|_| {
             action()?;
-            api::list_runtime_observations().map(|list| list.len())
+            api::count_runtime_observations()
         });
         cx.spawn(async move |this, cx| {
             let result = request.await;

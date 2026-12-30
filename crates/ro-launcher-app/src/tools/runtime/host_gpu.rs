@@ -5,28 +5,28 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct HostGpuObservationIpc {
+pub(crate) struct HostGpuObservation {
     pub completeness: String,
-    pub cards: Vec<HostGpuCardIpc>,
+    pub cards: Vec<HostGpuCard>,
     pub vulkan_api: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct HostGpuCardIpc {
+pub(crate) struct HostGpuCard {
     pub sysfs_card: String,
     pub vendor_id: Option<String>,
     pub device_id: Option<String>,
     pub driver: Option<String>,
 }
 
-pub(crate) fn probe_host_gpu() -> HostGpuObservationIpc {
+pub(crate) fn probe_host_gpu() -> HostGpuObservation {
     probe_host_gpu_from(Path::new("/sys/class/drm"))
 }
 
-pub(crate) fn probe_host_gpu_from(drm_root: &Path) -> HostGpuObservationIpc {
+pub(crate) fn probe_host_gpu_from(drm_root: &Path) -> HostGpuObservation {
     if !drm_root.is_dir() {
-        return HostGpuObservationIpc {
+        return HostGpuObservation {
             completeness: "unavailable".to_string(),
             cards: Vec::new(),
             vulkan_api: None,
@@ -45,7 +45,7 @@ pub(crate) fn probe_host_gpu_from(drm_root: &Path) -> HostGpuObservationIpc {
         }
     }
     if cards.is_empty() {
-        return HostGpuObservationIpc {
+        return HostGpuObservation {
             completeness: "unavailable".to_string(),
             cards,
             vulkan_api: None,
@@ -59,7 +59,7 @@ pub(crate) fn probe_host_gpu_from(drm_root: &Path) -> HostGpuObservationIpc {
     } else {
         "partial".to_string()
     };
-    HostGpuObservationIpc {
+    HostGpuObservation {
         completeness,
         cards,
         vulkan_api: None,
@@ -71,12 +71,12 @@ fn is_card_dir(name: &str) -> bool {
         .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|ch| ch.is_ascii_digit()))
 }
 
-fn read_card(card_path: PathBuf, sysfs_card: &str) -> Option<HostGpuCardIpc> {
+fn read_card(card_path: PathBuf, sysfs_card: &str) -> Option<HostGpuCard> {
     let device = card_path.join("device");
     let vendor_id = read_hex_id(device.join("vendor"));
     let device_id = read_hex_id(device.join("device"));
     let driver = read_driver_name(device.join("driver"));
-    Some(HostGpuCardIpc {
+    Some(HostGpuCard {
         sysfs_card: sysfs_card.to_string(),
         vendor_id,
         device_id,

@@ -1,10 +1,8 @@
 //! Versioned UI contract. Capability observations never change runner/prefix identity.
-use serde::Serialize;
 
 use super::dependency::RuntimeCheckSeverity;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnvironmentDomain {
     System,
     Tools,
@@ -15,8 +13,7 @@ pub enum EnvironmentDomain {
     Compatibility,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnvironmentIntent {
     Launch,
     Prepare,
@@ -24,30 +21,20 @@ pub enum EnvironmentIntent {
     Feature,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LaunchReadiness {
     Ready,
     NeedsPreparation,
     Blocked,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub enum ToolProvider {
-    ProtonTools,
-    WineHostTools,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostFamily {
     Arch,
     Other,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase", tag = "kind")]
+#[derive(Debug, Clone)]
 pub enum EnvironmentAction {
     Recheck,
     Prepare,
@@ -57,8 +44,7 @@ pub enum EnvironmentAction {
     },
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct EnvironmentIssue {
     pub code: String,
     pub domain: EnvironmentDomain,
@@ -69,14 +55,9 @@ pub struct EnvironmentIssue {
     pub remediation: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct EnvironmentAssessment {
-    pub schema_version: u8,
-    pub provider: ToolProvider,
     pub launch: LaunchReadiness,
-    pub preparation_available: bool,
-    pub rebuild_available: bool,
     pub issues: Vec<EnvironmentIssue>,
     pub actions: Vec<EnvironmentAction>,
 }

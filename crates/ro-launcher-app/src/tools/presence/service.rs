@@ -640,7 +640,6 @@ mod tests {
             job_level: Some(7),
             map_name: Some("prontera".into()),
             state: CharacterState::InGame,
-            sampled_at: Instant::now(),
         }
     }
 
@@ -663,7 +662,6 @@ mod tests {
             job_level: Some(70),
             map_name: Some("malaya".into()),
             state: CharacterState::InGame,
-            sampled_at: Instant::now(),
         });
 
         let activity = aggregate_activity(&HashMap::from([(id, client)])).unwrap();

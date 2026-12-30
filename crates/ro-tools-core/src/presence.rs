@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use serde::Deserialize;
 
 use crate::error::ToolsError;
@@ -98,7 +96,6 @@ pub struct CharacterSnapshot {
     pub job_level: Option<u32>,
     pub map_name: Option<String>,
     pub state: CharacterState,
-    pub sampled_at: Instant,
 }
 
 #[derive(Debug, Deserialize)]
@@ -138,14 +135,6 @@ pub fn parse_presence_profiles_json(raw: &str) -> Result<Vec<PresenceMemoryProfi
             })
         })
         .collect()
-}
-
-pub fn derive_presence_profile(
-    name_address: Option<u32>,
-    hp_base: Option<u32>,
-) -> Option<PresenceMemoryProfile> {
-    let mut profiles = derive_presence_profiles(name_address, hp_base);
-    (profiles.len() == 1).then(|| profiles.remove(0))
 }
 
 pub fn derive_presence_profiles(
@@ -301,7 +290,6 @@ pub fn read_character_snapshot<R: MemoryReader>(
         job_level,
         map_name,
         state,
-        sampled_at: Instant::now(),
     })
 }
 
@@ -548,24 +536,18 @@ mod tests {
         assert_eq!(profiles.len(), 1);
         assert_eq!(profiles[0].id, RATHENA_2018_FAMILY.id);
         assert_eq!(profiles[0].level_address, 0x010D_9400);
-        assert_eq!(
-            derive_presence_profile(Some(0x010D_F5D8), Some(0x010D_CE10))
-                .map(|profile| profile.map_address),
-            Some(0x010D_856C)
-        );
+        assert_eq!(profiles[0].map_address, 0x010D_856C);
     }
 
     #[test]
     fn hp_only_does_not_derive_a_presence_profile() {
         assert!(derive_presence_profiles(None, Some(0x010D_CE10)).is_empty());
-        assert!(derive_presence_profile(None, Some(0x010D_CE10)).is_none());
         assert!(derive_presence_profiles(None, Some(0x0146_F28C)).is_empty());
     }
 
     #[test]
     fn infinity_hp_and_name_do_not_derive_a_publishable_profile() {
         assert!(derive_presence_profiles(Some(0x0147_1CD8), Some(0x0146_F28C)).is_empty());
-        assert!(derive_presence_profile(Some(0x0147_1CD8), Some(0x0146_F28C)).is_none());
     }
 
     #[test]

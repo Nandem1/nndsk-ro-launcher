@@ -1,10 +1,8 @@
 use ro_tools_core::AutopotConfig;
-use serde::{Deserialize, Serialize};
 
 use super::memory::{MemoryAccess, ProfileMemory};
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AutopotStatusEvent {
     pub active: bool,
     pub effective_delay_ms: u64,

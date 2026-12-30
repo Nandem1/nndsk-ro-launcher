@@ -31,7 +31,6 @@ const STALLED: Duration = Duration::from_secs(30);
 struct Manifest {
     version: String,
     notes: Option<String>,
-    pub_date: Option<String>,
     platforms: HashMap<String, Artifact>,
 }
 
@@ -155,7 +154,6 @@ impl Channel {
         Ok(Some(Pending {
             release: ReleaseSummary {
                 version: manifest.version,
-                published_at: manifest.pub_date,
                 notes: truncate_release_notes(manifest.notes.as_deref()),
             },
             artifact,

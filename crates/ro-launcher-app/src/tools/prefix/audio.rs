@@ -1,12 +1,11 @@
 use crate::host::AppHost;
-use serde::Serialize;
+
 use std::path::Path;
 
 use crate::tools::runner_sessions::RunnerOperation;
-use crate::utils::emit_log_opt;
+use crate::utils::emit_log;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioDriver {
     Pulse,
     Alsa,
@@ -28,22 +27,6 @@ impl AudioDriver {
             driver => Some(driver.as_str()),
         }
     }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            AudioDriver::Pulse => "PulseAudio",
-            AudioDriver::Alsa => "ALSA",
-            AudioDriver::None => "ninguno",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EnsureAudioResult {
-    pub configured: bool,
-    pub driver: AudioDriver,
-    pub message: Option<String>,
 }
 
 pub fn lib32_pulse_available() -> bool {
@@ -155,78 +138,36 @@ fn wait_user_reg_driver(prefix_path: &str, driver: AudioDriver) -> bool {
     false
 }
 
-pub async fn ensure_audio_driver(
-    app: Option<&AppHost>,
-    op: &RunnerOperation,
-) -> Result<EnsureAudioResult, String> {
-    let ctx = op.ctx();
-    let prefix_path = &ctx.prefix;
-    let recommended = recommended_driver();
-    let current = read_current_driver_from_registry(prefix_path);
+pub async fn ensure_audio_driver(app: &AppHost, op: &RunnerOperation) -> Result<(), String> {
+    let current = read_current_driver_from_registry(&op.ctx().prefix);
 
-    if recommended == AudioDriver::None {
-        let message = missing_libraries();
-        if let Some(msg) = &message {
-            emit_log_opt(app, msg);
+    match (recommended_driver(), current) {
+        (AudioDriver::None, _) => {
+            if let Some(message) = missing_libraries() {
+                emit_log(app, message);
+            }
         }
-        return Ok(EnsureAudioResult {
-            configured: false,
-            driver: AudioDriver::None,
-            message,
-        });
-    }
-
-    if recommended == AudioDriver::Pulse {
-        if current == Some(AudioDriver::Alsa) {
-            emit_log_opt(
-                app,
-                format!(
-                    "Audio: {} (configurado manualmente)",
-                    AudioDriver::Alsa.label()
-                ),
-            );
-            return Ok(EnsureAudioResult {
-                configured: true,
-                driver: AudioDriver::Alsa,
-                message: None,
-            });
+        (AudioDriver::Pulse, Some(AudioDriver::Alsa)) => {
+            emit_log(app, "Audio: ALSA (configurado manualmente)");
         }
-
-        if current.is_none() {
+        (AudioDriver::Pulse, None) => {
             set_audio_driver(op, AudioDriver::Pulse).await?;
-            emit_log_opt(
+            emit_log(app, "Audio configurado: PulseAudio");
+        }
+        (AudioDriver::Alsa, current) if current != Some(AudioDriver::Alsa) => {
+            set_audio_driver(op, AudioDriver::Alsa).await?;
+            emit_log(
                 app,
-                format!("Audio configurado: {}", AudioDriver::Pulse.label()),
+                if desktop_audio_session_active() {
+                    "Audio configurado: ALSA (PipeWire)"
+                } else {
+                    "Audio configurado: ALSA"
+                },
             );
         }
-
-        return Ok(EnsureAudioResult {
-            configured: true,
-            driver: AudioDriver::Pulse,
-            message: None,
-        });
+        _ => {}
     }
-
-    if current != Some(AudioDriver::Alsa) {
-        set_audio_driver(op, AudioDriver::Alsa).await?;
-        let log_label = if desktop_audio_session_active() {
-            "Audio configurado: ALSA (PipeWire)"
-        } else {
-            "Audio configurado: ALSA"
-        };
-        emit_log_opt(app, log_label.to_string());
-        return Ok(EnsureAudioResult {
-            configured: true,
-            driver: AudioDriver::Alsa,
-            message: None,
-        });
-    }
-
-    Ok(EnsureAudioResult {
-        configured: true,
-        driver: AudioDriver::Alsa,
-        message: None,
-    })
+    Ok(())
 }
 
 #[cfg(test)]

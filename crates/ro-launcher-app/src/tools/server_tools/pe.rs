@@ -109,9 +109,7 @@ pub fn inspect_client(
     ClientDiagnostics {
         architecture: root.architecture.map(str::to_string),
         graphics_apis: graphics,
-        managed_patcher,
         webview2_required,
-        pe_analysis_conclusive,
         gepard_present,
         gameguard_present,
         warnings,

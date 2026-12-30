@@ -183,7 +183,7 @@ pub async fn launch_game(
     }
     let prefix_health = validate_runtime_prefix(&ctx)?;
     install_gecko_for_runner(&app, &op).await?;
-    audio::ensure_audio_driver(Some(&app), &op).await?;
+    audio::ensure_audio_driver(&app, &op).await?;
     let wine_7_16 = ctx.resolved.is_wine_7_16();
     let manifest_has_managed_dxvk = prefix_health.manifest.as_ref().is_some_and(|manifest| {
         manifest
@@ -813,7 +813,7 @@ fn terminate_processes(identities: Vec<ProcessIdentity>) -> Vec<String> {
             Ok(false) => {}
             Ok(true) => {
                 // A client that ignores TERM must not retain its leases forever. The deadline
-                // applies to this captured instance only, independent of the IPC caller.
+                // applies to this captured instance only, independent of the caller.
                 tokio::spawn(async move {
                     let ended = tokio::time::timeout(Duration::from_secs(2), async {
                         while verify_process_identity(&identity) {

@@ -19,11 +19,11 @@ struct RuntimeObservationExportV1 {
     server_token: String,
     plan_id: String,
     outcome_kind: Option<String>,
-    runtime_fingerprint: FingerprintEnvelopeIpc,
-    prefix_fingerprint: FingerprintEnvelopeIpc,
+    runtime_fingerprint: FingerprintEnvelope,
+    prefix_fingerprint: FingerprintEnvelope,
     runner_kind: String,
     graphics_profile: String,
-    host_gpu: super::host_gpu::HostGpuObservationIpc,
+    host_gpu: super::host_gpu::HostGpuObservation,
     outcome: Option<RunOutcome>,
 }
 
@@ -35,7 +35,6 @@ struct RuntimeObservationExportBundle {
     observations: Vec<RuntimeObservationExportV1>,
 }
 
-use crate::models::observation::RuntimeObservationSummaryIpc;
 use crate::utils::{app_data_dir, replace_json};
 
 use super::apply::plan_summary;
@@ -44,11 +43,10 @@ use super::fingerprint::RuntimeFingerprint;
 use super::inspection::inspect_subject;
 use super::model::RuntimePlan;
 use super::observation::{
-    redact_observation_for_disk, runtime_observe_enabled, FingerprintEnvelopeIpc,
-    ObservationAppImageIpc, ObservationFlagsIpc, ObservationProcessIpc, ObservationReceiptIpc,
-    ObservationSubjectIpc, ObservationSupervisorIpc, PlanAvailability, ProcessIdentityIpc,
-    RecordState, RunOutcome, RuntimeObservationV1, VisualCheckStatus,
-    RUNTIME_OBSERVATION_SCHEMA_VERSION,
+    redact_observation_for_disk, runtime_observe_enabled, FingerprintEnvelope, ObservationAppImage,
+    ObservationFlags, ObservationProcess, ObservationReceipt, ObservationSubject,
+    ObservationSupervisor, PlanAvailability, ProcessIdentityRecord, RecordState, RunOutcome,
+    RuntimeObservationV1, VisualCheckStatus, RUNTIME_OBSERVATION_SCHEMA_VERSION,
 };
 use super::RuntimeProfile;
 use crate::tools::runners::RunnerKind;
@@ -186,8 +184,8 @@ fn persist_finished(
     record.record_state = RecordState::Finished;
     record.finished_at = Some(Utc::now().to_rfc3339());
     record.outcome = Some(payload.outcome);
-    record.process.final_game = payload.game_identity.map(to_identity_ipc);
-    record.process.controller = payload.controller_identity.map(to_identity_ipc);
+    record.process.final_game = payload.game_identity.map(to_identity_record);
+    record.process.controller = payload.controller_identity.map(to_identity_record);
     record.process.identity_stale = payload.identity_stale;
     record.process.handoff_count = payload.handoff_count;
     write_record(paths, &record)?;
@@ -215,7 +213,7 @@ fn build_started_record(
         invocation_target: payload.invocation_target.clone(),
         plan_id: payload.plan_id.clone(),
         runtime_fingerprint: envelope_from_runtime(&payload.runtime_fingerprint),
-        prefix_fingerprint: FingerprintEnvelopeIpc {
+        prefix_fingerprint: FingerprintEnvelope {
             schema_version: 1,
             algorithm: "sha256".to_string(),
             digest: payload.prefix_fingerprint_hex.clone(),
@@ -233,21 +231,21 @@ fn build_started_record(
         receipts: observation_receipts(&payload.plan),
         subject,
         host_gpu: super::host_gpu::probe_host_gpu(),
-        process: ObservationProcessIpc {
-            game: payload.game_identity.map(to_identity_ipc),
-            controller: payload.controller_identity.map(to_identity_ipc),
+        process: ObservationProcess {
+            game: payload.game_identity.map(to_identity_record),
+            controller: payload.controller_identity.map(to_identity_record),
             final_game: None,
             identity_stale: false,
             handoff_count: 0,
         },
-        supervisor: ObservationSupervisorIpc {
+        supervisor: ObservationSupervisor {
             enabled: true,
-            supervisor: payload.supervisor_identity.map(to_identity_ipc),
+            supervisor: payload.supervisor_identity.map(to_identity_record),
         },
-        appimage: ObservationAppImageIpc {
+        appimage: ObservationAppImage {
             appdir_set: std::env::var_os("APPDIR").is_some(),
         },
-        flags: ObservationFlagsIpc {
+        flags: ObservationFlags {
             observe: runtime_observe_enabled(),
             // Retired toggles stay in schema v1 so existing records remain readable.
             graphics: true,
@@ -263,12 +261,12 @@ fn build_started_record(
     Ok(record)
 }
 
-fn map_subject(subject: super::compatibility::SubjectObservation) -> ObservationSubjectIpc {
+fn map_subject(subject: super::compatibility::SubjectObservation) -> ObservationSubject {
     match subject {
-        super::compatibility::SubjectObservation::Absent => ObservationSubjectIpc::Absent,
-        super::compatibility::SubjectObservation::Unreadable => ObservationSubjectIpc::Unreadable,
+        super::compatibility::SubjectObservation::Absent => ObservationSubject::Absent,
+        super::compatibility::SubjectObservation::Unreadable => ObservationSubject::Unreadable,
         super::compatibility::SubjectObservation::Hash { sha256_lowercase } => {
-            ObservationSubjectIpc::Gepard {
+            ObservationSubject::Gepard {
                 sha256: sha256_lowercase,
                 file_name: "gepard.dll".to_string(),
             }
@@ -276,16 +274,16 @@ fn map_subject(subject: super::compatibility::SubjectObservation) -> Observation
     }
 }
 
-fn observation_receipts(plan: &RuntimePlan) -> Vec<ObservationReceiptIpc> {
+fn observation_receipts(plan: &RuntimePlan) -> Vec<ObservationReceipt> {
     let mut receipts = Vec::new();
     if let Some(artifact_id) = plan.graphics().dxvk_provider().managed_dxvk_artifact_id() {
-        receipts.push(ObservationReceiptIpc {
+        receipts.push(ObservationReceipt {
             artifact_id: artifact_id.to_string(),
             source: "artifact-receipt".to_string(),
         });
     }
     if let Some(overlay) = plan.graphics().overlay() {
-        receipts.push(ObservationReceiptIpc {
+        receipts.push(ObservationReceipt {
             artifact_id: overlay.component_id.as_str().to_string(),
             source: "bundled-resource".to_string(),
         });
@@ -293,16 +291,16 @@ fn observation_receipts(plan: &RuntimePlan) -> Vec<ObservationReceiptIpc> {
     receipts
 }
 
-fn envelope_from_runtime(fp: &RuntimeFingerprint) -> FingerprintEnvelopeIpc {
-    FingerprintEnvelopeIpc {
+fn envelope_from_runtime(fp: &RuntimeFingerprint) -> FingerprintEnvelope {
+    FingerprintEnvelope {
         schema_version: fp.digest.schema_version,
         algorithm: fp.digest.algorithm.clone(),
         digest: fp.digest.hex_digest(),
     }
 }
 
-fn to_identity_ipc(identity: ProcessIdentity) -> ProcessIdentityIpc {
-    ProcessIdentityIpc {
+fn to_identity_record(identity: ProcessIdentity) -> ProcessIdentityRecord {
+    ProcessIdentityRecord {
         pid: identity.pid,
         start_time: identity.start_time,
     }
@@ -395,36 +393,19 @@ fn prune(paths: &ObservationPaths, keep_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn list_observations() -> Result<Vec<RuntimeObservationSummaryIpc>, String> {
+pub(crate) fn count_observations() -> Result<usize, String> {
     let paths = ObservationPaths::production();
     let _guard = OBSERVATIONS_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     if !paths.root.is_dir() {
-        return Ok(Vec::new());
+        return Ok(0);
     }
-    let mut summaries = Vec::new();
-    for entry in fs::read_dir(&paths.root)
-        .map_err(|error| error.to_string())?
+    let entries = fs::read_dir(&paths.root).map_err(|error| error.to_string())?;
+    Ok(entries
         .flatten()
-    {
-        let path = entry.path();
-        match read_record(&path) {
-            Ok(record) => summaries.push(RuntimeObservationSummaryIpc {
-                observation_id: record.observation_id.clone(),
-                record_state: record_state_label(record.record_state),
-                started_at: record.started_at.clone(),
-                finished_at: record.finished_at.clone(),
-                server_token: record.server_token.clone(),
-                plan_id: record.plan_id.clone(),
-                outcome_kind: record.outcome.as_ref().map(outcome_kind_label),
-                visual_check: "pending".to_string(),
-            }),
-            Err(_) => continue,
-        }
-    }
-    summaries.sort_by(|left, right| right.started_at.cmp(&left.started_at));
-    Ok(summaries)
+        .filter(|entry| read_record(&entry.path()).is_ok())
+        .count())
 }
 
 pub(crate) fn delete_observations() -> Result<(), String> {
@@ -439,7 +420,7 @@ pub(crate) fn delete_observations() -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn export_observations(dest_path: &Path) -> Result<usize, String> {
+pub(crate) fn export_observations(dest_path: &Path) -> Result<(), String> {
     let app_data = app_data_dir();
     if dest_path.is_relative() || dest_path.starts_with(&app_data) {
         return Err("export-destination-rejected".into());
@@ -465,9 +446,7 @@ pub(crate) fn export_observations(dest_path: &Path) -> Result<usize, String> {
         exported_at: Utc::now().to_rfc3339(),
         observations: exported,
     };
-    let count = bundle.observations.len();
-    replace_json(dest_path, &bundle)?;
-    Ok(count)
+    replace_json(dest_path, &bundle)
 }
 
 fn export_record(record: &RuntimeObservationV1) -> RuntimeObservationExportV1 {
@@ -646,12 +625,12 @@ mod tests {
             game_executable_name: "ragexe.exe".to_string(),
             invocation_target: "game".to_string(),
             plan_id: "plan".to_string(),
-            runtime_fingerprint: FingerprintEnvelopeIpc {
+            runtime_fingerprint: FingerprintEnvelope {
                 schema_version: 1,
                 algorithm: "sha256".to_string(),
                 digest: "a".repeat(64),
             },
-            prefix_fingerprint: FingerprintEnvelopeIpc {
+            prefix_fingerprint: FingerprintEnvelope {
                 schema_version: 1,
                 algorithm: "sha256".to_string(),
                 digest: "b".repeat(64),
@@ -664,14 +643,14 @@ mod tests {
             dxvk_component_id: "runner/dxvk".to_string(),
             overlay_verified: false,
             receipts: Vec::new(),
-            subject: ObservationSubjectIpc::Absent,
-            host_gpu: crate::tools::runtime::host_gpu::HostGpuObservationIpc {
+            subject: ObservationSubject::Absent,
+            host_gpu: crate::tools::runtime::host_gpu::HostGpuObservation {
                 completeness: "unavailable".to_string(),
                 cards: Vec::new(),
                 vulkan_api: None,
             },
-            process: ObservationProcessIpc {
-                game: Some(ProcessIdentityIpc {
+            process: ObservationProcess {
+                game: Some(ProcessIdentityRecord {
                     pid: 100,
                     start_time: 1_000,
                 }),
@@ -680,12 +659,12 @@ mod tests {
                 identity_stale: false,
                 handoff_count: 0,
             },
-            supervisor: ObservationSupervisorIpc {
+            supervisor: ObservationSupervisor {
                 enabled: false,
                 supervisor: None,
             },
-            appimage: ObservationAppImageIpc { appdir_set: false },
-            flags: ObservationFlagsIpc {
+            appimage: ObservationAppImage { appdir_set: false },
+            flags: ObservationFlags {
                 observe: true,
                 graphics: true,
                 compat: true,

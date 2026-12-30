@@ -350,12 +350,10 @@ fn default_destination_and_legacy_external_drafts_roundtrip_without_migration() 
         serde_json::from_value(wire).unwrap();
     assert!(default.destination_path.is_none());
     default.validate().unwrap();
-    let mut input = serde_json::to_value(&legacy).unwrap();
-    input
-        .as_object_mut()
-        .unwrap()
-        .retain(|key, _| ["name", "installerPath", "runner"].contains(&key.as_str()));
-    let input: CreateInstallation = serde_json::from_value(input).unwrap();
+    let input = CreateInstallation {
+        destination_path: None,
+        ..fixture.input()
+    };
     let created = fixture.manager.create(input).unwrap();
     assert!(created.destination_path.is_none());
     assert!(serde_json::to_value(&created).unwrap()["destinationPath"].is_null());

@@ -287,10 +287,6 @@ pub fn scan_writable_u32_with_reader(
     Ok(candidates)
 }
 
-pub fn find_first_writable_bytes(pid: u32, needle: &[u8]) -> Result<Option<u32>, ToolsError> {
-    Ok(find_all_writable_bytes(pid, needle)?.into_iter().next())
-}
-
 pub fn find_all_writable_bytes(pid: u32, needle: &[u8]) -> Result<Vec<u32>, ToolsError> {
     let reader =
         ProcMemoryReader::open(pid).map_err(|error| ToolsError::Other(error.to_string()))?;
@@ -545,15 +541,6 @@ fn read_via_vm(pid: u32, address: u32, buf: &mut [u8]) -> Result<usize, i32> {
         Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(-1))
     } else {
         Ok(n as usize)
-    }
-}
-
-pub fn vm_read_errno(pid: u32, address: u32, size: usize) -> Result<(), i32> {
-    let mut buf = vec![0u8; size];
-    match read_via_vm(pid, address, &mut buf) {
-        Ok(n) if n == size => Ok(()),
-        Ok(_) => Err(libc::EFAULT),
-        Err(errno) => Err(errno),
     }
 }
 

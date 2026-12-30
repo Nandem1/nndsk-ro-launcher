@@ -3,9 +3,7 @@ use std::path::Path;
 use crate::host::AppHost;
 
 use crate::models::server::ServerConfig;
-use crate::models::server_tools::{
-    DgVoodooStatus, InstallDgVoodooResult, ServerToolsStatus, UninstallDgVoodooResult,
-};
+use crate::models::server_tools::{DgVoodooStatus, ServerToolsStatus};
 use crate::models::tool_kind::ToolKind;
 use crate::tools::environment::ensure_selected_runtime;
 use crate::tools::runner_sessions::GameProcessHandle;
@@ -54,24 +52,14 @@ fn verify_dgvoodoo_status(app: &AppHost, game_dir: &Path, status: &mut DgVoodooS
     }
 }
 
-pub async fn install_dgvoodoo(
-    app: &AppHost,
-    server: &ServerConfig,
-) -> Result<InstallDgVoodooResult, String> {
+pub fn install_dgvoodoo(app: &AppHost, server: &ServerConfig) -> Result<(), String> {
     let game_dir = required_game_dir(&server.executable_path)?;
-    let installed = dgvoodoo::install_files(app, Path::new(&game_dir))?;
-    let status = scan_status(app, server)?;
-    Ok(InstallDgVoodooResult { installed, status })
+    dgvoodoo::install_files(app, Path::new(&game_dir)).map(|_| ())
 }
 
-pub async fn uninstall_dgvoodoo(
-    app: &AppHost,
-    server: &ServerConfig,
-) -> Result<UninstallDgVoodooResult, String> {
+pub fn uninstall_dgvoodoo(server: &ServerConfig) -> Result<(), String> {
     let game_dir = required_game_dir(&server.executable_path)?;
-    let removed = dgvoodoo::uninstall_files(Path::new(&game_dir))?;
-    let status = scan_status(app, server)?;
-    Ok(UninstallDgVoodooResult { removed, status })
+    dgvoodoo::uninstall_files(Path::new(&game_dir)).map(|_| ())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

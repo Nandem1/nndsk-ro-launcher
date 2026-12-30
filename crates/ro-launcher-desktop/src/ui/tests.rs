@@ -17,7 +17,7 @@ use ro_launcher_app::models::dependency::{
 };
 use ro_launcher_app::models::environment::{
     EnvironmentAction, EnvironmentAssessment, EnvironmentDomain, EnvironmentIntent,
-    EnvironmentIssue, HostFamily, LaunchReadiness, ToolProvider,
+    EnvironmentIssue, HostFamily, LaunchReadiness,
 };
 use ro_launcher_app::models::game_client::{GameClientSnapshot, GameClientStatus};
 use ro_launcher_app::models::memory::MemoryAccess;
@@ -231,10 +231,8 @@ fn playable(input: InputAccess) -> DependencyStatus {
     DependencyStatus {
         audio_warning: None,
         input,
-        prefix_ok: true,
         prefix_warning: None,
         runner_kind: "wine".into(),
-        runner_ok: true,
         runner_warning: None,
         prefix_path: "/prefix".into(),
         prefix_scope: "server".into(),
@@ -259,11 +257,7 @@ fn blocked() -> DependencyStatus {
     DependencyStatus {
         can_setup: false,
         environment: Some(EnvironmentAssessment {
-            schema_version: 1,
-            provider: ToolProvider::WineHostTools,
             launch: LaunchReadiness::Blocked,
-            preparation_available: false,
-            rebuild_available: false,
             issues: vec![EnvironmentIssue {
                 code: "runner".into(),
                 domain: EnvironmentDomain::Runner,

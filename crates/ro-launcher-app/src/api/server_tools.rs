@@ -4,9 +4,7 @@ use crate::host::AppHost;
 
 use crate::application::Application;
 use crate::models::server::ServerConfig;
-use crate::models::server_tools::{
-    InstallDgVoodooResult, ServerToolsStatus, UninstallDgVoodooResult,
-};
+use crate::models::server_tools::ServerToolsStatus;
 use crate::models::tool_kind::ToolKind;
 use crate::tools::server_tools;
 use crate::utils::{required_game_dir, OperationGuard};
@@ -19,24 +17,18 @@ pub async fn scan_server_tools(
     server_tools::scan_status(&app, &server)
 }
 
-pub async fn install_dgvoodoo(
-    app: AppHost,
-    server: ServerConfig,
-) -> Result<InstallDgVoodooResult, String> {
+pub async fn install_dgvoodoo(app: AppHost, server: ServerConfig) -> Result<(), String> {
     server.validate_executable_available()?;
     let game_dir = required_game_dir(&server.executable_path)?;
     let _operation = OperationGuard::acquire("dgvoodoo", Path::new(&game_dir))?;
-    server_tools::install_dgvoodoo(&app, &server).await
+    server_tools::install_dgvoodoo(&app, &server)
 }
 
-pub async fn uninstall_dgvoodoo(
-    app: AppHost,
-    server: ServerConfig,
-) -> Result<UninstallDgVoodooResult, String> {
+pub async fn uninstall_dgvoodoo(server: ServerConfig) -> Result<(), String> {
     server.validate_executable_available()?;
     let game_dir = required_game_dir(&server.executable_path)?;
     let _operation = OperationGuard::acquire("dgvoodoo", Path::new(&game_dir))?;
-    server_tools::uninstall_dgvoodoo(&app, &server).await
+    server_tools::uninstall_dgvoodoo(&server)
 }
 
 pub async fn launch_server_tool(

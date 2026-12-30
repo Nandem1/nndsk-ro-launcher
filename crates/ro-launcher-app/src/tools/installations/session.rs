@@ -44,7 +44,7 @@ pub fn start(
     )
 }
 
-/// Shared by the synchronous IPC entry and its no-runtime regression tests.
+/// Shared by the synchronous entry and its no-runtime regression tests.
 /// Admission, background ownership and error recovery must use the same boundary.
 pub(super) fn dispatch<F, Task>(
     runtime: &tokio::runtime::Handle,
@@ -60,7 +60,7 @@ where
 {
     let (draft, cancel, active) = manager.reserve(id)?;
     let result = draft.clone();
-    // Ownership outlives the IPC call and the modal. The guard recovers an interrupted
+    // Ownership outlives the call and the page. The guard recovers an interrupted
     // state even if this task unwinds; subprocess cleanup belongs to the session registry.
     // The caller may be a synchronous UI thread. Dispatch on the host's runtime instead of
     // relying on a thread-local Tokio handle.

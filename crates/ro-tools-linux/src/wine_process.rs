@@ -151,14 +151,6 @@ pub fn find_prefix_processes(wine_prefix: &str) -> Vec<ProcessIdentity> {
     identities
 }
 
-/// Resolve the PID of the RO client inside a Wine session.
-pub fn resolve_game_pid(launcher_pid: u32, exe_path: &str, wine_prefix: &str) -> Option<u32> {
-    find_game_processes(launcher_pid, exe_path, wine_prefix)
-        .into_iter()
-        .next()
-        .map(|c| c.pid)
-}
-
 pub fn find_game_processes(
     launcher_pid: u32,
     exe_path: &str,
@@ -399,18 +391,6 @@ fn argv0_basename_from_cmdline(pid: u32) -> Option<String> {
             .first()
             .map(|arg| windows_basename(String::from_utf8_lossy(arg).trim_matches('"')).to_string())
     })
-}
-
-pub fn process_executable_label(pid: u32) -> Option<String> {
-    let comm = fs::read_to_string(format!("/proc/{pid}/comm"))
-        .ok()?
-        .trim()
-        .to_string();
-    let argv0_base = argv0_basename_from_cmdline(pid);
-    if is_leftover_from_comm_and_argv0(&comm, argv0_base.as_deref()) {
-        return Some(comm);
-    }
-    argv0_base.or(Some(comm))
 }
 
 pub fn is_prefix_leftover_process(pid: u32) -> bool {

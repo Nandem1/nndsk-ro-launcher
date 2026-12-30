@@ -11,7 +11,7 @@ pub(crate) use setup::qualification::qualify_wine716;
 pub(crate) use setup::write_runtime_manifest;
 pub use setup::{reset_runtime_prefix, setup_runtime_prefix, RuntimeRequirements};
 
-/// A prefix transaction must finish cleanup even if its IPC caller is cancelled.
+/// A prefix transaction must finish cleanup even if its caller is cancelled.
 pub async fn run_prefix_operation<F>(
     operation_id: Option<String>,
     operation: F,
