@@ -727,8 +727,12 @@ fn is_inside(prefix: &Path, file: &Path) -> Result<bool, String> {
             ))
         }
     };
-    // A file that is gone still counts by where it says it is.
-    Ok(real_path(file).starts_with(root) || file.starts_with(prefix))
+    // A file that is gone still counts by where it says it is, and one that is a link by its folder
+    // too: the rest of the game is there.
+    let folder = file.parent().map(real_path);
+    Ok(real_path(file).starts_with(&root)
+        || folder.is_some_and(|folder| folder.starts_with(&root))
+        || file.starts_with(prefix))
 }
 
 /// Where a path really is, even if its last parts do not exist.
@@ -933,6 +937,8 @@ mod tests {
         std::fs::write(prefix.join("drive_c/RO/Ragexe.exe"), "MZ").unwrap();
         std::fs::write(games.join("Ragexe.exe"), "MZ").unwrap();
         std::os::unix::fs::symlink(prefix.join("drive_c/RO"), base.join("link")).unwrap();
+        let elsewhere = prefix.join("drive_c/RO/Elsewhere.exe");
+        std::os::unix::fs::symlink(games.join("Ragexe.exe"), elsewhere).unwrap();
         let server = |path: PathBuf| ServerConfig::new("S", path.to_str().unwrap());
 
         assert!(ensure_game_outside(&prefix, &server(games.join("Ragexe.exe"))).is_ok());
@@ -940,6 +946,7 @@ mod tests {
             prefix.join("drive_c/RO/Ragexe.exe"),
             prefix.join("drive_c/RO/missing.exe"),
             base.join("link/Ragexe.exe"),
+            base.join("link/Elsewhere.exe"),
         ] {
             assert!(ensure_game_outside(&prefix, &server(inside)).is_err());
         }

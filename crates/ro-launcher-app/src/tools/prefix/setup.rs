@@ -606,7 +606,14 @@ async fn set_windows_version(
 
 /// On disk before Windows 7 is selected, so that nothing that cuts the setup short can hide it.
 fn mark_windows_pending(marker: &Path) -> std::io::Result<()> {
-    std::fs::File::create(marker)?.sync_all()?;
+    // An earlier attempt may have left it, but never as a link to something else.
+    match std::fs::File::create_new(marker) {
+        Ok(file) => file.sync_all()?,
+        Err(error) if marker.symlink_metadata().is_ok_and(|found| found.is_file()) => {
+            debug_assert_eq!(error.kind(), std::io::ErrorKind::AlreadyExists);
+        }
+        Err(error) => return Err(error),
+    }
     crate::utils::sync_dir(marker.parent().unwrap_or(marker))
 }
 
@@ -1117,6 +1124,12 @@ mod tests {
         assert!(marker.is_file());
         clear_windows_pending(path).unwrap();
         assert!(!marker.exists());
+
+        let other = prefix.join("other");
+        fs::write(&other, b"kept").unwrap();
+        std::os::unix::fs::symlink(&other, &marker).unwrap();
+        assert!(mark_windows_pending(&marker).is_err());
+        assert_eq!(fs::read(&other).unwrap(), b"kept");
         fs::remove_dir_all(prefix).unwrap();
     }
 

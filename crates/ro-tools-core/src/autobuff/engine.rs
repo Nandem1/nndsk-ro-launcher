@@ -1,7 +1,9 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use crate::{AutobuffConfig, ClientProfile, KeyPressWriter, MemoryReader, ToolsError};
+use crate::{
+    AutobuffConfig, AutobuffRule, ClientProfile, KeyPressWriter, MemoryReader, ToolsError,
+};
 
 const STATUS_SLOTS: usize = 100;
 const QUAGMIRE: u32 = 8;
@@ -21,8 +23,8 @@ pub struct AutobuffEngine<M: MemoryReader, I: KeyPressWriter> {
     config: AutobuffConfig,
     profile: ClientProfile,
     last_used: HashMap<String, Instant>,
-    /// How many times each rule was tried since its status was last seen.
-    tries: HashMap<String, u32>,
+    /// When each rule was last tried, while its status was not seen since.
+    unanswered: HashMap<String, Instant>,
 }
 
 impl<M: MemoryReader, I: KeyPressWriter> AutobuffEngine<M, I> {
@@ -33,7 +35,7 @@ impl<M: MemoryReader, I: KeyPressWriter> AutobuffEngine<M, I> {
             config: config.clamped(),
             profile,
             last_used: HashMap::new(),
-            tries: HashMap::new(),
+            unanswered: HashMap::new(),
         }
     }
 
@@ -46,7 +48,7 @@ impl<M: MemoryReader, I: KeyPressWriter> AutobuffEngine<M, I> {
         // Cooldowns belong to the old client. A replacement has no knowledge of
         // whether those key presses reached the new game process.
         self.last_used.clear();
-        self.tries.clear();
+        self.unanswered.clear();
     }
 
     pub fn tick(&mut self) -> Result<AutobuffTick, ToolsError> {
@@ -77,35 +79,35 @@ impl<M: MemoryReader, I: KeyPressWriter> AutobuffEngine<M, I> {
             .iter()
             .filter(|rule| rule.enabled)
             .collect();
+        let present = |rule: &AutobuffRule| {
+            active.contains(&rule.status_id)
+                || (rule.status_id == OVERTHRUST && active.contains(&OVERTHRUST_MAX))
+        };
+        for rule in rules.iter().filter(|rule| present(rule)) {
+            self.unanswered.remove(&rule.id);
+        }
         // One that keeps not working, because its item ran out, goes behind the others instead of
         // taking every turn.
-        rules.sort_by_key(|rule| {
-            (
-                self.tries.get(&rule.id).copied().unwrap_or(0),
-                rule.priority,
-            )
-        });
+        rules.sort_by_key(|rule| (self.unanswered.get(&rule.id).copied(), rule.priority));
 
         let mut failure = None;
         for rule in rules {
-            let present = active.contains(&rule.status_id)
-                || (rule.status_id == OVERTHRUST && active.contains(&OVERTHRUST_MAX));
             let cooling_down = self.last_used.get(&rule.id).is_some_and(|last| {
                 now.duration_since(*last) < Duration::from_millis(rule.cooldown_ms)
             });
-            if present {
-                self.tries.remove(&rule.id);
-            }
-            if present || cooling_down || (quagmire && QUAGMIRE_BLOCKED.contains(&rule.status_id)) {
+            if present(rule)
+                || cooling_down
+                || (quagmire && QUAGMIRE_BLOCKED.contains(&rule.status_id))
+            {
                 continue;
             }
-            *self.tries.entry(rule.id.clone()).or_default() += 1;
             // Its key may be the one the Spammer holds: that says nothing about the other rules.
             if let Err(error) = self.input.press_key(&rule.key) {
                 failure.get_or_insert(error);
                 continue;
             }
             self.last_used.insert(rule.id.clone(), now);
+            self.unanswered.insert(rule.id.clone(), now);
             return Ok(AutobuffTick {
                 active_statuses: active.len(),
                 applied_rule: Some(rule.label.clone()),
@@ -124,7 +126,6 @@ impl<M: MemoryReader, I: KeyPressWriter> AutobuffEngine<M, I> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::AutobuffRule;
     use std::sync::Mutex;
     struct Memory {
         hp: u32,
@@ -285,6 +286,11 @@ mod tests {
         assert_eq!(engine.tick().unwrap().applied_rule.unwrap(), "second");
         // Nothing else to try: now it does have to be said.
         assert!(engine.tick().is_err());
+
+        // However long it was held, once it is free it is not behind one that was already tried.
+        engine.input = Busy("none");
+        engine.last_used.clear();
+        assert_eq!(engine.tick().unwrap().applied_rule.unwrap(), "first");
     }
 
     #[test]

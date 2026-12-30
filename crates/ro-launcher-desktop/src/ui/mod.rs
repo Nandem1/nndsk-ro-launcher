@@ -255,7 +255,7 @@ impl Shell {
                     .flex_1()
                     .min_w_0()
                     .child(Label::new("Cambios sin guardar").font_semibold())
-                    .child(caption(why)),
+                    .child(Label::new(why).text_size(px(11.)).text_color(rgb(MUTED))),
             )
             .child(
                 action("save-again", "Reintentar").on_click(cx.listener(|this, _, _, cx| {

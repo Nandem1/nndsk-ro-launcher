@@ -112,6 +112,10 @@ impl Saves {
         }))
     }
 
+    pub fn pending(&self) -> bool {
+        self.waiting().is_some()
+    }
+
     fn waiting(&self) -> MutexGuard<'_, Option<Unsaved>> {
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
     }

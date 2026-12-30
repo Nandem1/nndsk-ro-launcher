@@ -885,6 +885,11 @@ fn a_change_that_was_not_saved_says_so_until_it_is(cx: &mut TestAppContext) {
     clients(&mut stage);
     assert!(stage.shows("save-again"));
 
+    // Nothing that could delete a game starts while a server may be only on screen.
+    stage.click("play");
+    assert_eq!(stage.script.preparations.waiting(), [""; 0]);
+    assert!(stage.reads("Guárdalos antes de continuar"));
+
     // Closing tries once more, and only leaves the changes behind if the player says so.
     assert!(!close(&mut stage));
     stage.script.saves.take("again").send(full());

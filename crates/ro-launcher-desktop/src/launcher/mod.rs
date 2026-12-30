@@ -693,7 +693,10 @@ impl Launcher {
         match result {
             Ok(delivered) => {
                 self.save_written = self.save_written.max(save);
-                self.unsaved = None;
+                // The news of a later failure may have come before this one.
+                if !self.backend.has_unsaved() {
+                    self.unsaved = None;
+                }
                 if let Some(delivered) = delivered {
                     self.combat.keep_failures(delivered);
                 }
@@ -701,6 +704,21 @@ impl Launcher {
             Err(error) if self.save_written < save => self.unsaved = Some(error),
             Err(_) => {}
         }
+    }
+
+    /// What only the window knows is lost by restarting, and is not looked after by a preparation: it
+    /// could delete the game of a server that did not reach the disk.
+    fn refuse_unsaved(&mut self, cx: &mut Context<Self>) -> bool {
+        const FIRST: &str = "Guárdalos antes de continuar.";
+        let Some(why) = &mut self.unsaved else {
+            return false;
+        };
+        // Said next to the button that solves it: an error would cover it.
+        if !why.starts_with(FIRST) {
+            *why = format!("{FIRST} {why}");
+        }
+        cx.notify();
+        true
     }
 
     /// Whether everything the player changed is on disk, as far as the window knows.

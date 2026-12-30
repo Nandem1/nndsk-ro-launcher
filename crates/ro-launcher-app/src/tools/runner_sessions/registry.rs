@@ -352,8 +352,10 @@ impl RunnerSessionInner {
     }
 
     fn on_launch_accepted(self: &Arc<Self>) {
-        if self.protocol.try_fatal().is_none() {
-            self.active_requests.fetch_add(1, Ordering::SeqCst);
+        self.active_requests.fetch_add(1, Ordering::SeqCst);
+        // Asked after counting: a loss that comes later clears the count by itself.
+        if self.protocol.try_fatal().is_some() {
+            self.on_lost();
         }
     }
 

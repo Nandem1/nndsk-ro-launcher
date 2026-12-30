@@ -324,6 +324,11 @@ impl Backend {
         self.write_waiting().boxed_local()
     }
 
+    /// Whether some change is still waiting to be written.
+    pub fn has_unsaved(&self) -> bool {
+        self.saves.pending()
+    }
+
     fn write_waiting(&self) -> impl Future<Output = Result<Option<Delivered>, String>> + use<> {
         let saves = self.saves.clone();
         self.run(|app, host| async move {

@@ -52,9 +52,7 @@ impl Launcher {
 
     /// Closes the window and opens the version that was installed.
     pub fn relaunch(&mut self, cx: &mut Context<Self>) {
-        if self.unsaved.is_some() {
-            self.error = Some("Hay cambios sin guardar. Guárdalos antes de reiniciar".into());
-            cx.notify();
+        if self.refuse_unsaved(cx) {
             return;
         }
         let backend = self.backend.clone();

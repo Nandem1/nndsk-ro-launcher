@@ -43,6 +43,9 @@ impl Launcher {
         let Some(target) = self.target().filter(|_| !self.busy()) else {
             return;
         };
+        if self.refuse_unsaved(cx) {
+            return;
+        }
         self.activity = Activity::Preparing;
         self.preparing = Some(target.server.id.clone());
         self.progress = None;
@@ -157,6 +160,9 @@ impl Launcher {
         if self.selected.as_ref() != Some(&plan.target.server.id)
             || self.rebuild() != Some(plan.kind)
         {
+            return;
+        }
+        if self.refuse_unsaved(cx) {
             return;
         }
         self.activity = Activity::Preparing;
