@@ -26,7 +26,7 @@ fn domain(code: &str) -> EnvironmentDomain {
         "runner" | "vkd3d-runtime" => EnvironmentDomain::Runner,
         "prefix" | "webview2" => EnvironmentDomain::Prefix,
         "dxvk" => EnvironmentDomain::Graphics,
-        "input-group" | "uinput" | "audio" => EnvironmentDomain::Feature,
+        "audio" => EnvironmentDomain::Feature,
         id if id.starts_with("gepard") => EnvironmentDomain::Compatibility,
         _ => EnvironmentDomain::System,
     }
@@ -48,6 +48,7 @@ fn title(code: &str) -> &str {
         "prefix" => "Entorno del servidor",
         "webview2" => "WebView2",
         "dxvk" => "Componentes gráficos",
+        "audio" => "Sonido",
         "gepard-runner" => "Compatibilidad de Gepard",
         _ => "Comprobación del entorno",
     }
@@ -144,10 +145,7 @@ mod tests {
             audio_driver: "pulse".into(),
             audio_stack: "pulse".into(),
             audio_warning: None,
-            input_group_ok: true,
-            input_group_warning: None,
-            uinput_input_ok: true,
-            uinput_input_warning: None,
+            input: crate::models::dependency::InputAccess::GRANTED,
             prefix_ok: true,
             prefix_warning: None,
             dxvk_ok: true,
@@ -245,6 +243,20 @@ mod tests {
             assess_for_family(&status, HostFamily::Other).launch,
             LaunchReadiness::Blocked
         );
+    }
+
+    #[test]
+    fn missing_sound_is_listed_and_the_game_stays_ready() {
+        let mut status = ready_wine();
+        status.checks.push(RuntimeCheck {
+            severity: RuntimeCheckSeverity::Warning,
+            ..missing("audio")
+        });
+        let assessment = assess_for_family(&status, HostFamily::Other);
+        assert_eq!(assessment.launch, LaunchReadiness::Ready);
+        assert_eq!(assessment.issues.len(), 1);
+        assert_eq!(assessment.issues[0].affects, [EnvironmentIntent::Feature]);
+        assert_eq!(assessment.issues[0].title, "Sonido");
     }
 
     #[test]

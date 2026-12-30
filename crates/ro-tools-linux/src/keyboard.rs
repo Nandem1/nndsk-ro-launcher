@@ -1,5 +1,24 @@
 use evdev::KeyCode;
 
+/// Devices that report keys without being a keyboard, and the launcher's own.
+const BLACKLIST: &[&str] = &[
+    "mouse",
+    "ro-launcher",
+    "uinput",
+    "power",
+    "mic",
+    "headset",
+    "speakerphone",
+    "volume",
+    "webcam",
+    "camera",
+];
+
+pub fn is_excluded_name(name: &str) -> bool {
+    let name = name.to_lowercase();
+    BLACKLIST.iter().any(|word| name.contains(word))
+}
+
 pub fn key_label_to_keycode(label: &str) -> Option<KeyCode> {
     label_to_keycode(label)
 }

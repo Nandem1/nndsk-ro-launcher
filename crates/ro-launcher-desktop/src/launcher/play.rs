@@ -7,7 +7,7 @@ use gpui_kit::*;
 use ro_launcher_app::api::{self, PlayTarget, Preparation};
 use ro_launcher_app::models::launch::{LaunchValues, extract_launch_fields};
 
-use super::{Activity, Environment, Launcher};
+use super::{Activity, Environment, InputCheck, Launcher};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rebuild {
@@ -44,6 +44,11 @@ impl Launcher {
             return;
         };
         self.activity = Activity::Preparing;
+        self.preparing = Some(target.server.id.clone());
+        // Said and done; from here on it would be about another game.
+        if self.input_check == InputCheck::Granted {
+            self.input_check = InputCheck::Idle;
+        }
         self.progress = None;
         self.error = None;
         self.operation = uuid::Uuid::new_v4().to_string();
@@ -67,7 +72,10 @@ impl Launcher {
                     {
                         this.launch(target, values, cx);
                     }
-                    Ok(_) => this.check_environment(cx),
+                    Ok(_) => {
+                        this.forget_environment(&target.server.id);
+                        this.check_environment(cx);
+                    }
                     Err(error) => {
                         // It belongs to the server that was left; do not blame the new one.
                         if this.wanted.load(Ordering::Acquire) {
@@ -149,11 +157,13 @@ impl Launcher {
             return;
         }
         self.activity = Activity::Preparing;
+        self.preparing = Some(plan.target.server.id.clone());
         self.progress = None;
         self.error = None;
         self.operation = uuid::Uuid::new_v4().to_string();
         let operation = self.operation.clone();
         let name = plan.target.server.name.clone();
+        let id = plan.target.server.id.clone();
         self.log(format!("Rearmando el entorno de {name}..."));
         let request = self.backend.build(move |app, host| async move {
             let RebuildPlan { kind, path, target } = plan;
@@ -171,7 +181,10 @@ impl Launcher {
                 this.activity = Activity::Idle;
                 this.progress = None;
                 match result {
-                    Ok(()) => this.log(format!("Entorno de {name} listo")),
+                    Ok(()) => {
+                        this.log(format!("Entorno de {name} listo"));
+                        this.forget_environment(&id);
+                    }
                     Err(error) => {
                         this.log(format!("{name}: {error}"));
                         this.error = Some(error);

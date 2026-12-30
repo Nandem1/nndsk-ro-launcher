@@ -12,6 +12,8 @@ pub const FIELD: u32 = 0x0A0B0C;
 pub const LINE_SOFT: u32 = 0x1F2124;
 pub const LINE: u32 = 0x26282C;
 pub const LINE_STRONG: u32 = 0x34373A;
+/// Edge of what can be typed in or pressed; it has to be seen without looking for it.
+pub const CONTROL: u32 = 0x474B51;
 pub const OUTLINE: u32 = 0x6B6F76;
 pub const INK: u32 = 0xE6E7E9;
 pub const MUTED: u32 = 0x8B8F96;
@@ -48,7 +50,7 @@ pub fn apply(cx: &mut App) {
         theme.background = color(SURFACE);
         theme.foreground = color(INK);
         theme.border = color(LINE);
-        theme.input = color(LINE);
+        theme.input = color(CONTROL);
         theme.ring = color(ACCENT);
         theme.caret = color(ACCENT);
         theme.muted = color(RAISED);

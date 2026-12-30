@@ -122,7 +122,7 @@ actions, no `continue-on-error`/`|| true`/Yama opt-out in workflows, and quality
 vulnerability, and reports the rest.
 
 Keep feature logic in its domain. Move code to `utils` only when at least two domains truly share the
-abstraction. Do not put business logic in the window: it draws, and calls `api`. Prefer small pure functions with focused tests over effects embedded in orchestration.
+abstraction. Do not put business logic in the window: it draws, and calls `api`. An answer that arrives late must not move what is already on screen, and the only animations are the ones in `ui/motion.rs`: they answer a click, end by themselves, and never delay a value or an error. Prefer small pure functions with focused tests over effects embedded in orchestration.
 
 ## Working Method
 

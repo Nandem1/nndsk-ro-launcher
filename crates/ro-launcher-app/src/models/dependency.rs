@@ -1,3 +1,4 @@
+pub use ro_tools_linux::{InputAccess, InputStep};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -73,10 +74,9 @@ pub struct DependencyStatus {
     pub audio_driver: String,
     pub audio_stack: String,
     pub audio_warning: Option<String>,
-    pub input_group_ok: bool,
-    pub input_group_warning: Option<String>,
-    pub uinput_input_ok: bool,
-    pub uinput_input_warning: Option<String>,
+    /// The combat tools' permissions. They belong to the computer, not to the server's environment.
+    #[serde(skip)]
+    pub input: InputAccess,
     pub prefix_ok: bool,
     pub prefix_warning: Option<String>,
     pub dxvk_ok: bool,

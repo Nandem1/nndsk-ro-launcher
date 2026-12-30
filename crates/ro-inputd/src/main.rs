@@ -1,24 +1,11 @@
 use evdev::uinput::VirtualDevice;
 use evdev::{AttributeSet, Device, InputEvent, KeyCode};
 use ro_tools_core::spammer::keys::normalize_spammer_keys;
-use ro_tools_linux::key_label_to_keycode;
+use ro_tools_linux::{is_excluded_name, key_label_to_keycode};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Write};
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
-
-const BLACKLIST: &[&str] = &[
-    "mouse",
-    "ro-launcher",
-    "uinput",
-    "power",
-    "mic",
-    "headset",
-    "speakerphone",
-    "volume",
-    "webcam",
-    "camera",
-];
 
 struct DiscoveredDevice {
     path: PathBuf,
@@ -82,8 +69,7 @@ fn parse_args() -> Config {
 }
 
 fn is_excluded(dev: &Device) -> bool {
-    let name = dev.name().unwrap_or("").to_lowercase();
-    BLACKLIST.iter().any(|b| name.contains(b))
+    is_excluded_name(dev.name().unwrap_or(""))
 }
 
 fn is_mouse_handler(path: &Path) -> bool {
@@ -269,7 +255,7 @@ fn main() {
         if cfg.json {
             emit_json(&serde_json::json!({
                 "type": "fatal",
-                "message": "No se encontraron teclados (¿grupo input? sudo usermod -aG input $USER)"
+                "message": "No se encontró un teclado que se pueda leer. Si falta el permiso, RO-Launcher lo explica en Combate"
             }));
         }
         return;
@@ -484,9 +470,7 @@ mod tests {
             "ro-launcher-combat-input",
         ];
         for name in &bad_names {
-            let lower = name.to_lowercase();
-            let excluded = BLACKLIST.iter().any(|b| lower.contains(b));
-            assert!(excluded, "'{name}' should be excluded");
+            assert!(is_excluded_name(name), "'{name}' should be excluded");
         }
     }
 
@@ -498,9 +482,7 @@ mod tests {
             "USB Keyboard",
         ];
         for name in &good_names {
-            let lower = name.to_lowercase();
-            let excluded = BLACKLIST.iter().any(|b| lower.contains(b));
-            assert!(!excluded, "'{name}' should NOT be excluded");
+            assert!(!is_excluded_name(name), "'{name}' should NOT be excluded");
         }
     }
 

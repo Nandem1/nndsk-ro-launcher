@@ -12,6 +12,7 @@ use super::{CombatView, commit_to, memory_problem, note};
 use crate::launcher::Launcher;
 use crate::theme::*;
 use crate::ui::controls::{Draft, key_options, picker};
+use crate::ui::motion::unfold;
 use crate::ui::{caption, card};
 
 struct Preset(&'static str, u32, &'static str);
@@ -185,7 +186,12 @@ fn add_custom(server: &mut ServerConfig) {
 }
 
 impl CombatView {
-    pub(super) fn render_autobuff(&self, server: &ServerConfig, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_autobuff(
+        &self,
+        server: &ServerConfig,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let rules = &server.autobuff.rules;
         let launcher = self.launcher.read(cx);
         let status = launcher.combat.autobuff.clone();
@@ -196,7 +202,10 @@ impl CombatView {
             .or_else(|| launcher.playing().and_then(|client| client.memory_access));
         let readable = access.is_some_and(|access| access.usable());
         let any_enabled = rules.iter().any(|rule| rule.enabled);
-        let state = match (self.unavailable(cx), &status.last_applied_rule) {
+        let state = match (
+            self.unavailable(CombatTool::Autobuff, cx),
+            &status.last_applied_rule,
+        ) {
             (Some(reason), _) => reason.to_string(),
             _ if !any_enabled => "Activa al menos un buff".into(),
             (None, Some(buff)) => {
@@ -208,6 +217,9 @@ impl CombatView {
             (None, None) => format!("{} estados detectados", status.active_statuses),
         };
         let presets_open = self.presets_open || rules.is_empty();
+        let catalogue = unfold("presets-list", presets_open, window, cx, |_| {
+            div().pt_3().child(self.render_presets(server, busy))
+        });
         card()
             .child(self.header(
                 CombatTool::Autobuff,
@@ -216,31 +228,32 @@ impl CombatView {
                 playing && readable && any_enabled,
                 cx,
             ))
-            .when(!rules.is_empty(), |panel| {
-                panel.child(
-                    h_flex().child(
-                        Button::new("presets")
-                            .small()
-                            .icon(if presets_open {
-                                IconName::ChevronUp
-                            } else {
-                                IconName::Plus
-                            })
-                            .label(if presets_open {
-                                "Ocultar catálogo"
-                            } else {
-                                "Agregar buff"
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.presets_open = !this.presets_open;
-                                cx.notify();
-                            })),
-                    ),
-                )
-            })
-            .when(presets_open, |panel| {
-                panel.child(self.render_presets(server, busy))
-            })
+            .child(
+                v_flex()
+                    .child(
+                        h_flex().child(
+                            Button::new("presets")
+                                .small()
+                                // Without buffs there is nothing else to show.
+                                .disabled(rules.is_empty())
+                                .icon(if presets_open {
+                                    IconName::ChevronUp
+                                } else {
+                                    IconName::Plus
+                                })
+                                .label(if presets_open {
+                                    "Ocultar catálogo"
+                                } else {
+                                    "Agregar buff"
+                                })
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.presets_open = !this.presets_open;
+                                    cx.notify();
+                                })),
+                        ),
+                    )
+                    .children(catalogue),
+            )
             .when(!rules.is_empty(), |panel| {
                 let drafts = self.fields.iter().flat_map(|fields| &fields.rules);
                 panel.child(rule_titles()).children(

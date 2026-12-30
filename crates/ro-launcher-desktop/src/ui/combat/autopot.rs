@@ -10,12 +10,18 @@ use super::scanner::{Process, Scanner};
 use super::{CombatView, memory_problem, more, note, option};
 use crate::theme::*;
 use crate::ui::controls::{Dial, Draft, key_options, picker};
+use crate::ui::motion::unfold;
 use crate::ui::{action, caption, card, disclosure};
 
 const DETECTED: &str = "Detectado";
 
 impl CombatView {
-    pub(super) fn render_autopot(&self, server: &ServerConfig, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_autopot(
+        &self,
+        server: &ServerConfig,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let panel = card();
         if let Some(scanner) = &self.scanner {
             return panel.child(scanner.clone());
@@ -34,9 +40,9 @@ impl CombatView {
             .or_else(|| launcher.playing().and_then(|client| client.memory_access));
         let readable = access.is_some_and(|access| access.usable());
         let named = playing && !status.character_name.is_empty();
-        let state =
-            self.unavailable(cx)
-                .unwrap_or(if status.active { "Activo" } else { "Inactivo" });
+        let state = self
+            .unavailable(CombatTool::Autopot, cx)
+            .unwrap_or(if status.active { "Activo" } else { "Inactivo" });
         let state = if named {
             format!("{state} · {}", status.character_name)
         } else {
@@ -52,6 +58,27 @@ impl CombatView {
         let open = self.autopot_open || bad_profile;
         let commit = self.commit(&server.id);
         let proactive = commit.clone();
+        let profile = self.render_profile(server, playing, reading, cx);
+        let advanced = unfold("autopot-advanced", open, window, cx, |cx| {
+            v_flex()
+                .pt_3()
+                .gap_3()
+                .child(option(
+                    "proactive",
+                    "Modo proactivo",
+                    "Usa la poción un poco antes. Ayuda si tienes mucha latencia.",
+                    config.proactive_mode,
+                    switch.busy,
+                    move |on, cx| {
+                        proactive(
+                            cx,
+                            Box::new(move |server| server.autopot.proactive_mode = on),
+                        );
+                    },
+                ))
+                .child(Dial::row(&fields.reading, "Lectura cada", switch.busy, cx))
+                .child(profile)
+        });
         panel
             .child(self.header(
                 CombatTool::Autopot,
@@ -87,7 +114,7 @@ impl CombatView {
                 },
                 cx,
             ))
-            .child(more(
+            .child(v_flex().child(more(
                 disclosure("autopot-more", open, "Opciones avanzadas").on_click(cx.listener(
                     |this, _, _, cx| {
                         this.autopot_open = !this.autopot_open;
@@ -99,25 +126,7 @@ impl CombatView {
                 } else {
                     &[]
                 },
-            ))
-            .when(open, |panel| {
-                panel
-                    .child(option(
-                        "proactive",
-                        "Modo proactivo",
-                        "Usa la poción un poco antes. Ayuda si tienes mucha latencia.",
-                        config.proactive_mode,
-                        switch.busy,
-                        move |on, cx| {
-                            proactive(
-                                cx,
-                                Box::new(move |server| server.autopot.proactive_mode = on),
-                            );
-                        },
-                    ))
-                    .child(Dial::row(&fields.reading, "Lectura cada", switch.busy, cx))
-                    .child(self.render_profile(server, playing, reading, cx))
-            })
+            )).children(advanced))
             .map(|panel| {
                 if let Some(error) = self.tool_error(CombatTool::Autopot, cx) {
                     panel.child(note(BAD, error))

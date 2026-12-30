@@ -7,13 +7,18 @@ use gpui_kit::*;
 use ro_launcher_app::models::update::UpdatePhase;
 
 use super::install::status_text;
-use super::loading::loading_rows;
+use super::loading::{ROW, loading_rows};
+use super::motion::toward;
 use super::{Page, Shell, action, caption, dot};
 use crate::launcher::Standing;
 use crate::theme::*;
 
 impl Shell {
-    pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn render_sidebar(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let launcher = self.launcher.read(cx);
         let loading = !launcher.loaded() && launcher.busy();
         let locked = launcher.busy() || !launcher.loaded();
@@ -25,7 +30,15 @@ impl Shell {
             .map(|server| {
                 let active = viewing && launcher.selected.as_ref() == Some(&server.id);
                 let standing = launcher.standing(&server.id);
-                (server.id.clone(), server.name.clone(), active, standing)
+                // Checking a ready one before playing is over at once; the rest takes a while.
+                let preparing = launcher.is_preparing(&server.id)
+                    && (launcher.progress.is_some() || standing != Standing::Ready);
+                let (color, state) = if preparing {
+                    (WARN, "Preparando...")
+                } else {
+                    describe(standing)
+                };
+                (server.id.clone(), server.name.clone(), active, color, state)
             })
             .collect();
         let installations = self.installations.read(cx);
@@ -34,17 +47,22 @@ impl Shell {
             .map(|draft| (draft.id.clone(), draft.name.clone(), draft.status))
             .collect();
         let failed = installations.error.clone();
-        let servers = servers.into_iter().map(|(id, name, active, standing)| {
-            let (color, state) = describe(standing);
-            row(format!("server-{id}"), name, color, state, active).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.show_main(cx);
-                    let id = id.clone();
-                    this.launcher
-                        .update(cx, |launcher, cx| launcher.select(id, cx));
-                },
-            ))
-        });
+        let mut rows = Vec::new();
+        for (id, name, active, color, state) in servers {
+            let key = format!("server-{id}");
+            let lit = toward(format!("{key}-lit"), active, window, cx);
+            rows.push(
+                row(key, name, color, state, active, lit).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.show_main(cx);
+                        let id = id.clone();
+                        this.launcher
+                            .update(cx, |launcher, cx| launcher.select(id, cx));
+                    },
+                )),
+            );
+        }
+        let settings = self.render_settings_link(window, cx);
         let installing = installing.into_iter().map(|(id, name, status)| {
             let row = row(
                 format!("install-{id}"),
@@ -52,6 +70,7 @@ impl Shell {
                 WARN,
                 status_text(status),
                 false,
+                0.,
             );
             row.on_click(cx.listener(move |this, _, window, cx| {
                 this.open_install(Some(id.clone()), window, cx);
@@ -86,7 +105,7 @@ impl Shell {
                     .overflow_y_scroll()
                     .gap_1()
                     .children(loading.then(loading_rows).into_iter().flatten())
-                    .children(servers)
+                    .children(rows)
                     .children(installing)
                     .when_some(failed, |list, error| {
                         list.child(
@@ -102,25 +121,25 @@ impl Shell {
                         )
                     }),
             )
-            .child(self.render_settings_link(cx))
+            .child(settings)
     }
 
-    fn render_settings_link(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_settings_link(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let news = matches!(
             self.launcher.read(cx).update,
             Some(UpdatePhase::Available { .. } | UpdatePhase::ReadyToRestart { .. })
         );
         let active = matches!(self.page, Page::Settings);
-        h_flex()
-            .id("settings")
+        let lit = toward("settings-lit", active, window, cx);
+        selectable("settings", active, lit)
             .gap(px(10.))
             .px(px(10.))
             .h(px(38.))
-            .rounded(px(9.))
-            .cursor_pointer()
             .text_color(rgb(if active { INK } else { MUTED }))
-            .when(active, |row| row.bg(rgb(RAISED)))
-            .hover(|row| row.bg(rgb(RAISED)).text_color(rgb(INK)))
             .child(Icon::new(IconName::Settings).small())
             .child(div().flex_1().child("Ajustes"))
             .child(if news {
@@ -146,23 +165,42 @@ fn describe(standing: Standing) -> (u32, &'static str) {
     }
 }
 
+/// Something the player can go to. The one on screen is marked; pointing at another only hints.
+fn selectable(id: impl Into<SharedString>, active: bool, lit: f32) -> Stateful<Div> {
+    h_flex()
+        .id(id.into())
+        .relative()
+        .rounded(px(9.))
+        .cursor_pointer()
+        .bg(rgb(RAISED).opacity(lit))
+        .when(!active, |row| {
+            row.hover(|row| row.bg(rgb(RAISED).opacity(0.6)))
+        })
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .top(relative(0.25))
+                .bottom(relative(0.25))
+                .w(px(3.))
+                .rounded_full()
+                .bg(rgb(ACCENT).opacity(lit)),
+        )
+}
+
 fn row(
     id: String,
     name: String,
     color: u32,
     state: impl Into<SharedString>,
     active: bool,
+    lit: f32,
 ) -> Stateful<Div> {
-    h_flex()
-        .id(SharedString::from(id))
+    selectable(id, active, lit)
         .flex_none()
         .gap(px(10.))
         .px(px(10.))
-        .py_2()
-        .rounded(px(9.))
-        .cursor_pointer()
-        .when(active, |row| row.bg(rgb(RAISED)))
-        .hover(|row| row.bg(rgb(RAISED)))
+        .h(px(ROW))
         .child(dot(color))
         .child(
             v_flex()

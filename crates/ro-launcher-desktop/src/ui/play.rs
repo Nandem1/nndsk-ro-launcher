@@ -16,13 +16,14 @@ use ro_launcher_app::models::launch::LaunchValues;
 
 use super::controls::confirm;
 use super::loading::{SLOT, loading_buttons, loading_page};
+use super::motion::unfold;
 use super::{Shell, action, caption, card, disclosure, dot, heading, notice, runner_name};
 use crate::launcher::{Activity, Environment, Launcher, Rebuild, Standing};
 use crate::theme::*;
 
 impl Shell {
     /// The selected server: how it is, what to do next and its tools.
-    pub(super) fn render_server(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_server(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let launcher = self.launcher.read(cx);
         let Some(server) = launcher.selected_server() else {
             return self.render_welcome(cx);
@@ -85,18 +86,36 @@ impl Shell {
                             .child(name)
                             .child(status),
                     )
+                    // On this side it takes room from the name: the rest stays where it was, and
+                    // closing is never where playing was a moment ago.
+                    .children(match clients.as_slice() {
+                        [client] => Some(
+                            stop_button(client, "Cerrar juego", cx)
+                                .h(px(40.))
+                                .px_4(),
+                        ),
+                        _ => None,
+                    })
                     .child(self.render_menu(cx))
-                    .children(self.render_actions(&clients, cx)),
+                    .child(self.render_play(!clients.is_empty(), cx)),
             )
-            .child(self.render_slot(cx))
-            .children(self.render_details(cx))
+            .child(
+                v_flex()
+                    .child(self.render_slot(cx))
+                    .children(self.render_details(window, cx)),
+            )
             .when(!self.fields.is_empty(), |card| {
                 card.child(
                     v_flex()
                         .gap_2()
-                        .child(caption(
-                            "Este servidor pide estos datos cada vez que juegas. No se guardan.",
-                        ))
+                        .child(if self.fields_missing {
+                            caption("Completa todos los datos para jugar. No se guardan.")
+                                .text_color(rgb(WARN))
+                        } else {
+                            caption(
+                                "Este servidor pide estos datos cada vez que juegas. No se guardan.",
+                            )
+                        })
                         .child(h_flex().gap_2().children(
                             self.fields.iter().map(|(_, input)| {
                                 div().flex_1().min_w_0().child(Input::new(input))
@@ -207,61 +226,45 @@ impl Shell {
             )
     }
 
-    fn render_actions(
-        &self,
-        clients: &[GameClientSnapshot],
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    fn render_play(&self, running: bool, cx: &mut Context<Self>) -> Button {
         let launcher = self.launcher.read(cx);
         let standing = launcher.selected_standing();
         let ready = match &launcher.environment {
             // Checking again rarely changes the answer, so the button keeps its words.
-            Environment::Checking => matches!(standing, Standing::Ready | Standing::Playing),
+            Environment::Checking(_) => matches!(standing, Standing::Ready | Standing::Playing),
             _ => launcher.ready(),
         };
-        let running = !clients.is_empty();
+        let server = launcher.selected.clone().unwrap_or_default();
         let label = match launcher.activity {
             Activity::Loading => "Cargando...",
             Activity::Saving => "Guardando...",
-            Activity::Preparing => "Preparando...",
+            Activity::Preparing if launcher.is_preparing(&server) => "Preparando...",
             Activity::Importing => "Importando...",
             Activity::Launching => "Iniciando...",
-            Activity::Idle => match &launcher.environment {
+            // Another server is being prepared: this one keeps its words and waits.
+            Activity::Idle | Activity::Preparing => match &launcher.environment {
                 _ if stuck(launcher) => "Volver a comprobar",
-                Environment::Checking if standing == Standing::Blocked => "Volver a comprobar",
+                Environment::Checking(_) if standing == Standing::Blocked => "Volver a comprobar",
                 _ if !ready && standing == Standing::Checking => "Comprobando...",
                 _ if !ready => "Preparar",
                 _ if running => "Abrir otro cliente",
                 _ => "Jugar",
             },
         };
-        let disabled = launcher.busy() || matches!(launcher.environment, Environment::Checking);
+        let disabled = launcher.busy() || matches!(launcher.environment, Environment::Checking(_));
         let play = Button::new("play")
             .label(label)
             .h(px(40.))
             // Its words change; what is next to it should not move.
-            .min_w(px(160.))
+            .w(px(160.))
             .disabled(disabled)
             .on_click(cx.listener(Self::play));
         // With a game open, the next thing is usually to close it.
-        let play = if running {
-            play.px_4()
+        if running {
+            play
         } else {
-            play.primary().px_6().font_semibold()
-        };
-        let stop = match clients {
-            [client] => Some(
-                stop_button(client, "Cerrar juego", cx)
-                    .h(px(40.))
-                    .px_4()
-                    .into_any_element(),
-            ),
-            _ => None,
-        };
-        [Some(play.into_any_element()), stop]
-            .into_iter()
-            .flatten()
-            .collect()
+            play.primary().font_semibold()
+        }
     }
 
     fn render_client(
@@ -291,9 +294,11 @@ impl Shell {
             .justify_center()
             .border_t_1()
             .border_color(rgb(LINE_SOFT));
-        if launcher.activity == Activity::Preparing
-            && (launcher.progress.is_some() || !launcher.ready())
-        {
+        let preparing = launcher
+            .selected
+            .as_deref()
+            .is_some_and(|server| launcher.is_preparing(server));
+        if preparing && (launcher.progress.is_some() || !launcher.ready()) {
             let (step, percent) = match &launcher.progress {
                 Some(progress) => (progress.step.clone(), progress.percent),
                 None => ("Preparando...".into(), 0),
@@ -303,9 +308,9 @@ impl Shell {
                     .gap_2()
                     .child(
                         h_flex()
-                            .justify_between()
-                            .child(caption(step))
-                            .child(caption(format!("{percent}%"))),
+                            .gap_3()
+                            .child(caption(step).flex_1().min_w_0().truncate())
+                            .child(caption(format!("{percent}%")).font_family(MONO)),
                     )
                     .child(Progress::new("preparation").value(percent as f32)),
             );
@@ -335,20 +340,32 @@ impl Shell {
         }
     }
 
-    /// What was found in the environment, explained.
-    fn render_details(&self, cx: &App) -> Option<Div> {
-        let Environment::Known(status) = &self.launcher.read(cx).environment else {
-            return None;
+    /// What was found in the environment, explained. It stays, dimmed, while it is checked again.
+    fn render_details(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<impl IntoElement + use<>> {
+        let launcher = self.launcher.read(cx);
+        let (status, checking) = match &launcher.environment {
+            Environment::Known(status) => (status, false),
+            Environment::Checking(Some(status)) => (status, true),
+            _ => return None,
         };
         let environment = status.environment.as_ref()?;
+        if environment.issues.is_empty() {
+            return None;
+        }
         // A preparation solves the rest; this is what the player has to solve.
         let open = self.details || Standing::of(status) == Standing::Blocked;
-        (open && !environment.issues.is_empty()).then(|| {
-            v_flex()
-                .gap_3()
-                .children(environment.issues.iter().map(render_issue))
-                .children(environment.actions.iter().filter_map(render_packages))
-        })
+        let details = v_flex()
+            .pt_3()
+            .gap_3()
+            .when(checking, |details| details.opacity(0.5))
+            .children(environment.issues.iter().map(render_issue))
+            .children(environment.actions.iter().filter_map(render_packages));
+        let id = format!("details-{}", launcher.selected.as_deref()?);
+        unfold(id, open, window, cx, |_| details)
     }
 
     fn toggle_details(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -393,6 +410,7 @@ impl Shell {
         let asked = self.fields.iter().map(|(name, _)| name);
         if ready && !required.is_empty() && !asked.eq(required.iter()) {
             self.fields_for = selected;
+            self.fields_missing = false;
             self.fields = required
                 .into_iter()
                 .map(|name| {
@@ -404,6 +422,22 @@ impl Shell {
                     (name, input)
                 })
                 .collect();
+            if let Some((_, first)) = self.fields.first() {
+                first.update(cx, |input, cx| input.focus(window, cx));
+            }
+            cx.notify();
+            return;
+        }
+        let empty = |(_, input): &&(String, Entity<InputState>)| input.read(cx).value().is_empty();
+        let empty = self
+            .fields
+            .iter()
+            .find(empty)
+            .map(|(_, input)| input.clone());
+        self.fields_missing = empty.is_some();
+        if let Some(input) = empty {
+            // What was already typed stays.
+            input.update(cx, |input, cx| input.focus(window, cx));
             cx.notify();
             return;
         }
@@ -456,7 +490,7 @@ fn stuck(launcher: &Launcher) -> bool {
     match &launcher.environment {
         Environment::Failed(_) => true,
         Environment::Known(status) => Standing::of(status) == Standing::Blocked,
-        Environment::Unknown | Environment::Checking => false,
+        Environment::Unknown | Environment::Checking(_) => false,
     }
 }
 
@@ -473,7 +507,7 @@ fn describe(launcher: &Launcher, clients: &[GameClientSnapshot]) -> (u32, String
         }
     }
     let (color, state) = match &launcher.environment {
-        Environment::Unknown | Environment::Checking => (OUTLINE, "Comprobando"),
+        Environment::Unknown | Environment::Checking(_) => (OUTLINE, "Comprobando"),
         Environment::Failed(_) => (BAD, "No se pudo comprobar"),
         Environment::Known(status) => match Standing::of(status) {
             Standing::Ready => (OK, "Listo para jugar"),

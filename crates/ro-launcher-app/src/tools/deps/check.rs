@@ -29,7 +29,7 @@ use crate::tools::runtime::{
 };
 use crate::tools::runtime::{DxvkProvision, MANAGED_DXVK_COMPONENT};
 use crate::tools::server_tools;
-use ro_tools_linux::{detect_input_permissions, detect_uinput_permissions};
+use ro_tools_linux::detect_input_access;
 
 pub async fn check_dependencies(
     app: &AppHost,
@@ -272,8 +272,6 @@ async fn check_runtime_dependencies(
 
     let (audio_ok, audio_driver, audio_warning, audio_stack) =
         audio::dependency_audio_fields(&ctx.prefix, prefix_configured);
-    let input_perms = detect_input_permissions();
-    let uinput_perms = detect_uinput_permissions();
 
     let mut checks = vec![RuntimeCheck {
         id: "runner".to_string(),
@@ -370,6 +368,11 @@ async fn check_runtime_dependencies(
         });
     }
 
+    checks.extend(sound_check(
+        audio_ok || ctx.resolved.is_proton(),
+        audio_warning.as_deref(),
+    ));
+
     Ok(DependencyStatus {
         // Campos legacy: `wine` ahora significa que la estrategia seleccionada se resolvió.
         wine: true,
@@ -380,10 +383,7 @@ async fn check_runtime_dependencies(
         audio_driver,
         audio_stack,
         audio_warning,
-        input_group_ok: input_perms.ok,
-        input_group_warning: input_perms.warning,
-        uinput_input_ok: uinput_perms.ok,
-        uinput_input_warning: uinput_perms.warning,
+        input: detect_input_access(),
         prefix_ok,
         prefix_warning,
         dxvk_ok: dxvk || !prefix_configured,
@@ -506,11 +506,37 @@ fn managed_runtime_pending(
     };
     let (audio_ok, audio_driver, audio_warning, audio_stack) =
         audio::dependency_audio_fields(&location.path, health.configured);
-    let input_perms = detect_input_permissions();
-    let uinput_perms = detect_uinput_permissions();
 
     let game_dir = server.and_then(|server| Path::new(&server.executable_path).parent());
     let compatibility_snapshot = assess_compatibility(&inspect_subject(game_dir), None);
+
+    let mut checks = vec![
+        RuntimeCheck {
+            id: "runner".to_string(),
+            severity: RuntimeCheckSeverity::Pending,
+            message: format!(
+                "Runner {} · runtime gráfico administrado pendiente",
+                expected_runner_path.display()
+            ),
+            remediation: Some(runtime_warning.clone()),
+        },
+        RuntimeCheck {
+            id: "prefix".to_string(),
+            severity: RuntimeCheckSeverity::Pending,
+            message: format!("Entorno pendiente en {}", location.path),
+            remediation: None,
+        },
+        RuntimeCheck {
+            id: "dxvk".to_string(),
+            severity: RuntimeCheckSeverity::Pending,
+            message: "DXVK se instalará con el runtime".to_string(),
+            remediation: None,
+        },
+    ];
+    checks.extend(sound_check(
+        audio_ok || selected.uses_proton(),
+        audio_warning.as_deref(),
+    ));
 
     Ok(DependencyStatus {
         wine: false,
@@ -521,10 +547,7 @@ fn managed_runtime_pending(
         audio_driver,
         audio_stack,
         audio_warning,
-        input_group_ok: input_perms.ok,
-        input_group_warning: input_perms.warning,
-        uinput_input_ok: uinput_perms.ok,
-        uinput_input_warning: uinput_perms.warning,
+        input: detect_input_access(),
         prefix_ok: false,
         prefix_warning,
         dxvk_ok: false,
@@ -535,39 +558,28 @@ fn managed_runtime_pending(
         }),
         runner_kind: expected_runner_kind.to_string(),
         runner_ok: false,
-        runner_warning: Some(runtime_warning.clone()),
+        runner_warning: Some(runtime_warning),
         prefix_path: location.path.clone(),
         prefix_scope: location.scope.as_str().to_string(),
         prefix_managed: location.managed,
         ready_to_launch: false,
         can_setup,
         can_reset,
-        checks: vec![
-            RuntimeCheck {
-                id: "runner".to_string(),
-                severity: RuntimeCheckSeverity::Pending,
-                message: format!(
-                    "Runner {} · runtime gráfico administrado pendiente",
-                    expected_runner_path.display()
-                ),
-                remediation: Some(runtime_warning),
-            },
-            RuntimeCheck {
-                id: "prefix".to_string(),
-                severity: RuntimeCheckSeverity::Pending,
-                message: format!("Entorno pendiente en {}", location.path),
-                remediation: None,
-            },
-            RuntimeCheck {
-                id: "dxvk".to_string(),
-                severity: RuntimeCheckSeverity::Pending,
-                message: "DXVK se instalará con el runtime".to_string(),
-                remediation: None,
-            },
-        ],
+        checks,
         environment: None,
         runtime_plan: None,
         compatibility: Some(compatibility_ipc(&compatibility_snapshot)),
+    })
+}
+
+/// A warning, never an error: the game starts without sound. Proton brings its own libraries, so the
+/// host ones only matter to Wine.
+fn sound_check(ok: bool, warning: Option<&str>) -> Option<RuntimeCheck> {
+    (!ok).then(|| RuntimeCheck {
+        id: "audio".to_string(),
+        severity: RuntimeCheckSeverity::Warning,
+        message: "Puedes jugar, pero el juego podría no tener sonido".to_string(),
+        remediation: warning.map(str::to_string),
     })
 }
 
@@ -589,7 +601,16 @@ fn proton_dxvk_available(proton_root: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use crate::tools::runners::effective_runner;
+    use super::*;
+
+    #[test]
+    fn missing_sound_is_told_without_stopping_the_game() {
+        assert!(sound_check(true, None).is_none());
+        let check = sound_check(false, Some("Sin servidor de sonido")).unwrap();
+        assert_eq!(check.id, "audio");
+        assert_eq!(check.severity, RuntimeCheckSeverity::Warning);
+        assert_eq!(check.remediation.as_deref(), Some("Sin servidor de sonido"));
+    }
 
     #[test]
     fn missing_managed_wine_reports_a_downloadable_wine_not_a_proton_failure() {

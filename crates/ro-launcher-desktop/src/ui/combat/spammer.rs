@@ -11,6 +11,7 @@ use ro_tools_core::spammer::keys::SPAMMER_KEY_LABELS;
 use super::{CombatView, more, note, option};
 use crate::theme::*;
 use crate::ui::controls::{Dial, key_cap, key_options, picker};
+use crate::ui::motion::unfold;
 use crate::ui::{caption, card, disclosure};
 
 /// F keys, numbers and the three letter rows, as they sit on a keyboard.
@@ -23,7 +24,12 @@ const ROWS: [(std::ops::Range<usize>, f32); 5] = [
 ];
 
 impl CombatView {
-    pub(super) fn render_spammer(&self, server: &ServerConfig, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_spammer(
+        &self,
+        server: &ServerConfig,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let panel = card();
         let Some(fields) = &self.fields else {
             return panel;
@@ -34,7 +40,7 @@ impl CombatView {
         let busy = launcher.combat.switch(CombatTool::Spammer).busy;
         let playing = launcher.playing().is_some();
         let armed = playing && status.armed;
-        let state = if let Some(reason) = self.unavailable(cx) {
+        let state = if let Some(reason) = self.unavailable(CombatTool::Spammer, cx) {
             reason.into()
         } else if config.keys.is_empty() {
             "Elige al menos una tecla".into()
@@ -64,6 +70,13 @@ impl CombatView {
                 _ => "Cambio de equipo",
             });
         let on: Vec<_> = shift.into_iter().chain(gear).collect();
+        let advanced = unfold("spammer-advanced", open, window, cx, |cx| {
+            v_flex()
+                .pt_3()
+                .gap_3()
+                .child(self.render_shift(server, busy))
+                .child(self.render_gear(server, busy, cx))
+        });
         panel
             .child(self.header(
                 CombatTool::Spammer,
@@ -77,20 +90,19 @@ impl CombatView {
                 "Con la tecla apretada repite la skill y hace clic donde apuntas.",
             ))
             .child(Dial::row(&fields.delay, "Espera entre usos", busy, cx))
-            .child(more(
-                disclosure("spammer-more", open, "Opciones avanzadas").on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.spammer_open = !this.spammer_open;
-                        cx.notify();
-                    },
-                )),
-                &on,
-            ))
-            .when(open, |panel| {
-                panel
-                    .child(self.render_shift(server, busy))
-                    .child(self.render_gear(server, busy, cx))
-            })
+            .child(
+                v_flex()
+                    .child(more(
+                        disclosure("spammer-more", open, "Opciones avanzadas").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.spammer_open = !this.spammer_open;
+                                cx.notify();
+                            }),
+                        ),
+                        &on,
+                    ))
+                    .children(advanced),
+            )
             .when_some(self.tool_error(CombatTool::Spammer, cx), |panel, error| {
                 panel.child(note(BAD, error))
             })
