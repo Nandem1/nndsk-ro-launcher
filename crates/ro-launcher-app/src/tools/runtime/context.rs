@@ -227,4 +227,35 @@ mod tests {
             .iter()
             .any(|issue| issue.contains("debe rearmarse")));
     }
+
+    #[test]
+    fn a_setup_cut_short_with_another_windows_blocks_playing() {
+        let folder = std::env::temp_dir().join(format!("ro-pending-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        let resolved = resolved_managed_proton_descriptor();
+        let probe = probe_runner(&resolved);
+        let identity = resolve_prefix_binding(None, &resolved, &probe).expect("test binding");
+        let location = PrefixLocation {
+            path: folder.to_string_lossy().into_owned(),
+            scope: PrefixScope::Shared,
+            managed: true,
+            server_id: None,
+        };
+        let context = WineContext {
+            prefix: location.path.clone(),
+            location,
+            resolved,
+            identity,
+            probe,
+        };
+        let health = inspect_prefix(&context.prefix);
+        let blocked = || {
+            let blockers = runtime_prefix_blockers(&context, &health);
+            blockers.iter().any(|issue| issue.contains("a medias"))
+        };
+        assert!(!blocked());
+        std::fs::write(folder.join(WINDOWS_PENDING_MARKER), b"").unwrap();
+        assert!(blocked());
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

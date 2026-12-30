@@ -363,6 +363,23 @@ pub struct UinputWriter {
 }
 
 impl UinputWriter {
+    /// A writer whose commands wait where the test can take them.
+    #[cfg(test)]
+    pub(crate) fn unattended(source: InputSource) -> (Self, Receiver<WorkerCommand>) {
+        let (sender, waiting) = bounded(4);
+        let writer = Self {
+            high_tx: sender.clone(),
+            normal_tx: sender,
+            source,
+            deadline_budget: ACK_TIMEOUT,
+            metrics: Metrics::default(),
+            next_sequence: Arc::default(),
+            spam_generation: Arc::default(),
+            spam_timing: SpamCycleTiming::stable(),
+        };
+        (writer, waiting)
+    }
+
     pub fn press_key(&self, key: &str) -> Result<(), ToolsError> {
         if self.submit(CommandKind::PressKey(key.to_string()), None, None)? {
             Ok(())
@@ -524,7 +541,7 @@ struct SpamState {
     cancelled_through: Option<u64>,
 }
 
-struct WorkerCommand {
+pub(crate) struct WorkerCommand {
     source: InputSource,
     kind: CommandKind,
     enqueued: Instant,
@@ -1363,6 +1380,20 @@ mod tests {
         assert_eq!(snapshot.cancelled, 0);
         assert_eq!(snapshot.samples, 0);
         assert!(snapshot.overrun_queue_max_us >= 10_000);
+    }
+
+    #[test]
+    fn a_key_nobody_waits_for_any_more_is_not_pressed() {
+        let (writer, waiting) = UinputWriter::unattended(InputSource::Autopot);
+        // Nobody serves the queue: the one who asked gives up.
+        assert!(writer.press_key("F1").is_err());
+        let late = waiting.try_recv().unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+        let mut device = MockDevice::default();
+        let metrics = Arc::new(Mutex::new(HashMap::new()));
+        let outcome = execute_command(&mut device, &mut SpamState::default(), &late, &metrics);
+        assert!(matches!(outcome, CommandOutcome::Overrun));
+        assert!(device.events.is_empty());
     }
 
     #[test]

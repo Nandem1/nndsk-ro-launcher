@@ -1105,6 +1105,22 @@ mod tests {
     }
 
     #[test]
+    fn the_pending_windows_mark_lasts_until_it_is_cleared() {
+        let prefix = test_dir("windows-pending");
+        fs::create_dir(&prefix).unwrap();
+        let marker = prefix.join(WINDOWS_PENDING_MARKER);
+        let path = prefix.to_str().unwrap();
+        clear_windows_pending(path).unwrap();
+        mark_windows_pending(&marker).unwrap();
+        // A second attempt finds the one the first left behind.
+        mark_windows_pending(&marker).unwrap();
+        assert!(marker.is_file());
+        clear_windows_pending(path).unwrap();
+        assert!(!marker.exists());
+        fs::remove_dir_all(prefix).unwrap();
+    }
+
+    #[test]
     fn webview2_legacy_mode_is_limited_to_accelerated_wine_7_16() {
         assert!(needs_legacy_webview2_install_mode(
             true,

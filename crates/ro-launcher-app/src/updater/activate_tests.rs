@@ -82,6 +82,22 @@ fn an_appimage_for_another_processor_changes_nothing() {
 }
 
 #[test]
+fn two_launchers_do_not_replace_the_same_appimage_at_once() {
+    let fixture = Fixture::new(0o755);
+    let other = File::open(&fixture.root).unwrap();
+    // SAFETY: the descriptor is open for as long as `other` lives.
+    assert_eq!(unsafe { libc::flock(other.as_raw_fd(), libc::LOCK_EX) }, 0);
+    let refused = activate_appimage(&fixture.target, &fixture.new)
+        .err()
+        .unwrap();
+    assert!(matches!(refused, BackendError::Install(message) if message.contains("Otro launcher")));
+    fixture.assert_target(&fixture.old);
+    drop(other);
+    assert!(activate_appimage(&fixture.target, &fixture.new).is_ok());
+    fixture.assert_target(&fixture.new);
+}
+
+#[test]
 fn accepts_shipped_appimage_header_identity() {
     validate_payload(&appimage(1)).unwrap();
 }

@@ -291,3 +291,90 @@ fn percentile(values: &[u64], pct: u8) -> u64 {
     let index = ((sorted.len() - 1) as f64 * (pct as f64 / 100.0)).round() as usize;
     sorted[index]
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use ro_tools_linux::capture_process_identity;
+
+    use super::*;
+    use crate::tools::memory_sessions::launcher_memory_ancestor;
+
+    /// The game was replaced by one whose memory is not known: it says so and can still be stopped.
+    #[test]
+    fn losing_the_memory_of_the_game_does_not_freeze_it() {
+        let (done, finished) = mpsc::channel();
+        // On its own thread: what this looks for would hang whoever waits for the loop.
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async {
+                let identity = capture_process_identity(std::process::id()).unwrap();
+                let registry = MemorySessionRegistry::new();
+                let _lease = registry
+                    .register(identity, launcher_memory_ancestor())
+                    .unwrap();
+                let session = registry.get(&identity).unwrap();
+                let (stop, stop_rx) = watch::channel(false);
+                let (_config, config_rx) = watch::channel(AutopotConfig::default());
+                let (game, identity_rx) = watch::channel(identity);
+                let status = Arc::new(Mutex::new(AutopotStatusEvent::default()));
+                let (writer, _waiting) =
+                    crate::tools::input::GatewayWriter::unattended(InputSource::Autopot);
+                let running = tokio::spawn(run(RunContext {
+                    app: AppHost::new(Quiet, tokio::runtime::Handle::current()),
+                    memory_access: session.access(),
+                    memory: SharedMemorySession(session),
+                    writer,
+                    config: AutopotConfig::default(),
+                    profile: ro_tools_core::ClientProfile {
+                        id: "test".into(),
+                        label: "test".into(),
+                        exe_names: vec![],
+                        hp_base: 0x1000,
+                        name_address: 0x2000,
+                    },
+                    stop_rx,
+                    config_rx,
+                    identity_rx,
+                    status_arc: Arc::clone(&status),
+                    gateway: InputGateway::default(),
+                    memory_registry: registry.clone(),
+                    hp_base: 0x1000,
+                    profile_memory: ProfileMemory::InvalidRead,
+                }));
+                game.send(ProcessIdentity {
+                    start_time: identity.start_time + 1,
+                    ..identity
+                })
+                .unwrap();
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                let access = status.lock().unwrap().memory_access;
+                stop.send(true).unwrap();
+                running.await.unwrap();
+                done.send(access).unwrap();
+            });
+        });
+        let access = finished
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the loop froze");
+        assert_eq!(access, Some(MemoryAccess::ProcessExitedOrReused));
+    }
+
+    struct Quiet;
+    impl crate::host::HostAdapter for Quiet {
+        fn emit(&self, _: AppEvent) {}
+        fn resource_dirs(&self) -> Vec<std::path::PathBuf> {
+            Vec::new()
+        }
+        fn packaged_appimage(
+            &self,
+        ) -> Result<std::path::PathBuf, crate::models::update::UpdateUnavailableReason> {
+            unreachable!("a combat tool does not update the launcher")
+        }
+    }
+}

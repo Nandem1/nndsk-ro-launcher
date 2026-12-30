@@ -554,7 +554,9 @@ fn spawn_exit_task(
             while verify_process_identity(&active_identity) {
                 sleep(Duration::from_millis(500)).await;
             }
-            release_keyboard(&app_for_exit, &tool_lifecycle, &combat).await;
+            if game.is_only_client(reservation) {
+                release_keyboard(&app_for_exit, &tool_lifecycle, &combat).await;
+            }
             if game.stop_requested(reservation) {
                 break;
             }
@@ -674,8 +676,8 @@ fn spawn_exit_task(
     });
 }
 
-/// The Spammer holds the whole keyboard and clicks wherever the pointer is. The game it was meant
-/// for just closed, so it goes at once, even if another process of that game may still show up.
+/// The Spammer holds the whole keyboard and clicks wherever the pointer is. The only game it could
+/// be for just closed, so it goes at once, even if another process of that game may still show up.
 async fn release_keyboard(app: &AppHost, lifecycle: &tokio::sync::Mutex<()>, combat: &CombatTools) {
     let _tools = lifecycle.lock().await;
     if !combat.spammer.is_running().await {

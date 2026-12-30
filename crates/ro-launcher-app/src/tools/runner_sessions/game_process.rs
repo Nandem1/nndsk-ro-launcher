@@ -385,6 +385,13 @@ impl GameProcessHandle {
         Ok(identity.pid)
     }
 
+    /// No other game is open or opening.
+    pub fn is_only_client(&self, reservation: LaunchReservation) -> bool {
+        self.state
+            .lock()
+            .is_ok_and(|state| state.clients.keys().eq([&reservation.generation]))
+    }
+
     pub fn sole_running_identity(&self) -> Result<ProcessIdentity, String> {
         let state = self.lock()?;
         if state.clients.is_empty() {
@@ -698,6 +705,7 @@ mod tests {
 
         assert_eq!(process.snapshots().unwrap().len(), 2);
         assert!(process.sole_running_identity().is_err());
+        assert!(!process.is_only_client(first) && !process.is_only_client(second));
     }
 
     #[test]
@@ -766,6 +774,7 @@ mod tests {
         assert!(finished.stop_requested);
         assert_eq!(finished.remaining_clients, 1);
         assert_eq!(process.sole_running_identity().unwrap().pid, 84);
+        assert!(process.is_only_client(second));
     }
 
     #[test]
