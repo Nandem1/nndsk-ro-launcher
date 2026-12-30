@@ -6,6 +6,8 @@ mod installations;
 mod launcher;
 mod package;
 mod saves;
+#[cfg(test)]
+mod script;
 mod theme;
 mod ui;
 
@@ -13,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 use backend::Backend;
 use gpui_kit::{AppContext, component::TitleBar, *};
+use installations::Installations;
 use launcher::Launcher;
 use ro_launcher_app::api;
 
@@ -85,8 +88,17 @@ fn run() -> Option<PathBuf> {
                 ..TitleBar::window_options()
             };
             let window = gpui_kit::open_window(options, cx, move |window, cx| {
-                let launcher = cx.new(|cx| Launcher::new(for_window, inbox, cx));
-                cx.new(|cx| ui::Shell::new(launcher, window, cx))
+                let installations = cx.new(|cx| {
+                    let mut installations = Installations::new(for_window.clone());
+                    installations.refresh(cx);
+                    installations
+                });
+                let launcher = cx.new(|cx| {
+                    let mut launcher = Launcher::new(for_window);
+                    launcher.start(inbox, cx);
+                    launcher
+                });
+                cx.new(|cx| ui::Shell::new(launcher, installations, window, cx))
             });
             // Without a window nothing would ever close, and the instance lock would stay taken.
             cx.spawn(async move |cx| {

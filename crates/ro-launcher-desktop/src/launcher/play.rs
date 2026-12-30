@@ -53,12 +53,9 @@ impl Launcher {
         self.error = None;
         self.operation = uuid::Uuid::new_v4().to_string();
         self.wanted = Arc::new(AtomicBool::new(true));
-        let (wanted, operation) = (self.wanted.clone(), self.operation.clone());
-        let preparing = target.clone();
-        let request = self.backend.build(|app, host| async move {
-            let still_wanted = || wanted.load(Ordering::Acquire);
-            api::prepare_play(host, &app, &preparing, operation, still_wanted).await
-        });
+        let request =
+            self.backend
+                .prepare(target.clone(), self.operation.clone(), self.wanted.clone());
         cx.notify();
         cx.spawn(async move |this, cx| {
             let result = request.await;

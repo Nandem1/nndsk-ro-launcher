@@ -67,6 +67,8 @@ Rich Presence. A fix is acceptable only if it keeps these contracts:
 - `crates/ro-launcher-desktop`: the GPUI window and the program players open. `launcher/` holds state and actions, `installations.rs` the games being installed, and `ui/`
   only draws. `backend.rs` runs work on Tokio, `inbox.rs` receives events, `saves.rs` orders writes,
   `package.rs` knows the AppImage it runs from.
+  - `src/ui/tests.rs`: the window opened by a test, which clicks and measures it. `script.rs` stands
+    in for the system: the test answers each request when it wants, and one it does not expect fails.
 - `crates/ro-tools-core`: platform-neutral scanning/tool contracts.
 - `crates/ro-tools-linux`: `/proc`, process identity, memory reading, and Linux implementations.
 - `crates/ro-inputd`: unprivileged launcher-owned input sidecar.
