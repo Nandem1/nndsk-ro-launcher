@@ -43,6 +43,7 @@ pub async fn check_dependencies(
     // Observe preparation tools even for a healthy prefix, but scope their
     // absence to prepare/rebuild. They must never become launch dependencies.
     let checks = host::selection_checks(selected, true).await;
+    let missing = server.as_ref().and_then(missing_game);
     let mut status = check_runtime_dependencies(app, server, runner)
         .await
         .map_err(|error| {
@@ -51,8 +52,26 @@ pub async fn check_dependencies(
                 .unwrap_or(error)
         })?;
     host::apply_host_checks(&mut status, checks);
+    if let Some(missing) = missing {
+        host::apply_host_checks(&mut status, vec![missing]);
+    }
     status.environment = Some(environment::assess(&status));
     Ok(status)
+}
+
+/// The game was moved, deleted, or is on a disk that is not connected. No preparation solves that.
+fn missing_game(server: &ServerConfig) -> Option<RuntimeCheck> {
+    server
+        .validate_executable_available()
+        .err()
+        .map(|message| RuntimeCheck {
+            id: "game".into(),
+            severity: RuntimeCheckSeverity::Error,
+            message,
+            remediation: Some(
+                "Conecta el disco donde está, o pulsa «Editar» y elige dónde quedó".into(),
+            ),
+        })
 }
 
 async fn check_runtime_dependencies(
@@ -610,6 +629,21 @@ mod tests {
         assert_eq!(check.id, "audio");
         assert_eq!(check.severity, RuntimeCheckSeverity::Warning);
         assert_eq!(check.remediation.as_deref(), Some("Sin servidor de sonido"));
+    }
+
+    #[test]
+    fn a_game_that_is_not_there_is_not_ready_to_play() {
+        let folder = std::env::temp_dir().join(format!("ro-missing-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&folder).unwrap();
+        let game = folder.join("game.exe");
+        let server = ServerConfig::new("Mine", game.to_str().unwrap());
+        let check = missing_game(&server).unwrap();
+        assert_eq!(check.severity, RuntimeCheckSeverity::Error);
+        assert!(check.message.contains(game.to_str().unwrap()));
+
+        std::fs::write(&game, b"MZ").unwrap();
+        assert!(missing_game(&server).is_none());
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]

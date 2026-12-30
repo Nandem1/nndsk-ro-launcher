@@ -44,6 +44,7 @@ fn title(code: &str) -> &str {
         "host-vulkan" => "Vulkan del sistema",
         "host-x11" => "Sesión gráfica",
         "host-home" => "Directorio del usuario",
+        "game" => "No se encuentra el juego",
         "runner" | "vkd3d-runtime" => "Runtime seleccionado",
         "prefix" => "Entorno del servidor",
         "webview2" => "WebView2",
