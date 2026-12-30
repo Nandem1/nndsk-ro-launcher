@@ -40,6 +40,5 @@ investigación histórica deben consultarse mediante Git, no copiarse a document
 | [003](adr/ADR-003-runtime-artifact-catalog.md)      | Catálogo y receipts de artefactos          |
 | [004](adr/ADR-004-runtime-compatibility-catalog.md) | Compatibilidad exacta basada en evidencia  |
 | [005](adr/ADR-005-runtime-d7vk-deployment.md)       | D7VK `no-go`                               |
-| [006](adr/ADR-006-runtime-benchmark-protocol.md)    | Protocolo reproducible de benchmark A/B    |
 | [007](adr/ADR-007-official-tauri-updater.md)        | Updater de Tauri (sustituido por el 008)   |
 | [008](adr/ADR-008-backend-layers-and-ui-hosts.md)   | Capas del backend y ventana GPUI           |

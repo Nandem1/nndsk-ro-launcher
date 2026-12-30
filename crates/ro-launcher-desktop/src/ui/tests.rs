@@ -229,32 +229,20 @@ fn client(id: &str, server: &str) -> GameClientSnapshot {
 
 fn playable(input: InputAccess) -> DependencyStatus {
     DependencyStatus {
-        wine: true,
-        winetricks: true,
-        dxvk: true,
-        prefix_configured: true,
-        audio_ok: true,
-        audio_driver: "pulse".into(),
-        audio_stack: "pipewire".into(),
         audio_warning: None,
         input,
         prefix_ok: true,
         prefix_warning: None,
-        dxvk_ok: true,
-        dxvk_warning: None,
         runner_kind: "wine".into(),
         runner_ok: true,
         runner_warning: None,
         prefix_path: "/prefix".into(),
         prefix_scope: "server".into(),
-        prefix_managed: true,
         ready_to_launch: true,
         can_setup: true,
         can_reset: true,
         checks: Vec::new(),
         environment: None,
-        runtime_plan: None,
-        compatibility: None,
     }
 }
 

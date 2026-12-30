@@ -18,8 +18,7 @@ use crate::tools::runners::{
     SelectedRunner, MANAGED_RUNNER_LABEL,
 };
 use crate::tools::runtime::{
-    assess_compatibility, build_runtime_plan_summary, compatibility_ipc, gepard_runtime_check,
-    inspect_subject, operational_session_anchor, resolve_operational_plan_with_profile,
+    assess_compatibility, gepard_runtime_check, inspect_subject, resolve_operational_plan,
     resolve_prefix_binding_for_managed_descriptor_id, AssessedRuntime, DgVoodooState,
     OperationalRuntimeInput,
 };
@@ -153,11 +152,8 @@ async fn check_runtime_dependencies(
         dgvoodoo: DgVoodooState::verified(dgvoodoo_configured),
         webview2_required,
     };
-    let (profile, plan) = resolve_operational_plan_with_profile(operational_input)
-        .map_err(|error| error.code().to_string())?;
-    let anchor = operational_session_anchor(&ctx, Some(&plan));
-    let mut runtime_plan =
-        build_runtime_plan_summary(anchor.plan_id, &profile, &plan, dgvoodoo_configured);
+    let plan =
+        resolve_operational_plan(operational_input).map_err(|error| error.code().to_string())?;
     let dxvk_provision = plan.graphics().dxvk_provider().provision_kind();
     let game_dir = server
         .as_ref()
@@ -170,8 +166,6 @@ async fn check_runtime_dependencies(
             probe: &ctx.probe,
         }),
     );
-    let compatibility_status = Some(compatibility_ipc(&compatibility_snapshot));
-    runtime_plan.compatibility = compatibility_status.clone();
     let manifest_has_component = |component: &str| {
         health.manifest.as_ref().is_some_and(|manifest| {
             manifest
@@ -289,8 +283,7 @@ async fn check_runtime_dependencies(
         Some("DXVK se comprobará después de construir el entorno".to_string())
     };
 
-    let (audio_ok, audio_driver, audio_warning, audio_stack) =
-        audio::dependency_audio_fields(&ctx.prefix, prefix_configured);
+    let audio_warning = audio::missing_libraries();
 
     let mut checks = vec![RuntimeCheck {
         id: "runner".to_string(),
@@ -388,32 +381,21 @@ async fn check_runtime_dependencies(
     }
 
     checks.extend(sound_check(
-        audio_ok || ctx.resolved.is_proton(),
+        audio_warning.is_none() || ctx.resolved.is_proton(),
         audio_warning.as_deref(),
     ));
 
     Ok(DependencyStatus {
-        // Campos legacy: `wine` ahora significa que la estrategia seleccionada se resolvió.
-        wine: true,
-        winetricks: runner_setup_available,
-        dxvk,
-        prefix_configured,
-        audio_ok,
-        audio_driver,
-        audio_stack,
         audio_warning,
         input: detect_input_access(),
         prefix_ok,
         prefix_warning,
-        dxvk_ok: dxvk || !prefix_configured,
-        dxvk_warning,
         runner_kind,
         runner_ok: runner_vkd3d_ok,
         runner_warning: (!runner_vkd3d_ok)
             .then(|| "La distribución Proton no contiene el runtime VKD3D completo".to_string()),
         prefix_path: ctx.prefix,
         prefix_scope: ctx.location.scope.as_str().to_string(),
-        prefix_managed: ctx.location.managed,
         ready_to_launch,
         can_setup,
         can_reset: runner_setup_available
@@ -422,8 +404,6 @@ async fn check_runtime_dependencies(
             && ensure_rebuild_keeps_game(&ctx.location, server.as_ref()).is_ok(),
         checks,
         environment: None,
-        runtime_plan: Some(runtime_plan),
-        compatibility: compatibility_status,
     })
 }
 
@@ -523,11 +503,7 @@ fn managed_runtime_pending(
     } else {
         Some("El entorno aislado se construirá automáticamente antes de jugar".to_string())
     };
-    let (audio_ok, audio_driver, audio_warning, audio_stack) =
-        audio::dependency_audio_fields(&location.path, health.configured);
-
-    let game_dir = server.and_then(|server| Path::new(&server.executable_path).parent());
-    let compatibility_snapshot = assess_compatibility(&inspect_subject(game_dir), None);
+    let audio_warning = audio::missing_libraries();
 
     let mut checks = vec![
         RuntimeCheck {
@@ -553,41 +529,25 @@ fn managed_runtime_pending(
         },
     ];
     checks.extend(sound_check(
-        audio_ok || selected.uses_proton(),
+        audio_warning.is_none() || selected.uses_proton(),
         audio_warning.as_deref(),
     ));
 
     Ok(DependencyStatus {
-        wine: false,
-        winetricks: false,
-        dxvk: false,
-        prefix_configured: health.configured,
-        audio_ok,
-        audio_driver,
-        audio_stack,
         audio_warning,
         input: detect_input_access(),
         prefix_ok: false,
         prefix_warning,
-        dxvk_ok: false,
-        dxvk_warning: Some(if let Some(version) = pending_wine {
-            format!("DXVK 2.6.2 se descargará y verificará para Wine {version}")
-        } else {
-            "DXVK está incluido en el runtime administrado".to_string()
-        }),
         runner_kind: expected_runner_kind.to_string(),
         runner_ok: false,
         runner_warning: Some(runtime_warning),
         prefix_path: location.path.clone(),
         prefix_scope: location.scope.as_str().to_string(),
-        prefix_managed: location.managed,
         ready_to_launch: false,
         can_setup,
         can_reset,
         checks,
         environment: None,
-        runtime_plan: None,
-        compatibility: Some(compatibility_ipc(&compatibility_snapshot)),
     })
 }
 
@@ -663,11 +623,8 @@ mod tests {
             .as_deref()
             .unwrap()
             .contains("Wine 7.16 Staging/TkG amd64 se descargará"));
-        assert!(pending
-            .dxvk_warning
-            .as_deref()
-            .unwrap()
-            .contains("DXVK 2.6.2 se descargará"));
+        let graphics = pending.checks.iter().find(|check| check.id == "dxvk");
+        assert_eq!(graphics.unwrap().severity, RuntimeCheckSeverity::Pending);
     }
 
     #[test]

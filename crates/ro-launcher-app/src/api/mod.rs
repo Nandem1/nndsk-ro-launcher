@@ -7,7 +7,6 @@
 
 mod autobuff;
 mod autopot;
-mod benchmarks;
 mod combat;
 mod deps;
 mod installations;
@@ -27,7 +26,6 @@ pub use crate::tools::autopot::{
     DetectedNameAddress, LevelScanProgress, MapScanProgress, MemoryScanProgress,
 };
 pub use autopot::*;
-pub use benchmarks::*;
 pub use combat::*;
 pub use deps::*;
 pub use installations::*;

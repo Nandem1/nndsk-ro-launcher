@@ -395,8 +395,7 @@ mod tests {
             .unwrap();
         let registered = identity(42);
         let runtime = ClientRuntimeGuard::fixture();
-        game.mark_running(reservation, registered, runtime, "test-plan".into(), None)
-            .unwrap();
+        game.mark_running(reservation, registered, runtime).unwrap();
         let leftover = identity(1);
         let err = plan_bootstrap_prefix_processes_with(&[leftover, registered], &game, |id| {
             id.pid == leftover.pid

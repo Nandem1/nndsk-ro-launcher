@@ -40,17 +40,6 @@ impl AudioDriver {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct AudioBackendStatus {
-    pub pulse_32: bool,
-    pub alsa_32: bool,
-    pub current_driver: Option<AudioDriver>,
-    pub recommended: AudioDriver,
-    pub ok: bool,
-    pub warning: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct EnsureAudioResult {
     pub configured: bool,
     pub driver: AudioDriver,
@@ -82,16 +71,6 @@ pub fn desktop_audio_session_active() -> bool {
     pulse_session_socket_available() || pipewire_alsa_shim_available()
 }
 
-pub fn audio_stack_label(driver: AudioDriver) -> &'static str {
-    match driver {
-        AudioDriver::None => "none",
-        AudioDriver::Pulse if pulse_session_socket_available() => "pipewire",
-        AudioDriver::Pulse => "pulse",
-        AudioDriver::Alsa if desktop_audio_session_active() => "pipewire",
-        AudioDriver::Alsa => "alsa",
-    }
-}
-
 pub fn recommended_driver() -> AudioDriver {
     if lib32_pulse_available() {
         AudioDriver::Pulse
@@ -102,51 +81,11 @@ pub fn recommended_driver() -> AudioDriver {
     }
 }
 
-pub fn detect_audio_backends(current_driver: Option<AudioDriver>) -> AudioBackendStatus {
-    let pulse_32 = lib32_pulse_available();
-    let alsa_32 = lib32_alsa_available();
-    let recommended = recommended_driver();
-    let ok = pulse_32 || alsa_32;
-
-    let warning = if !ok {
-        Some("Sin librerías de audio 32-bit. Instala lib32-libpulse o lib32-alsa-lib.".to_string())
-    } else {
-        None
-    };
-
-    AudioBackendStatus {
-        pulse_32,
-        alsa_32,
-        current_driver,
-        recommended,
-        ok,
-        warning,
-    }
-}
-
-pub fn dependency_audio_fields(
-    prefix_path: &str,
-    prefix_configured: bool,
-) -> (bool, String, Option<String>, String) {
-    let current_driver = if prefix_configured {
-        read_current_driver_from_registry(prefix_path)
-    } else {
-        None
-    };
-
-    let audio_status = detect_audio_backends(current_driver);
-    let audio_driver = audio_status
-        .current_driver
-        .or(Some(audio_status.recommended))
-        .unwrap_or(AudioDriver::None);
-    let stack = audio_stack_label(audio_driver).to_string();
-
-    (
-        audio_status.ok,
-        audio_driver.as_str().to_string(),
-        audio_status.warning,
-        stack,
-    )
+/// What to install for Wine to have sound; nothing if it can already play it.
+pub fn missing_libraries() -> Option<String> {
+    (recommended_driver() == AudioDriver::None).then(|| {
+        "Sin librerías de audio 32-bit. Instala lib32-libpulse o lib32-alsa-lib.".to_string()
+    })
 }
 
 fn read_current_driver_from_registry(prefix_path: &str) -> Option<AudioDriver> {
@@ -226,7 +165,7 @@ pub async fn ensure_audio_driver(
     let current = read_current_driver_from_registry(prefix_path);
 
     if recommended == AudioDriver::None {
-        let message = detect_audio_backends(current).warning;
+        let message = missing_libraries();
         if let Some(msg) = &message {
             emit_log_opt(app, msg);
         }
@@ -296,11 +235,9 @@ mod tests {
 
     #[test]
     fn alsa_only_backend_is_ok_without_warning() {
-        let status = detect_audio_backends(None);
         if lib32_alsa_available() && !lib32_pulse_available() {
-            assert!(status.ok);
-            assert!(status.warning.is_none());
-            assert_eq!(status.recommended, AudioDriver::Alsa);
+            assert!(missing_libraries().is_none());
+            assert_eq!(recommended_driver(), AudioDriver::Alsa);
         }
     }
 
@@ -309,9 +246,7 @@ mod tests {
         if lib32_alsa_available() || lib32_pulse_available() {
             return;
         }
-        let status = detect_audio_backends(None);
-        assert!(!status.ok);
-        assert!(status.warning.is_some());
+        assert!(missing_libraries().is_some());
     }
 
     #[test]
@@ -334,13 +269,5 @@ mod tests {
             AudioDriver::Pulse
         ));
         std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn stack_label_marks_pipewire_alsa_on_desktop() {
-        if !desktop_audio_session_active() {
-            return;
-        }
-        assert_eq!(audio_stack_label(AudioDriver::Alsa), "pipewire");
     }
 }

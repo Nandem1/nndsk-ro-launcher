@@ -345,13 +345,7 @@ pub async fn launch_game(
         profile_memory,
     );
 
-    let snapshot = match game.mark_running(
-        reservation,
-        identity,
-        runtime,
-        anchor.plan_id.clone(),
-        observation_id.clone(),
-    ) {
+    let snapshot = match game.mark_running(reservation, identity, runtime) {
         Ok(snapshot) => snapshot,
         Err(error) => {
             let _ = spawned.terminate().await;

@@ -6,7 +6,7 @@
 | Campo        | Estado                                                                                                     |
 | ------------ | ---------------------------------------------------------------------------------------------------------- |
 | Vigencia     | 2026-09-20                                                                                                 |
-| Implementado | Dominio tipado, prefix v3, artefactos, gráficos, catálogo de compatibilidad, observaciones y benchmark A/B |
+| Implementado | Dominio tipado, prefix v3, artefactos, gráficos, catálogo de compatibilidad, observaciones |
 | Cerrado      | Spike D7VK con veredicto `no-go`; no existe integración productiva                                         |
 | Futuro       | AutoTune conservador (requiere una decisión y alcance nuevos)                                              |
 
@@ -127,7 +127,7 @@ Se mantienen dos fingerprints distintos:
   binding del prefix, recetas, WebView2 y revisiones de invocación/environment.
 
 No entran hashes de cliente/Gepard, GPU, PID, timestamps, credenciales, paths personales, resultados
-de benchmark ni labels de UI. Esos datos pertenecen a evidencia separada.
+de medición ni labels de UI. Esos datos pertenecen a evidencia separada.
 
 Los fingerprints usan SHA-256 sobre un encoding canónico versionado. Para un prefix administrado v3:
 
@@ -218,9 +218,7 @@ El registry separa leases de operación, cliente, memoria y request. El último 
 un stop parcial no mata procesos, input compartido o prefixes usados por otros clientes. Cancelación,
 handoff de patcher, cierre del launcher y errores de cleanup conservan ownership explícito.
 
-## 10. Observaciones y benchmarks
-
-### Observaciones
+## 10. Observaciones
 
 El store `~/.local/share/ro-launcher/observations/` registra inicio y fin por UUID, plan/fingerprints,
 identidades inicial/final del juego, host gráfico y outcome clasificado. Conserva como máximo 200
@@ -228,36 +226,13 @@ registros o 90 días. La exportación tokeniza identificadores y redacta paths s
 
 Las observaciones son diagnóstico; no cambian el catálogo de compatibilidad ni seleccionan perfiles.
 
-### Benchmark A/B
-
-El harness se adjunta a un cliente ya `Running`; nunca crea un segundo juego. Los facts del plan y
-la identidad de proceso se congelan al adjuntar y se vuelven a verificar durante la captura. El store
-`~/.local/share/ro-launcher/benchmarks/` conserva hasta 100 runs o 90 días.
-
-El adaptador v1 importa CSV con uno de estos headers exactos:
-
-```text
-frametimeMs
-frametimeMs,monotonicNs
-```
-
-Calcula p50/p95/p99 y 1%/0.1% lows, sin score único ni ganador automático. Una comparación exige
-spec, servidor tokenizado, sujeto Gepard, runner, prefix fingerprint, GPU conocida, flags, adaptador
-y condiciones térmicas compatibles. Además aplica gates de startup, samples y corrección visual.
-
-Los IDs son UUID validados; paths arbitrarios, capturas solapadas, duplicados, identidad stale y
-records corruptos se rechazan o invalidan. La exportación sale de `app_data_dir` y omite IDs locales.
-
-Véase [ADR-006](adr/ADR-006-runtime-benchmark-protocol.md).
-
 ## 11. Flags de rollback
 
-Todos estos flags están activos por defecto y sólo el valor exacto `0` desactiva su path:
+Está activo por defecto y sólo el valor exacto `0` lo desactiva:
 
 | Variable                        | Efecto con `=0`                                                   |
 | ------------------------------- | ----------------------------------------------------------------- |
 | `RO_LAUNCHER_RUNTIME_OBSERVE`   | deja de escribir nuevas observaciones                             |
-| `RO_LAUNCHER_RUNTIME_BENCHMARK` | bloquea mutaciones del harness; lectura/export siguen disponibles |
 
 Ningún flag autoriza reinterpretar, mover o borrar datos existentes.
 
@@ -281,7 +256,6 @@ Volver atrás exige instalar la AppImage anterior.
 | `.ro-launcher-runtime.json`      | Receipt de artefacto        | instalación/elevación bajo lock `runtime`                |
 | `.ro-launcher-dgvoodoo.json`     | Overlay game-dir            | install/restore transaccional bajo guard                 |
 | `observations/`                  | Evidencia local diagnóstica | retención, redacción y borrado explícito                 |
-| `benchmarks/`                    | Evidencia local A/B         | estado monotónico, retención y borrado explícito         |
 
 No se persisten credenciales, command lines completas, contenido de memoria, paths personales en
 exports ni configuración del host.

@@ -47,21 +47,21 @@ pub(crate) fn resolve_operational_plan_with_profile(
     Ok((profile, plan))
 }
 
-pub(crate) fn build_runtime_plan_summary(
-    plan_id: String,
-    profile: &RuntimeProfile,
-    plan: &RuntimePlan,
-    overlay_verified: bool,
-) -> crate::models::dependency::RuntimePlanSummary {
+/// What a plan chose, in the words the observations are kept with.
+pub(crate) struct PlanSummary {
+    pub selection_source: &'static str,
+    pub graphics_profile: &'static str,
+    pub dxvk_provider: &'static str,
+    pub dxvk_component_id: String,
+}
+
+pub(crate) fn plan_summary(profile: &RuntimeProfile, plan: &RuntimePlan) -> PlanSummary {
     let provider = plan.graphics().dxvk_provider();
-    crate::models::dependency::RuntimePlanSummary {
-        plan_id,
+    PlanSummary {
         selection_source: selection_source_label(profile.selection_source()),
         graphics_profile: graphics_profile_label(profile.graphics()),
         dxvk_provider: dxvk_provider_label(provider),
         dxvk_component_id: provider.component_id().to_string(),
-        overlay_verified,
-        compatibility: None,
     }
 }
 
