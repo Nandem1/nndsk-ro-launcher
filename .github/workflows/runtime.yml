@@ -17,12 +17,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install repository Rust toolchain
         run: rustup self update && rustup toolchain install --no-self-update
 
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: quality-ubuntu-24.04
           # It builds only a part: ci.yml writes this cache.
@@ -37,7 +37,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y gcc-mingw-w64-i686 xvfb xauth libc6:i386 libgcc-s1:i386
 
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .runtime-cache/wine-7.16-staging-tkg-amd64.tar.xz
           key: wine716-6d9e960b93afa273c329a42116ffe7a4f0fc738f8b8b9c0242082ea3f58e971e
@@ -69,7 +69,7 @@ jobs:
           xvfb-run -a cargo test -p ro-launcher-app --features real-runtime --locked \
             wine716_real_archive_is_reusable_and_keeps_legacy_sync_and_layout -- --ignored --nocapture
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wine716-evidence-${{ github.sha }}
           path: ${{ runner.temp }}/wine716-evidence.json
@@ -90,12 +90,12 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install repository Rust toolchain
         run: rustup self update && rustup toolchain install --no-self-update
 
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: quality-ubuntu-24.04
           save-if: false
@@ -134,7 +134,7 @@ jobs:
           xvfb-run -a cargo test -p ro-launcher-app --features real-runtime --locked \
             managed_proton_real_runtime -- --ignored --nocapture
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: proton-evidence-${{ github.sha }}
           path: ${{ runner.temp }}/proton-evidence.json
