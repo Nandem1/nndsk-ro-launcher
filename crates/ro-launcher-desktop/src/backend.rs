@@ -312,6 +312,24 @@ impl Backend {
             return script.saves.ask(&asked);
         }
         self.saves.post(unsaved);
+        self.write_waiting().boxed_local()
+    }
+
+    /// Tries again to write what an earlier save could not.
+    pub fn save_again(&self) -> Answer<Option<Delivered>> {
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            return script.saves.ask("again");
+        }
+        self.write_waiting().boxed_local()
+    }
+
+    /// Whether some change is still waiting to be written.
+    pub fn has_unsaved(&self) -> bool {
+        self.saves.pending()
+    }
+
+    fn write_waiting(&self) -> impl Future<Output = Result<Option<Delivered>, String>> + use<> {
         let saves = self.saves.clone();
         self.run(|app, host| async move {
             saves
@@ -321,7 +339,6 @@ impl Backend {
                 )
                 .await
         })
-        .boxed_local()
     }
 
     pub fn release_channel(&self) -> Result<Arc<ReleaseChannel>, String> {

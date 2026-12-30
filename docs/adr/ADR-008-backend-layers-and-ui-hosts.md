@@ -63,4 +63,3 @@ Reglas de esa ventana:
 - Nada se mueve cuando llega una respuesta: lo que se está cargando ocupa desde el principio el mismo
   lugar, y un error aparece encima de la página. Sólo cambia el tamaño lo que el jugador abre.
 - Cada servidor de la lista dice cómo está. El elegido se comprueba primero y el resto, de a uno.
-- Los benchmarks A/B siguen en el backend, pero no tienen pantalla aquí.

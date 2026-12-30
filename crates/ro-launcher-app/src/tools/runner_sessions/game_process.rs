@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -6,15 +7,6 @@ use ro_tools_linux::ProcessIdentity;
 
 use crate::models::game_client::{GameClientSnapshot, GameClientStatus};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunningClientFacts {
-    pub identity: ProcessIdentity,
-    pub controller: Option<ProcessIdentity>,
-    pub server_id: String,
-    pub server_name: String,
-    pub runtime_plan_id: String,
-    pub observation_id: Option<String>,
-}
 use crate::tools::runner_sessions::ClientRuntimeGuard;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +31,8 @@ struct ClientMetadata {
     client_id: String,
     server_id: String,
     server_name: String,
+    /// Known before anything of this client is started.
+    prefix: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -52,8 +46,6 @@ enum ProcessState {
         metadata: ClientMetadata,
         identity: ProcessIdentity,
         controller: Option<ProcessIdentity>,
-        runtime_plan_id: String,
-        observation_id: Option<String>,
         runtime: ClientRuntimeGuard,
         stop_requested: bool,
     },
@@ -117,6 +109,32 @@ impl ProcessState {
 struct RegistryState {
     clients: HashMap<u64, ProcessState>,
     relaunch_admission_closed: bool,
+}
+
+impl RegistryState {
+    /// A new process in an environment where another client is still starting could be that
+    /// client's game. A launch that uses another environment, or that did not reach the point of
+    /// choosing one, cannot have started it.
+    fn may_belong_to_another(
+        &self,
+        reservation: LaunchReservation,
+        candidate: ProcessIdentity,
+    ) -> bool {
+        let own = self
+            .clients
+            .get(&reservation.generation)
+            .and_then(|client| client.metadata().prefix.as_ref());
+        self.clients.iter().any(|(generation, client)| {
+            *generation != reservation.generation
+                && match client {
+                    ProcessState::Launching { metadata, .. } => metadata
+                        .prefix
+                        .as_ref()
+                        .is_some_and(|theirs| own.is_none_or(|own| own == theirs)),
+                    ProcessState::Running { identity, .. } => *identity == candidate,
+                }
+        })
+    }
 }
 
 /// Sole owner of a reversible relaunch closure. Held until process exit by restart().
@@ -194,6 +212,7 @@ impl GameProcessHandle {
                     client_id,
                     server_id,
                     server_name,
+                    prefix: None,
                 },
                 controller: None,
                 stop_requested: false,
@@ -202,13 +221,24 @@ impl GameProcessHandle {
         Ok(LaunchReservation { generation })
     }
 
+    /// Says where this launch will run, before it starts anything there.
+    pub fn use_prefix(&self, reservation: LaunchReservation, prefix: &Path) -> Result<(), String> {
+        let prefix = super::protocol::canonicalize_prefix_path(prefix)
+            .unwrap_or_else(|| prefix.to_path_buf());
+        match self.lock()?.clients.get_mut(&reservation.generation) {
+            Some(ProcessState::Launching { metadata, .. }) => {
+                metadata.prefix = Some(prefix);
+                Ok(())
+            }
+            _ => Err("La reserva de lanzamiento ya no es válida".to_string()),
+        }
+    }
+
     pub fn mark_running(
         &self,
         reservation: LaunchReservation,
         identity: ProcessIdentity,
         runtime: ClientRuntimeGuard,
-        runtime_plan_id: String,
-        observation_id: Option<String>,
     ) -> Result<GameClientSnapshot, String> {
         let mut state = self.lock()?;
         if state.clients.iter().any(|(generation, client)| {
@@ -230,8 +260,6 @@ impl GameProcessHandle {
                     metadata: metadata.clone(),
                     identity,
                     controller: *controller,
-                    runtime_plan_id,
-                    observation_id,
                     runtime,
                     stop_requested: false,
                 };
@@ -357,6 +385,13 @@ impl GameProcessHandle {
         Ok(identity.pid)
     }
 
+    /// No other game is open or opening.
+    pub fn is_only_client(&self, reservation: LaunchReservation) -> bool {
+        self.state
+            .lock()
+            .is_ok_and(|state| state.clients.keys().eq([&reservation.generation]))
+    }
+
     pub fn sole_running_identity(&self) -> Result<ProcessIdentity, String> {
         let state = self.lock()?;
         if state.clients.is_empty() {
@@ -382,45 +417,6 @@ impl GameProcessHandle {
             ProcessState::Launching { .. } => {
                 Err("El cliente todavía se está iniciando".to_string())
             }
-        }
-    }
-
-    pub fn running_facts_for(&self, client_id: &str) -> Result<RunningClientFacts, String> {
-        let state = self.lock()?;
-        let client = state
-            .clients
-            .values()
-            .find(|client| client.metadata().client_id == client_id)
-            .ok_or_else(|| "El cliente ya no está en ejecución".to_string())?;
-        match client {
-            ProcessState::Launching {
-                stop_requested: true,
-                ..
-            } => Err("El cliente se está cerrando".to_string()),
-            ProcessState::Launching {
-                stop_requested: false,
-                ..
-            } => Err("El cliente todavía se está iniciando".to_string()),
-            ProcessState::Running {
-                stop_requested: true,
-                ..
-            } => Err("El cliente se está cerrando".to_string()),
-            ProcessState::Running {
-                metadata,
-                identity,
-                controller,
-                runtime_plan_id,
-                observation_id,
-                stop_requested: false,
-                ..
-            } => Ok(RunningClientFacts {
-                identity: *identity,
-                controller: *controller,
-                server_id: metadata.server_id.clone(),
-                server_name: metadata.server_name.clone(),
-                runtime_plan_id: runtime_plan_id.clone(),
-                observation_id: observation_id.clone(),
-            }),
         }
     }
 
@@ -507,23 +503,13 @@ impl GameProcessHandle {
         let Ok(state) = self.state.lock() else {
             return false;
         };
-        if !matches!(
+        matches!(
             state.clients.get(&reservation.generation),
             Some(ProcessState::Running {
                 stop_requested: false,
                 ..
             })
-        ) {
-            return false;
-        }
-        if state.clients.iter().any(|(generation, client)| {
-            *generation != reservation.generation
-                && (matches!(client, ProcessState::Launching { .. })
-                    || client.identity() == Some(candidate))
-        }) {
-            return false;
-        }
-        true
+        ) && !state.may_belong_to_another(reservation, candidate)
     }
 
     pub fn snapshot_for(&self, reservation: LaunchReservation) -> Option<GameClientSnapshot> {
@@ -546,11 +532,7 @@ impl GameProcessHandle {
         let Ok(mut state) = self.state.lock() else {
             return false;
         };
-        if state.clients.iter().any(|(generation, client)| {
-            *generation != reservation.generation
-                && (matches!(client, ProcessState::Launching { .. })
-                    || client.identity() == Some(replacement))
-        }) {
+        if state.may_belong_to_another(reservation, replacement) {
             return false;
         }
         let Some(client) = state.clients.get_mut(&reservation.generation) else {
@@ -652,7 +634,7 @@ mod tests {
         let client = launch(&game, "active");
         assert!(game.close_admission_if_idle().is_err());
         assert!(!game.lock().unwrap().relaunch_admission_closed);
-        game.mark_running(client, identity(42), fixture_runtime(), "plan".into(), None)
+        game.mark_running(client, identity(42), fixture_runtime())
             .unwrap();
         assert!(game.close_admission_if_idle().is_err());
         game.request_stop("active").unwrap();
@@ -695,11 +677,11 @@ mod tests {
     }
 
     #[test]
-    fn running_facts_rejects_launching_client() {
+    fn a_launching_client_has_no_identity_yet() {
         let process = GameProcessHandle::new();
         let reservation = launch(&process, "launching");
         assert!(process
-            .running_facts_for("launching")
+            .sole_running_identity()
             .unwrap_err()
             .contains("iniciando"));
         process.cancel_launch(reservation);
@@ -713,28 +695,17 @@ mod tests {
             .begin_launch("parallel".into(), "server".into(), "Server".into())
             .is_err());
         process
-            .mark_running(
-                first,
-                identity(42),
-                fixture_runtime(),
-                "plan-a".into(),
-                None,
-            )
+            .mark_running(first, identity(42), fixture_runtime())
             .unwrap();
 
         let second = launch(&process, "second");
         process
-            .mark_running(
-                second,
-                identity(84),
-                fixture_runtime(),
-                "plan-b".into(),
-                None,
-            )
+            .mark_running(second, identity(84), fixture_runtime())
             .unwrap();
 
         assert_eq!(process.snapshots().unwrap().len(), 2);
         assert!(process.sole_running_identity().is_err());
+        assert!(!process.is_only_client(first) && !process.is_only_client(second));
     }
 
     #[test]
@@ -744,13 +715,7 @@ mod tests {
         process.cancel_launch(first);
         let second = launch(&process, "second");
         process
-            .mark_running(
-                second,
-                identity(84),
-                fixture_runtime(),
-                "plan-b".into(),
-                None,
-            )
+            .mark_running(second, identity(84), fixture_runtime())
             .unwrap();
         assert_eq!(process.snapshots().unwrap()[0].client_id, "second");
     }
@@ -759,14 +724,8 @@ mod tests {
     async fn cancelled_task_releases_only_its_pending_reservation() {
         let game = GameProcessHandle::new();
         let running = launch(&game, "running");
-        game.mark_running(
-            running,
-            identity(84),
-            fixture_runtime(),
-            "plan".into(),
-            None,
-        )
-        .unwrap();
+        game.mark_running(running, identity(84), fixture_runtime())
+            .unwrap();
         let pending = launch(&game, "pending");
         let guard = game.guard_pending_launch(pending);
         let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
@@ -790,14 +749,8 @@ mod tests {
         let game = GameProcessHandle::new();
         let reservation = launch(&game, "running");
         let guard = game.guard_pending_launch(reservation);
-        game.mark_running(
-            reservation,
-            identity(84),
-            fixture_runtime(),
-            "plan".into(),
-            None,
-        )
-        .unwrap();
+        game.mark_running(reservation, identity(84), fixture_runtime())
+            .unwrap();
         drop(guard);
         assert_eq!(game.active_count().unwrap(), 1);
     }
@@ -807,23 +760,11 @@ mod tests {
         let process = GameProcessHandle::new();
         let first = launch(&process, "first");
         process
-            .mark_running(
-                first,
-                identity(42),
-                fixture_runtime(),
-                "plan-a".into(),
-                None,
-            )
+            .mark_running(first, identity(42), fixture_runtime())
             .unwrap();
         let second = launch(&process, "second");
         process
-            .mark_running(
-                second,
-                identity(84),
-                fixture_runtime(),
-                "plan-b".into(),
-                None,
-            )
+            .mark_running(second, identity(84), fixture_runtime())
             .unwrap();
 
         let stop = process.request_stop("first").unwrap();
@@ -833,32 +774,27 @@ mod tests {
         assert!(finished.stop_requested);
         assert_eq!(finished.remaining_clients, 1);
         assert_eq!(process.sole_running_identity().unwrap().pid, 84);
+        assert!(process.is_only_client(second));
     }
 
     #[test]
     fn handoff_never_claims_another_client_or_races_a_launch() {
         let process = GameProcessHandle::new();
         let first = launch(&process, "first");
+        process.use_prefix(first, Path::new("/ro/a")).unwrap();
         process
-            .mark_running(
-                first,
-                identity(42),
-                fixture_runtime(),
-                "plan-a".into(),
-                None,
-            )
+            .mark_running(first, identity(42), fixture_runtime())
             .unwrap();
 
         let second = launch(&process, "second");
+        // Nothing of the second client runs yet, so the new process can only be the first one's.
+        assert!(process.candidate_available_for_handoff(first, identity(84)));
+        process.use_prefix(second, Path::new("/ro/b")).unwrap();
+        assert!(process.candidate_available_for_handoff(first, identity(84)));
+        process.use_prefix(second, Path::new("/ro/a")).unwrap();
         assert!(!process.candidate_available_for_handoff(first, identity(84)));
         process
-            .mark_running(
-                second,
-                identity(84),
-                fixture_runtime(),
-                "plan-b".into(),
-                None,
-            )
+            .mark_running(second, identity(84), fixture_runtime())
             .unwrap();
         assert!(!process.candidate_available_for_handoff(first, identity(84)));
     }
@@ -871,19 +807,10 @@ mod tests {
         process.mark_controller(reservation, controller).unwrap();
         assert!(process.contains_identity(&controller));
         process
-            .mark_running(
-                reservation,
-                identity(42),
-                fixture_runtime(),
-                "plan-a".into(),
-                Some("observation-a".into()),
-            )
+            .mark_running(reservation, identity(42), fixture_runtime())
             .unwrap();
         assert!(process.contains_identity(&identity(42)));
         assert!(!process.contains_identity(&identity(99)));
-        let facts = process.running_facts_for("first").unwrap();
-        assert_eq!(facts.runtime_plan_id, "plan-a");
-        assert_eq!(facts.observation_id.as_deref(), Some("observation-a"));
     }
 
     #[test]
@@ -906,7 +833,7 @@ mod tests {
             ..ClientRuntimeGuard::fixture()
         };
         process
-            .mark_running(reservation, identity, runtime, "plan-a".into(), None)
+            .mark_running(reservation, identity, runtime)
             .expect("running");
         let replacement = ProcessIdentity {
             pid: identity.pid,
@@ -948,7 +875,7 @@ mod tests {
             ..ClientRuntimeGuard::fixture()
         };
         process
-            .mark_running(reservation, identity, runtime, "plan-a".into(), None)
+            .mark_running(reservation, identity, runtime)
             .expect("running");
         let new_lease = registry
             .register(identity, launcher_memory_ancestor())
@@ -973,13 +900,7 @@ mod tests {
             .begin_launch("first".into(), "sakura".into(), "Sakura".into())
             .unwrap();
         process
-            .mark_running(
-                reservation,
-                identity(42),
-                fixture_runtime(),
-                "plan-a".into(),
-                None,
-            )
+            .mark_running(reservation, identity(42), fixture_runtime())
             .unwrap();
 
         assert_eq!(process.sole_running_pid_for("sakura").unwrap(), 42);

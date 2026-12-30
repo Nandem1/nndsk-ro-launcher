@@ -4,12 +4,13 @@ use crate::models::memory::{MemoryAccess, ProfileMemory};
 use crate::tools::input::emit_status_if_changed;
 use crate::tools::memory_sessions::{
     memory_start_error, MemorySessionRegistry, SharedMemorySession, MEMORY_SESSION_MISSING,
+    PROBE_AGAIN,
 };
 use crate::utils::emit_tool_log_opt;
 use ro_tools_core::{AutobuffConfig, AutobuffEngine, ClientProfile};
 use ro_tools_linux::ProcessIdentity;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use tokio::time::{interval, MissedTickBehavior};
 
@@ -54,9 +55,20 @@ pub(super) async fn run(context: RunContext) {
     let mut engine = AutobuffEngine::new(memory, writer, config.clone(), profile);
     let mut current = config;
     let mut ticks = ticker(current.delay_ms);
+    let mut last_probe = Instant::now();
     loop {
         tokio::select! {
             _ = ticks.tick() => {
+                if memory_access.usable()
+                    && !matches!(profile_memory, ProfileMemory::Valid | ProfileMemory::NotConfigured)
+                    && last_probe.elapsed() >= PROBE_AGAIN
+                {
+                    // Right after opening, the game may not have its memory in place yet.
+                    last_probe = Instant::now();
+                    if let Some(session) = memory_registry.get(&identity_rx.borrow()) {
+                        profile_memory = session.profile_memory(Some(hp_base));
+                    }
+                }
                 if !memory_access.usable() || profile_memory != ProfileMemory::Valid {
                     let error = if !memory_access.usable() {
                         Some(memory_start_error(memory_access))
@@ -118,7 +130,15 @@ pub(super) async fn run(context: RunContext) {
                 }
             },
             changed = config_rx.changed() => {
-                if changed.is_ok() { current = config_rx.borrow().clone(); engine.update_config(current.clone()); ticks = ticker(current.delay_ms); }
+                if changed.is_ok() {
+                    let config = config_rx.borrow().clone();
+                    if config.delay_ms != current.delay_ms {
+                        ticks = ticker(config.delay_ms);
+                        ticks.reset();
+                    }
+                    current = config;
+                    engine.update_config(current.clone());
+                }
             }
             changed = identity_rx.changed() => {
                 if changed.is_ok() {

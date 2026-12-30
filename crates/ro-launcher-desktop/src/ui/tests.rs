@@ -229,32 +229,20 @@ fn client(id: &str, server: &str) -> GameClientSnapshot {
 
 fn playable(input: InputAccess) -> DependencyStatus {
     DependencyStatus {
-        wine: true,
-        winetricks: true,
-        dxvk: true,
-        prefix_configured: true,
-        audio_ok: true,
-        audio_driver: "pulse".into(),
-        audio_stack: "pipewire".into(),
         audio_warning: None,
         input,
         prefix_ok: true,
         prefix_warning: None,
-        dxvk_ok: true,
-        dxvk_warning: None,
         runner_kind: "wine".into(),
         runner_ok: true,
         runner_warning: None,
         prefix_path: "/prefix".into(),
         prefix_scope: "server".into(),
-        prefix_managed: true,
         ready_to_launch: true,
         can_setup: true,
         can_reset: true,
         checks: Vec::new(),
         environment: None,
-        runtime_plan: None,
-        compatibility: None,
     }
 }
 
@@ -831,6 +819,99 @@ fn a_game_that_closed_while_another_opened_does_not_stay(cx: &mut TestAppContext
     assert!(stage.shows("stop-2"));
 }
 
+/// Presses the window's close button. Says whether it closed at once.
+fn close(stage: &mut Stage) -> bool {
+    let closed = VisualTestContext::from_window(stage.window, stage.cx).simulate_close();
+    stage.cx.run_until_parked();
+    closed
+}
+
+fn answer(stage: &mut Stage, button: usize) {
+    stage.look(|window, cx| window.click(button, cx));
+    stage.cx.run_until_parked();
+}
+
+fn is_open(stage: &mut Stage) -> bool {
+    stage.cx.windows().contains(&stage.window)
+}
+
+const CLOSE: usize = 0;
+const CANCEL: usize = 1;
+
+/// It used to take the games with it without a word.
+#[gpui_kit::test]
+fn closing_asks_before_taking_the_games_with_it(cx: &mut TestAppContext) {
+    let mut stage = Stage::ready(cx);
+    assert!(close(&mut stage), "nothing would be lost");
+
+    stage.playing(&[client("1", "a"), client("2", "b")], &[]);
+    assert!(!close(&mut stage));
+    assert!(stage.asks("Cancelar"));
+    assert!(!close(&mut stage), "one question is enough");
+    answer(&mut stage, CANCEL);
+    assert!(is_open(&mut stage));
+    assert!(!stage.asks("Cancelar"));
+
+    assert!(!close(&mut stage));
+    answer(&mut stage, CLOSE);
+    assert!(!is_open(&mut stage));
+}
+
+#[gpui_kit::test]
+fn a_change_that_was_not_saved_says_so_until_it_is(cx: &mut TestAppContext) {
+    let mut stage = Stage::ready(cx);
+    let change = |stage: &mut Stage, percent| {
+        stage.launcher(|launcher, cx| {
+            launcher.edit_server("a", |server| server.autopot.hp_percent = percent, cx);
+        });
+        stage.script.saves.take(&format!("a HP {percent}"))
+    };
+    let full = || Err("El disco está lleno".to_string());
+    let clients = |stage: &mut Stage| {
+        stage.cx.run_until_parked();
+        let census = Ok((Vec::new(), Vec::new()));
+        stage.script.censuses.take("clients").send(census);
+    };
+
+    let early = change(&mut stage, 41);
+    change(&mut stage, 42).send(Ok(None));
+    early.send(full());
+    assert!(!stage.shows("save-again"), "the later one wrote both");
+
+    change(&mut stage, 43).send(full());
+    assert!(stage.reads("Cambios sin guardar"));
+    stage.click("save-again");
+    stage.script.saves.take("again").send(full());
+    clients(&mut stage);
+    assert!(stage.shows("save-again"));
+
+    // Nothing that could delete a game starts while a server may be only on screen.
+    stage.click("play");
+    assert_eq!(stage.script.preparations.waiting(), [""; 0]);
+    assert!(stage.reads("Guárdalos antes de continuar"));
+
+    // Closing tries once more, and only leaves the changes behind if the player says so.
+    assert!(!close(&mut stage));
+    stage.script.saves.take("again").send(full());
+    stage.cx.run_until_parked();
+    assert!(stage.asks("Cerrar sin guardar"));
+    answer(&mut stage, CANCEL);
+    assert!(is_open(&mut stage) && stage.shows("save-again"));
+
+    stage.click("save-again");
+    stage.script.saves.take("again").send(Ok(None));
+    clients(&mut stage);
+    assert!(!stage.shows("save-again"));
+
+    // Still on its way to the disk: it closes as soon as it gets there.
+    let last = change(&mut stage, 44);
+    assert!(!close(&mut stage));
+    stage.script.saves.take("again").send(Ok(None));
+    stage.cx.run_until_parked();
+    assert!(!is_open(&mut stage));
+    last.send(Ok(None));
+}
+
 /// The window is drawn next to a game: once for each piece of news, once for many that come
 /// together, and never when nothing happens.
 #[gpui_kit::test]
@@ -875,4 +956,25 @@ fn playing_draws_the_window_only_for_news(cx: &mut TestAppContext) {
     stage.cx.executor().advance_clock(Duration::from_secs(60));
     stage.cx.run_until_parked();
     assert_eq!(DRAWN.take(), 0, "in peace");
+}
+
+#[gpui_kit::test]
+fn an_installation_reports_beside_a_preparation(cx: &mut TestAppContext) {
+    let mut stage = Stage::ready(cx);
+    let (outbox, inbox) = pair();
+    stage.launcher(|launcher, cx| launcher.listen(inbox, cx));
+    outbox.post(AppEvent::Progress(ProgressEvent {
+        operation_id: Some("other".into()),
+        ..progress()
+    }));
+    stage.cx.run_until_parked();
+    let (installing, preparing) = stage.launcher(|launcher, _| {
+        let percent = |id| Some(launcher.installation_progress(id)?.percent);
+        (
+            (percent("other"), percent("another")),
+            launcher.progress.is_some(),
+        )
+    });
+    assert_eq!(installing, (Some(40), None));
+    assert!(!preparing);
 }

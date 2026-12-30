@@ -22,7 +22,6 @@ pub struct AutopotEngine<M: MemoryReader, I: KeyPressWriter> {
     input: I,
     config: AutopotConfig,
     profile: ClientProfile,
-    hp_pot_count: u32,
     tick_count: u64,
     cached_name: String,
 }
@@ -34,7 +33,6 @@ impl<M: MemoryReader, I: KeyPressWriter> AutopotEngine<M, I> {
             input,
             config: config.clamped(),
             profile,
-            hp_pot_count: 0,
             tick_count: 0,
             cached_name: String::new(),
         }
@@ -42,7 +40,6 @@ impl<M: MemoryReader, I: KeyPressWriter> AutopotEngine<M, I> {
 
     pub fn update_config(&mut self, config: AutopotConfig) {
         self.config = config.clamped();
-        self.hp_pot_count = 0;
     }
 
     pub fn replace_memory(&mut self, memory: M) {
@@ -89,21 +86,23 @@ impl<M: MemoryReader, I: KeyPressWriter> AutopotEngine<M, I> {
             ..Default::default()
         };
 
+        // Dead, or the values are not there yet: no key can help, and it could land in a menu.
+        if cur_hp == 0 || max_hp == 0 || cur_hp > max_hp {
+            return Ok(tick);
+        }
+
         if self.is_hp_below(cur_hp, max_hp) {
             self.pot_hp()?;
             tick.potted_hp = true;
-            self.hp_pot_count += 1;
-
-            if self.hp_pot_count == 3 {
-                self.hp_pot_count = 0;
-                if self.is_sp_below(cur_sp, max_sp) {
-                    self.pot_sp()?;
-                    tick.potted_sp = true;
-                }
-            }
         }
 
-        if self.is_sp_below(cur_sp, max_sp) && !tick.potted_sp {
+        // One item can restore both, and it was just used.
+        let shared_key = self
+            .config
+            .hp_key
+            .trim()
+            .eq_ignore_ascii_case(self.config.sp_key.trim());
+        if self.is_sp_below(cur_sp, max_sp) && !(shared_key && tick.potted_hp) {
             self.pot_sp()?;
             tick.potted_sp = true;
         }
@@ -316,7 +315,39 @@ mod tests {
     }
 
     #[test]
-    fn third_hp_cycle_sends_sp_only_once() {
+    fn no_key_is_pressed_for_a_dead_character_or_missing_values() {
+        for (hp, max_hp) in [(0, 1000), (0, 0), (500, 0), (1001, 1000)] {
+            for proactive_mode in [false, true] {
+                let mut e = engine(hp, max_hp, 10, 500);
+                e.update_config(AutopotConfig {
+                    proactive_mode,
+                    ..e.config().clone()
+                });
+                let tick = e.tick().unwrap();
+                assert_eq!((tick.cur_hp, tick.max_hp), (hp, max_hp));
+                assert!(e.input.pressed.lock().unwrap().is_empty());
+                e.memory.data.extend([(0x1000, 700), (0x1004, 1000)]);
+                e.tick().unwrap();
+                assert_eq!(e.input.pressed.lock().unwrap().as_slice(), ["F8", "F9"]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_key_for_both_is_pressed_once_per_reading() {
+        let mut e = engine(700, 1000, 200, 500);
+        e.update_config(AutopotConfig {
+            sp_key: "f8".into(),
+            ..e.config().clone()
+        });
+        for presses in 1..=6 {
+            e.tick().unwrap();
+            assert_eq!(e.input.pressed.lock().unwrap().len(), presses);
+        }
+    }
+
+    #[test]
+    fn sp_is_recovered_together_with_hp() {
         let mut e = engine(700, 1000, 200, 500);
         e.tick().unwrap();
         e.tick().unwrap();

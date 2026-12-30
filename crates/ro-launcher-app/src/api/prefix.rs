@@ -2,15 +2,16 @@ use std::path::Path;
 
 use crate::host::AppHost;
 
-use crate::application::Application;
+use crate::application::{Application, GamesOnDisk};
 use crate::models::server::ServerConfig;
 use crate::tools::environment::ensure_selected_runtime_for_preparation;
 use crate::tools::prefix;
 use crate::tools::prefix_store::recover_interrupted_prefix;
 use crate::tools::prefix_store::{
     ensure_custom_setup_allowed, ensure_managed_path_safe, ensure_rebuild_keeps_game,
-    inspect_prefix, manifest_matches_stored_location, proton_runner_vkd3d_companions_available,
-    stored_manifest_matches_runner, PREFIX_SCHEMA_V3, PREFIX_SCHEMA_VERSION,
+    ensure_rebuild_keeps_others, inspect_prefix, manifest_matches_stored_location,
+    proton_runner_vkd3d_companions_available, stored_manifest_matches_runner, PREFIX_SCHEMA_V3,
+    PREFIX_SCHEMA_VERSION,
 };
 use crate::tools::runner_sessions::GameProcessHandle;
 use crate::tools::runner_sessions::RunnerSessionRegistry;
@@ -30,9 +31,10 @@ pub(super) async fn setup_prefix(
 ) -> Result<(), String> {
     let game = state.game.clone();
     let sessions = state.sessions.clone();
+    let games = state.games_on_disk();
     prefix::run_prefix_operation(
         operation_id,
-        setup_prefix_owned(app, game, sessions, server, runner),
+        setup_prefix_owned(app, game, sessions, games, server, runner),
     )
     .await
 }
@@ -41,6 +43,7 @@ async fn setup_prefix_owned(
     app: AppHost,
     game: GameProcessHandle,
     sessions: RunnerSessionRegistry,
+    games: GamesOnDisk,
     server: Option<ServerConfig>,
     runner: Option<String>,
 ) -> Result<(), String> {
@@ -122,6 +125,7 @@ async fn setup_prefix_owned(
     }
     if rebuild_managed {
         ensure_rebuild_keeps_game(&ctx.location, server.as_ref())?;
+        ensure_rebuild_keeps_others(&ctx.location, &games.list()?)?;
         return prefix::reset_runtime_prefix(&app, &game, &sessions, &ctx, requirements).await;
     }
     prefix::setup_runtime_prefix(&app, &game, &sessions, &ctx, requirements).await
@@ -138,9 +142,10 @@ pub(super) async fn reset_prefix(
 ) -> Result<(), String> {
     let game = state.game.clone();
     let sessions = state.sessions.clone();
+    let games = state.games_on_disk();
     prefix::run_prefix_operation(
         operation_id,
-        reset_prefix_owned(app, game, sessions, server, runner, confirmed_path),
+        reset_prefix_owned(app, game, sessions, games, server, runner, confirmed_path),
     )
     .await
 }
@@ -149,6 +154,7 @@ async fn reset_prefix_owned(
     app: AppHost,
     game: GameProcessHandle,
     sessions: RunnerSessionRegistry,
+    games: GamesOnDisk,
     server: Option<ServerConfig>,
     runner: Option<String>,
     confirmed_path: Option<String>,
@@ -170,6 +176,7 @@ async fn reset_prefix_owned(
     let requirements = runtime_requirements(server.as_ref(), &ctx, runner.as_deref())?;
     validate_requirement_support(&ctx, requirements)?;
     ensure_rebuild_keeps_game(&ctx.location, server.as_ref())?;
+    ensure_rebuild_keeps_others(&ctx.location, &games.list()?)?;
     prefix::reset_runtime_prefix(&app, &game, &sessions, &ctx, requirements).await
 }
 

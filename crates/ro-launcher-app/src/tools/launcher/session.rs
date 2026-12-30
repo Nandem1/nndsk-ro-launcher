@@ -111,6 +111,7 @@ pub async fn launch_game(
     let default_runner = runner.clone();
     ensure_selected_runtime(&app, server.runner.as_deref(), runner.as_deref()).await?;
     let ctx = resolve_server_wine_context_with_runner(Some(&server), runner).await?;
+    game.use_prefix(reservation, std::path::Path::new(&ctx.prefix))?;
     validate_runtime_prefix(&ctx)?;
     let missing_components =
         server_tools::missing_runtime_components(&server, std::path::Path::new(&ctx.prefix));
@@ -344,13 +345,7 @@ pub async fn launch_game(
         profile_memory,
     );
 
-    let snapshot = match game.mark_running(
-        reservation,
-        identity,
-        runtime,
-        anchor.plan_id.clone(),
-        observation_id.clone(),
-    ) {
+    let snapshot = match game.mark_running(reservation, identity, runtime) {
         Ok(snapshot) => snapshot,
         Err(error) => {
             let _ = spawned.terminate().await;
@@ -559,6 +554,9 @@ fn spawn_exit_task(
             while verify_process_identity(&active_identity) {
                 sleep(Duration::from_millis(500)).await;
             }
+            if game.is_only_client(reservation) {
+                release_keyboard(&app_for_exit, &tool_lifecycle, &combat).await;
+            }
             if game.stop_requested(reservation) {
                 break;
             }
@@ -676,6 +674,19 @@ fn spawn_exit_task(
             }));
         }
     });
+}
+
+/// The Spammer holds the whole keyboard and clicks wherever the pointer is. The only game it could
+/// be for just closed, so it goes at once, even if another process of that game may still show up.
+async fn release_keyboard(app: &AppHost, lifecycle: &tokio::sync::Mutex<()>, combat: &CombatTools) {
+    let _tools = lifecycle.lock().await;
+    if !combat.spammer.is_running().await {
+        return;
+    }
+    if let Err(error) = combat.spammer.stop().await {
+        crate::utils::report("launcher/tools", error);
+    }
+    emit_tool_log_opt(Some(app), "[Spammer] Detenido: el juego se cerró");
 }
 
 struct ProcessSearch<'a> {

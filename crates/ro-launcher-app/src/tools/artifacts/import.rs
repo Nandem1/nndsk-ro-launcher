@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::host::AppHost;
 use crate::utils::OperationGuard;
-use crate::utils::{emit_log, emit_progress, report};
+use crate::utils::{emit_log, emit_progress, report, spawn_reporting};
 
 #[cfg(test)]
 use super::descriptor::catalog_descriptor;
@@ -129,11 +129,12 @@ pub(crate) async fn download_managed_runtime(
     progress_end: u32,
 ) -> Result<(), String> {
     let app = app.clone();
-    tokio::spawn(async move {
+    let download = async move {
         download_locked(&app, descriptor, operation, progress_start, progress_end).await
-    })
-    .await
-    .map_err(|error| format!("Falló la instalación del runtime: {error}"))?
+    };
+    spawn_reporting(download)
+        .await
+        .map_err(|error| format!("Falló la instalación del runtime: {error}"))?
 }
 
 async fn download_locked(

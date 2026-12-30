@@ -52,6 +52,9 @@ impl Launcher {
 
     /// Closes the window and opens the version that was installed.
     pub fn relaunch(&mut self, cx: &mut Context<Self>) {
+        if self.refuse_unsaved(cx) {
+            return;
+        }
         let backend = self.backend.clone();
         let request = self.backend.run(|app, _| async move {
             let admission = api::reserve_relaunch(&app).await?;

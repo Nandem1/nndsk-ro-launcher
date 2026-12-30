@@ -229,8 +229,8 @@ Si el supervisor no está disponible o no valida su handshake, la operación fal
 ejecutar Wine/Proton directamente. La recuperación de una release consiste en reinstalar
 la AppImage anterior; no se migran ni borran prefixes.
 
-Las observaciones v1 conservan `supervisor.enabled` y `flags.sessionSupervisor`, y los
-benchmarks conservan `flags.supervisor`. Los registros nuevos usan `true`; los valores
+Las observaciones v1 conservan `supervisor.enabled` y `flags.sessionSupervisor`.
+Los registros nuevos usan `true`; los valores
 históricos `false` siguen siendo legibles y no se normalizan ni requieren migración.
 
 ## 8. Evidencia y regresión

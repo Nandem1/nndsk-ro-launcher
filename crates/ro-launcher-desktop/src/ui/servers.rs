@@ -7,7 +7,7 @@ use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ro_launcher_app::models::update::UpdatePhase;
 
-use super::install::status_text;
+use super::install::describe as describe_installation;
 use super::loading::{ROW, loading_rows};
 use super::motion::toward;
 use super::{Page, Shell, action, caption, dot};
@@ -45,7 +45,10 @@ impl Shell {
         let installations = self.installations.read(cx);
         let installing: Vec<_> = installations
             .unfinished()
-            .map(|draft| (draft.id.clone(), draft.name.clone(), draft.status))
+            .map(|draft| {
+                let state = describe_installation(draft, launcher);
+                (draft.id.clone(), draft.name.clone(), state)
+            })
             .collect();
         let failed = installations.error.clone();
         let mut rows = Vec::new();
@@ -64,15 +67,8 @@ impl Shell {
             );
         }
         let settings = self.render_settings_link(window, cx);
-        let installing = installing.into_iter().map(|(id, name, status)| {
-            let row = row(
-                format!("install-{id}"),
-                name,
-                WARN,
-                status_text(status),
-                false,
-                0.,
-            );
+        let installing = installing.into_iter().map(|(id, name, state)| {
+            let row = row(format!("install-{id}"), name, WARN, state, false, 0.);
             row.on_click(cx.listener(move |this, _, window, cx| {
                 this.open_install(Some(id.clone()), window, cx);
             }))

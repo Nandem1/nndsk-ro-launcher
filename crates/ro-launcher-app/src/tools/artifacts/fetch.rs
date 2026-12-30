@@ -28,71 +28,25 @@ pub(crate) async fn download_verified(
         ));
     }
 
-    let client = pinned_download_client()?;
-    let mut response = client
-        .get(url)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|error| format!("No se pudo descargar {}: {error}", descriptor.id))?;
-    let mut file = tokio::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(destination)
-        .await
-        .map_err(|error| format!("No se pudo crear {}: {error}", destination.display()))?;
-
-    let mut downloaded = 0_u64;
+    let file = PinnedHttpsFile {
+        id: descriptor.id,
+        url,
+        expected_size: descriptor.expected_size,
+        digest: descriptor.digest,
+    };
+    let span = u64::from(progress_end.saturating_sub(progress_start));
     let mut last_progress = progress_start.saturating_sub(1);
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|error| format!("La descarga de {} se interrumpió: {error}", descriptor.id))?
-    {
-        file.write_all(&chunk)
-            .await
-            .map_err(|error| format!("No se pudo guardar {}: {error}", descriptor.id))?;
-        downloaded = downloaded.saturating_add(chunk.len() as u64);
-        if downloaded > descriptor.expected_size {
-            return Err(format!(
-                "La descarga de {} supera el tamaño oficial esperado",
-                descriptor.id
-            ));
-        }
-        let span = progress_end.saturating_sub(progress_start);
-        let progress = progress_start
-            + ((downloaded.min(descriptor.expected_size) * u64::from(span))
-                / descriptor.expected_size) as u32;
+    download(&file, destination, |downloaded| {
+        let done = downloaded * span / file.expected_size;
+        let progress = progress_start + done as u32;
         if progress != last_progress {
-            emit_progress(
-                app,
-                &format!(
-                    "Descargando {} · {} / {} MB",
-                    descriptor.id,
-                    downloaded / 1_048_576,
-                    descriptor.expected_size / 1_048_576
-                ),
-                progress,
-            );
+            let (size, total) = (downloaded / 1_048_576, file.expected_size / 1_048_576);
+            let step = format!("Descargando {} · {size} / {total} MB", file.id);
+            emit_progress(app, &step, progress);
             last_progress = progress;
         }
-    }
-    file.flush()
-        .await
-        .map_err(|error| format!("No se pudo finalizar {}: {error}", descriptor.id))?;
-    file.sync_all()
-        .await
-        .map_err(|error| format!("No se pudo finalizar {}: {error}", descriptor.id))?;
-    drop(file);
-
-    if downloaded != descriptor.expected_size {
-        return Err(format!(
-            "Descarga incompleta de {}: {} bytes de {}",
-            descriptor.id, downloaded, descriptor.expected_size
-        ));
-    }
-    verify_archive_file(destination, descriptor.expected_size, descriptor.digest)?;
-    Ok(())
+    })
+    .await
 }
 
 /// Digests already guarantee integrity; refusing plaintext redirects also keeps the
@@ -133,6 +87,15 @@ pub(crate) async fn download_pinned_https(
         ));
     }
 
+    download(file, destination, |_| {}).await
+}
+
+/// Writes the file whole and verified, or fails. `received` hears how many bytes there are so far.
+async fn download(
+    file: &PinnedHttpsFile,
+    destination: &Path,
+    mut received: impl FnMut(u64),
+) -> Result<(), String> {
     let client = pinned_download_client()?;
     let mut response = client
         .get(file.url)
@@ -163,6 +126,7 @@ pub(crate) async fn download_pinned_https(
                 file.id
             ));
         }
+        received(downloaded);
     }
     dest.flush()
         .await
@@ -178,8 +142,7 @@ pub(crate) async fn download_pinned_https(
             file.id, downloaded, file.expected_size
         ));
     }
-    verify_archive_file(destination, file.expected_size, file.digest)?;
-    Ok(())
+    verify_archive_file(destination, file.expected_size, file.digest)
 }
 
 pub(crate) fn verify_archive_file(

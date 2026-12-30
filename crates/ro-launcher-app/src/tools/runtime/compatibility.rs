@@ -1,7 +1,4 @@
-use crate::models::dependency::{
-    CompatibilityAssessmentIpc, CompatibilityRecommendationIpc, CompatibilityStatus, RuntimeCheck,
-    RuntimeCheckSeverity,
-};
+use crate::models::dependency::{RuntimeCheck, RuntimeCheckSeverity};
 use crate::tools::artifacts::ArtifactKind;
 use crate::tools::gepard::{GepardInspection, GEPARD_HONEY_SHA256, GEPARD_SAKURA_SHA256};
 use crate::tools::runners::{
@@ -314,65 +311,6 @@ pub(crate) fn assess_against_records(
     }
 }
 
-pub(crate) fn compatibility_ipc(snapshot: &CompatibilitySnapshot) -> CompatibilityStatus {
-    let (gepard_file_version, gepard_sha256_prefix) = match &snapshot.subject {
-        SubjectObservation::Hash { sha256_lowercase } => {
-            let record = find_shipped_record_by_hash(sha256_lowercase);
-            let prefix = sha256_lowercase.get(..12).map(str::to_string);
-            (record.map(|r| r.gepard_file_version.to_string()), prefix)
-        }
-        _ => (None, None),
-    };
-
-    CompatibilityStatus {
-        assessment: assessment_ipc(&snapshot.assessment),
-        recommendation: snapshot.recommendation.as_ref().map(recommendation_ipc),
-        gepard_file_version,
-        gepard_sha256_prefix,
-    }
-}
-
-fn assessment_ipc(assessment: &CompatibilityAssessment) -> CompatibilityAssessmentIpc {
-    match assessment {
-        CompatibilityAssessment::Validated { evidence_id } => {
-            CompatibilityAssessmentIpc::Validated {
-                evidence_id: evidence_id.as_str().to_string(),
-            }
-        }
-        CompatibilityAssessment::Experimental { evidence_id } => {
-            CompatibilityAssessmentIpc::Experimental {
-                evidence_id: evidence_id.as_str().to_string(),
-            }
-        }
-        CompatibilityAssessment::Incompatible {
-            evidence_id,
-            reason: _,
-        } => CompatibilityAssessmentIpc::Incompatible {
-            evidence_id: evidence_id.as_str().to_string(),
-            reason: "incompatible".to_string(),
-        },
-        CompatibilityAssessment::Unknown => CompatibilityAssessmentIpc::Unknown,
-    }
-}
-
-fn recommendation_ipc(recommendation: &RuntimeRecommendation) -> CompatibilityRecommendationIpc {
-    CompatibilityRecommendationIpc {
-        profile: recommended_profile_ipc(recommendation.profile),
-        evidence_id: recommendation.evidence_id.as_str().to_string(),
-        reason: "validatedGepardHash".to_string(),
-    }
-}
-
-fn recommended_profile_ipc(profile: RecommendedProfileId) -> String {
-    match profile {
-        RecommendedProfileId::ManagedNndskRoProton => "managedNndskRoProton".to_string(),
-        RecommendedProfileId::ManagedProtonCachyos11 => "managedProtonCachyos11".to_string(),
-        RecommendedProfileId::Wine716OldWow64ManagedDxvk => {
-            "wine716OldWow64ManagedDxvk".to_string()
-        }
-    }
-}
-
 /// The exact build the evidence was taken with, as a player would name it.
 fn tested_with(record: &CompatibilityRecordV1) -> &'static str {
     match record.runtime {
@@ -624,8 +562,6 @@ mod tests {
             snapshot.recommendation.as_ref().unwrap().profile,
             RecommendedProfileId::ManagedNndskRoProton
         );
-        let ipc = compatibility_ipc(&snapshot);
-        assert_eq!(ipc.recommendation.unwrap().profile, "managedNndskRoProton");
         assert!(gepard_runtime_check(&snapshot, &runner)
             .unwrap()
             .message
@@ -907,6 +843,14 @@ mod tests {
         assert_eq!(snapshot.assessment, CompatibilityAssessment::Unknown);
     }
 
+    fn profile_name(profile: RecommendedProfileId) -> &'static str {
+        match profile {
+            RecommendedProfileId::ManagedNndskRoProton => "managedNndskRoProton",
+            RecommendedProfileId::ManagedProtonCachyos11 => "managedProtonCachyos11",
+            RecommendedProfileId::Wine716OldWow64ManagedDxvk => "wine716OldWow64ManagedDxvk",
+        }
+    }
+
     #[test]
     fn golden_catalog_matches_shipped_records() {
         #[derive(Deserialize)]
@@ -955,7 +899,7 @@ mod tests {
             assert_eq!(record.provenance, EvidenceProvenance::CuratedShipped);
             assert_eq!(golden.provenance, "curatedShipped");
             assert_eq!(
-                recommended_profile_ipc(record.recommendation_profile),
+                profile_name(record.recommendation_profile),
                 golden.recommendation_profile
             );
             assert_eq!(

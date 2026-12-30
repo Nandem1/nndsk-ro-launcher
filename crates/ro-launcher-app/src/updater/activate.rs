@@ -4,6 +4,7 @@
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -98,6 +99,17 @@ fn activate_inner(
         .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(parent)
         .map_err(|e| io_error("abrir directorio padre", e))?;
+    // Launchers with different data folders can still share this AppImage and this temporary name.
+    // SAFETY: the descriptor is open for as long as `directory` lives.
+    if unsafe { libc::flock(directory.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        let error = io::Error::last_os_error();
+        // Some network folders have no locks at all; that alone must not prevent updating.
+        if error.kind() == io::ErrorKind::WouldBlock {
+            return Err(BackendError::Install(
+                "Otro launcher está actualizando este mismo AppImage; vuelve a intentarlo".into(),
+            ));
+        }
+    }
 
     // The exact sibling basename is reserved for this updater. Never truncate an
     // existing object or follow a link. Refuse foreign/non-regular residue.

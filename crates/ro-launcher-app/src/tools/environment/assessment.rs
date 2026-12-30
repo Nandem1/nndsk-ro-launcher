@@ -44,6 +44,7 @@ fn title(code: &str) -> &str {
         "host-vulkan" => "Vulkan del sistema",
         "host-x11" => "Sesión gráfica",
         "host-home" => "Directorio del usuario",
+        "game" => "No se encuentra el juego",
         "runner" | "vkd3d-runtime" => "Runtime seleccionado",
         "prefix" => "Entorno del servidor",
         "webview2" => "WebView2",
@@ -137,32 +138,20 @@ mod tests {
 
     pub(crate) fn ready_wine() -> DependencyStatus {
         DependencyStatus {
-            wine: true,
-            winetricks: true,
-            dxvk: true,
-            prefix_configured: true,
-            audio_ok: true,
-            audio_driver: "pulse".into(),
-            audio_stack: "pulse".into(),
             audio_warning: None,
             input: crate::models::dependency::InputAccess::GRANTED,
             prefix_ok: true,
             prefix_warning: None,
-            dxvk_ok: true,
-            dxvk_warning: None,
             runner_kind: "wine".into(),
             runner_ok: true,
             runner_warning: None,
             prefix_path: "/unused/prefix".into(),
             prefix_scope: "isolated".into(),
-            prefix_managed: true,
             ready_to_launch: true,
             can_setup: true,
             can_reset: true,
             checks: vec![],
             environment: None,
-            runtime_plan: None,
-            compatibility: None,
         }
     }
 

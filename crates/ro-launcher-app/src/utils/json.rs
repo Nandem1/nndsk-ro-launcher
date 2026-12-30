@@ -143,7 +143,7 @@ fn write_json_internal<T: Serialize + ?Sized>(
         fs::rename(&temp_path, path).map_err(|error| error.to_string())?;
         #[cfg(test)]
         observer(JsonWriteCheckpoint::Renamed)?;
-        sync_directory(parent)
+        super::sync_dir(parent).map_err(|error| error.to_string())
     })();
 
     if result.is_err() {
@@ -199,12 +199,6 @@ fn write_and_sync(path: &Path, content: &[u8]) -> Result<(), String> {
         .map_err(|error| error.to_string())?;
     file.write_all(content).map_err(|error| error.to_string())?;
     file.sync_all().map_err(|error| error.to_string())
-}
-
-fn sync_directory(path: &Path) -> Result<(), String> {
-    File::open(path)
-        .and_then(|directory| directory.sync_all())
-        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

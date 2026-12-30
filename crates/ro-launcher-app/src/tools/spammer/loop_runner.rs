@@ -477,12 +477,16 @@ pub async fn run(
                                             }
                                         };
                                         let keys_log = keys.join("+");
-                                        let equip_result = tokio::task::spawn_blocking(
-                                            move || gear::equip(&writer, &keys, switch_delay),
+                                        match gear::equip(
+                                            &writer,
+                                            &keys,
+                                            switch_delay,
+                                            &mut stop_rx,
                                         )
-                                        .await;
-                                        match equip_result {
-                                            Ok(Ok(())) => {
+                                        .await
+                                        {
+                                            Ok(false) => break 'main,
+                                            Ok(true) => {
                                                 gear_mode = Some(mode.as_str());
                                                 emit_tool_log_opt(
                                                     Some(&app),
@@ -491,16 +495,10 @@ pub async fn run(
                                                     ),
                                                 );
                                             }
-                                            Ok(Err(error)) => emit_tool_log_opt(
+                                            Err(error) => emit_tool_log_opt(
                                                 Some(&app),
                                                 format!("[Spammer] ERROR gear input: {error}"),
                                             ),
-                                            Err(e) => {
-                                                emit_tool_log_opt(
-                                                    Some(&app),
-                                                    format!("[Spammer] ERROR gear (join): {e}"),
-                                                );
-                                            }
                                         }
                                     } else {
                                         gear_mode = Some(mode.as_str());

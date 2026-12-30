@@ -28,6 +28,7 @@ use super::protocol::{canonicalize_prefix_path, invocation_to_spec, SessionProto
 
 const RUNNER_CONFLICT_MSG: &str =
     "El prefix ya está activo con otro runner; ciérralo antes de cambiarlo.";
+const SESSION_LOST_MSG: &str = "Se perdió el control de la sesión de este entorno. Cierra el juego y las herramientas de ese servidor y vuelve a intentarlo.";
 const PLAN_CONFLICT_MSG: &str = "El entorno todavía está en uso con otra configuración. Espera a que termine la preparación o cierra el juego y las herramientas de ese servidor.";
 
 const IDLE_SHUTDOWN_SECS: u64 = 2;
@@ -298,10 +299,13 @@ struct RunnerSessionInner {
 }
 
 impl RunnerSessionInner {
-    fn is_quiet(&self) -> bool {
+    fn has_no_leases(&self) -> bool {
         self.operation_leases.load(Ordering::SeqCst) == 0
             && self.client_leases.load(Ordering::SeqCst) == 0
-            && self.active_requests.load(Ordering::SeqCst) == 0
+    }
+
+    fn is_quiet(&self) -> bool {
+        self.has_no_leases() && self.active_requests.load(Ordering::SeqCst) == 0
     }
 
     fn runner_kind_label(&self) -> &'static str {
@@ -349,6 +353,17 @@ impl RunnerSessionInner {
 
     fn on_launch_accepted(self: &Arc<Self>) {
         self.active_requests.fetch_add(1, Ordering::SeqCst);
+        // Asked after counting: a loss that comes later clears the count by itself.
+        if self.protocol.try_fatal().is_some() {
+            self.on_lost();
+        }
+    }
+
+    /// Nobody is left to say when its requests end, so they stop counting. The leases still do: a
+    /// game that survived keeps the environment until it closes.
+    fn on_lost(self: &Arc<Self>) {
+        self.active_requests.store(0, Ordering::SeqCst);
+        self.schedule_idle_shutdown();
     }
 
     fn on_controller_exited(self: &Arc<Self>) {
@@ -448,6 +463,13 @@ impl RunnerSessionRegistry {
             }
 
             if let Some(existing) = self.get_session(&prefix_key) {
+                if existing.protocol.try_fatal().is_some() {
+                    if !existing.has_no_leases() {
+                        return Err(SessionError::validation(SESSION_LOST_MSG));
+                    }
+                    // Its error is the reason to start again, not a reason to refuse.
+                    self.force_kill_session(&prefix_key, &existing).await;
+                }
                 let shutdown = {
                     let state = existing.state.lock().unwrap();
                     match *state {
@@ -536,6 +558,13 @@ impl RunnerSessionRegistry {
                         session.on_controller_exited();
                     }
                 }));
+
+            let session_for_hook = Arc::downgrade(&session);
+            spawned.protocol.set_lost_hook(Arc::new(move || {
+                if let Some(session) = session_for_hook.upgrade() {
+                    session.on_lost();
+                }
+            }));
 
             if self.inner.closing.load(Ordering::SeqCst) {
                 self.shutdown_session_locked(&prefix_key, &session, None, ShutdownCause::Forced)
@@ -1733,6 +1762,95 @@ mod integration {
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
         panic!("session still active after controller exit and lease drop");
+    }
+
+    #[tokio::test]
+    #[cfg(target_os = "linux")]
+    async fn a_dead_supervisor_releases_its_environment_once_nobody_uses_it() {
+        let sessiond = workspace_debug_sessiond().expect("build ro-sessiond first");
+        let (prefix, other) = (test_prefix(), test_prefix());
+        let registry = RunnerSessionRegistry::with_sidecar_for_test(sessiond);
+        let (ctx, other_ctx) = (test_wine_context(&prefix), test_wine_context(&other));
+        let game = GameProcessHandle::new();
+        let anchor = placeholder_anchor();
+        let _other_lease = registry
+            .begin_operation_opt(None, &other_ctx, &game, &anchor)
+            .await
+            .expect("other");
+        let lease = registry
+            .begin_operation_opt(None, &ctx, &game, &anchor)
+            .await
+            .expect("begin");
+        let mut program = registry
+            .launch(
+                None,
+                &lease,
+                test_invocation(&prefix, "/usr/bin/sleep", &["60"]),
+                &[],
+            )
+            .await
+            .expect("launch");
+        let survivor = program.controller_identity();
+        let supervisor = lease.supervisor_identity();
+        signal_process_identity(&supervisor, libc::SIGKILL).unwrap();
+        assert!(program.wait().await.is_err());
+
+        // Someone still uses it: it is neither reused nor taken away.
+        let refused = registry
+            .begin_operation_opt(None, &ctx, &game, &anchor)
+            .await;
+        assert_eq!(refused.err().unwrap().message, SESSION_LOST_MSG);
+        let _ = signal_process_identity(&survivor, libc::SIGKILL);
+        drop(program);
+        drop(lease);
+
+        let lease = registry
+            .begin_operation_opt(None, &ctx, &game, &anchor)
+            .await
+            .expect("a new supervisor takes over");
+        assert_ne!(lease.supervisor_identity(), supervisor);
+        assert!(!verify_process_identity(&supervisor));
+        assert!(registry.has_session(&other.to_string_lossy()));
+        assert!(registry.shutdown_all().await.is_empty());
+    }
+
+    #[tokio::test]
+    #[cfg(target_os = "linux")]
+    async fn a_dead_supervisor_is_forgotten_without_anyone_asking() {
+        let sessiond = workspace_debug_sessiond().expect("build ro-sessiond first");
+        let prefix = test_prefix();
+        let registry = RunnerSessionRegistry::with_sidecar_for_test(sessiond);
+        let ctx = test_wine_context(&prefix);
+        let lease = registry
+            .begin_operation_opt(None, &ctx, &GameProcessHandle::new(), &placeholder_anchor())
+            .await
+            .expect("begin");
+        let program = registry
+            .launch(
+                None,
+                &lease,
+                test_invocation(&prefix, "/usr/bin/sleep", &["60"]),
+                &[],
+            )
+            .await
+            .expect("launch");
+        drop(lease);
+        let survivor = program.controller_identity();
+        let supervisor = registry
+            .get_session(&prefix.to_string_lossy())
+            .unwrap()
+            .supervisor_identity;
+        drop(program);
+        signal_process_identity(&supervisor, libc::SIGKILL).unwrap();
+        for _ in 0..40 {
+            if !registry.has_session(&prefix.to_string_lossy()) {
+                assert!(!Path::new(&format!("/proc/{}", supervisor.pid)).exists());
+                let _ = signal_process_identity(&survivor, libc::SIGKILL);
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        panic!("the environment stayed taken by a dead supervisor");
     }
 
     #[tokio::test]

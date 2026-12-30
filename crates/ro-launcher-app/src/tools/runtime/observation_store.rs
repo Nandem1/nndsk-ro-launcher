@@ -38,7 +38,7 @@ struct RuntimeObservationExportBundle {
 use crate::models::observation::RuntimeObservationSummaryIpc;
 use crate::utils::{app_data_dir, replace_json};
 
-use super::apply::build_runtime_plan_summary;
+use super::apply::plan_summary;
 use super::encode::{server_path_token16, sha256_hex};
 use super::fingerprint::RuntimeFingerprint;
 use super::inspection::inspect_subject;
@@ -198,12 +198,7 @@ fn persist_finished(
 fn build_started_record(
     payload: &ObservationStartedPayload,
 ) -> Result<RuntimeObservationV1, String> {
-    let summary = build_runtime_plan_summary(
-        payload.plan_id.clone(),
-        &payload.profile,
-        &payload.plan,
-        payload.overlay_verified,
-    );
+    let summary = plan_summary(&payload.profile, &payload.plan);
     let subject = map_subject(inspect_subject(
         payload.game_dir.as_deref().map(std::path::Path::new),
     ));
@@ -226,14 +221,14 @@ fn build_started_record(
             digest: payload.prefix_fingerprint_hex.clone(),
         },
         prefix_token: payload.prefix_token.clone(),
-        selection_source: summary.selection_source.to_string(),
+        selection_source: summary.selection_source.into(),
         runner_kind: match payload.plan.runner().resolved().kind() {
             RunnerKind::Wine => "wine".to_string(),
             RunnerKind::Proton => "proton".to_string(),
         },
-        graphics_profile: summary.graphics_profile.to_string(),
-        dxvk_provider: summary.dxvk_provider.to_string(),
-        dxvk_component_id: summary.dxvk_component_id.clone(),
+        graphics_profile: summary.graphics_profile.into(),
+        dxvk_provider: summary.dxvk_provider.into(),
+        dxvk_component_id: summary.dxvk_component_id,
         overlay_verified: payload.overlay_verified,
         receipts: observation_receipts(&payload.plan),
         subject,
@@ -398,50 +393,6 @@ fn prune(paths: &ObservationPaths, keep_id: &str) -> Result<(), String> {
         let _ = fs::remove_file(path);
     }
     Ok(())
-}
-
-pub(crate) fn lookup_observation_for_identity(
-    client_id: &str,
-    identity: &ProcessIdentity,
-) -> Option<(String, Option<String>)> {
-    if !runtime_observe_enabled() {
-        return None;
-    }
-    let paths = ObservationPaths::production();
-    let _guard = OBSERVATIONS_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !paths.root.is_dir() {
-        return None;
-    }
-    let mut best: Option<(String, String, Option<String>)> = None;
-    for entry in fs::read_dir(&paths.root).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if let Ok(record) = read_record(&path) {
-            if record.client_id != client_id {
-                continue;
-            }
-            let game = record.process.game.as_ref();
-            if game.map(|g| g.pid == identity.pid && g.start_time == identity.start_time)
-                != Some(true)
-            {
-                continue;
-            }
-            let outcome = record.outcome.as_ref().map(outcome_kind_label);
-            let candidate = (
-                record.started_at.clone(),
-                record.observation_id.clone(),
-                outcome,
-            );
-            if best
-                .as_ref()
-                .is_none_or(|(started, _, _)| candidate.0 > *started)
-            {
-                best = Some(candidate);
-            }
-        }
-    }
-    best.map(|(_, id, outcome)| (id, outcome))
 }
 
 pub(crate) fn list_observations() -> Result<Vec<RuntimeObservationSummaryIpc>, String> {
