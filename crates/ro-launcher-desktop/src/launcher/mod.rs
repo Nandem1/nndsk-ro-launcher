@@ -64,7 +64,8 @@ pub enum Environment {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputCheck {
     Idle,
-    Checking,
+    /// With the question it waits for: an earlier one has nothing to say here any more.
+    Checking(u64),
     Unchanged,
     Granted,
 }
@@ -422,7 +423,8 @@ impl Launcher {
                     this.environment = match result {
                         Ok(status) => {
                             let same = this.input == status.input;
-                            if this.see_input(asked, status.input.clone()) && !same {
+                            let waiting = matches!(this.input_check, InputCheck::Checking(_));
+                            if this.see_input(asked, status.input.clone()) && !same && !waiting {
                                 this.input_check = InputCheck::Idle;
                             }
                             Environment::Known(Box::new(status))
@@ -439,19 +441,25 @@ impl Launcher {
 
     /// Looks at the permissions again without touching what is known about the server.
     pub fn check_input(&mut self, cx: &mut Context<Self>) {
-        self.input_check = InputCheck::Checking;
         self.input_asked += 1;
         let asked = self.input_asked;
+        self.input_check = InputCheck::Checking(asked);
         cx.notify();
         let request = self.backend.check_input();
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
+                let waited = this.input_check == InputCheck::Checking(asked);
                 match result {
                     Ok(input) => {
                         let same = input == this.input;
                         let given = input.step.is_none();
-                        this.input_check = if !this.see_input(asked, input) {
+                        let seen = this.see_input(asked, input);
+                        if !waited {
+                            cx.notify();
+                            return;
+                        }
+                        this.input_check = if !seen {
                             InputCheck::Idle
                         } else if given {
                             InputCheck::Granted
@@ -461,10 +469,11 @@ impl Launcher {
                             InputCheck::Idle
                         };
                     }
-                    Err(error) => {
+                    Err(error) if waited => {
                         this.input_check = InputCheck::Idle;
                         this.error = Some(error);
                     }
+                    Err(error) => this.log(error),
                 }
                 cx.notify();
             })

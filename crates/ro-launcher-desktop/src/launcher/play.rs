@@ -45,10 +45,6 @@ impl Launcher {
         };
         self.activity = Activity::Preparing;
         self.preparing = Some(target.server.id.clone());
-        // Said and done; from here on it would be about another game.
-        if self.input_check == InputCheck::Granted {
-            self.input_check = InputCheck::Idle;
-        }
         self.progress = None;
         self.error = None;
         self.operation = uuid::Uuid::new_v4().to_string();
@@ -91,12 +87,13 @@ impl Launcher {
 
     fn launch(&mut self, target: PlayTarget, values: LaunchValues, cx: &mut Context<Self>) {
         self.activity = Activity::Launching;
+        // Said and done; with this game open it would sound as if it had to be closed.
+        if self.input_check == InputCheck::Granted {
+            self.input_check = InputCheck::Idle;
+        }
         self.log(format!("Lanzando {}...", target.server.name));
         let client_id = uuid::Uuid::new_v4().to_string();
-        let request = self.backend.run(|app, host| async move {
-            let result = api::launch_prepared(host, &app, &target, client_id, values).await;
-            Ok((result, api::playing_now(&app).await))
-        });
+        let request = self.backend.launch(target, client_id, values);
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
