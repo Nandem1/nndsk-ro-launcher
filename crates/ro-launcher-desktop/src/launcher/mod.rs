@@ -196,7 +196,7 @@ impl Launcher {
         self.check_update(cx);
     }
 
-    fn listen(&self, mut inbox: Inbox, cx: &mut Context<Self>) {
+    pub(crate) fn listen(&self, mut inbox: Inbox, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             while let Some(mail) = inbox.next().await {
                 if this.update(cx, |this, cx| this.receive(mail, cx)).is_err() {

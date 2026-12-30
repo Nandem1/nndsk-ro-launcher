@@ -297,6 +297,8 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(test)]
+        crate::script::DRAWN.with(|drawn| drawn.set(drawn.get() + 1));
         v_flex()
             .size_full()
             .bg(rgb(SURFACE))
