@@ -268,10 +268,12 @@ impl Backend {
 
     /// Writes the edits and then hands the changed settings to the tools that are running. A burst
     /// of edits collapses into the last one.
-    pub fn save(
-        &self,
-        unsaved: Unsaved,
-    ) -> impl Future<Output = Result<Option<Delivered>, String>> + use<> {
+    pub fn save(&self, unsaved: Unsaved) -> Answer<Option<Delivered>> {
+        // The edit is on screen already; the disk never answers.
+        #[cfg(test)]
+        if self.script.is_some() {
+            return futures::future::pending().boxed_local();
+        }
         self.saves.post(unsaved);
         let saves = self.saves.clone();
         self.run(|app, host| async move {
@@ -282,6 +284,7 @@ impl Backend {
                 )
                 .await
         })
+        .boxed_local()
     }
 
     pub fn release_channel(&self) -> Result<Arc<ReleaseChannel>, String> {

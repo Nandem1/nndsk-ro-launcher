@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
@@ -15,7 +16,7 @@ use ro_launcher_app::models::game_client::{GameClientSnapshot, GameClientStatus}
 use ro_launcher_app::models::launch::LaunchValues;
 
 use super::controls::confirm;
-use super::loading::{SLOT, loading_buttons, loading_page};
+use super::loading::{HEADER, SLOT, loading_buttons, loading_page};
 use super::motion::unfold;
 use super::{Shell, action, caption, card, disclosure, dot, heading, notice, runner_name};
 use crate::launcher::{Activity, Environment, Launcher, Rebuild, Standing};
@@ -23,10 +24,10 @@ use crate::theme::*;
 
 impl Shell {
     /// The selected server: how it is, what to do next and its tools.
-    pub(super) fn render_server(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn render_server(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let launcher = self.launcher.read(cx);
         let Some(server) = launcher.selected_server() else {
-            return self.render_welcome(cx);
+            return self.render_welcome(cx).into_any_element();
         };
         let clients: Vec<_> = launcher
             .clients
@@ -75,6 +76,8 @@ impl Shell {
                 )
             });
         card()
+            .id("server-card")
+            .test_support()
             .child(
                 h_flex()
                     .gap_2()
@@ -82,6 +85,8 @@ impl Shell {
                         v_flex()
                             .flex_1()
                             .min_w_0()
+                            .h(px(HEADER))
+                            .justify_center()
                             .gap_1()
                             .child(name)
                             .child(status),
@@ -117,8 +122,9 @@ impl Shell {
                             )
                         })
                         .child(h_flex().gap_2().children(
-                            self.fields.iter().map(|(_, input)| {
-                                div().flex_1().min_w_0().child(Input::new(input))
+                            self.fields.iter().map(|(name, input)| {
+                                let input = Input::new(input).aria_label(name.clone());
+                                div().flex_1().min_w_0().child(input)
                             }),
                         )),
                 )
@@ -131,6 +137,7 @@ impl Shell {
                         .map(|(index, client)| self.render_client(index, client, cx)),
                 )
             })
+            .into_any_element()
     }
 
     /// Nothing to play yet.

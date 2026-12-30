@@ -106,6 +106,9 @@ pub struct Launcher {
     /// while one is being checked.
     pub input: InputAccess,
     pub input_check: InputCheck,
+    /// The latest question that says something about them, and the one `input` comes from.
+    input_asked: u64,
+    input_seen: u64,
     /// Last answer for each server since the settings changed.
     standings: HashMap<String, Standing>,
     pub activity: Activity,
@@ -161,6 +164,8 @@ impl Launcher {
             environment: Environment::Unknown,
             input: InputAccess::GRANTED,
             input_check: InputCheck::Idle,
+            input_asked: 0,
+            input_seen: 0,
             standings: HashMap::new(),
             activity: Activity::Loading,
             preparing: None,
@@ -403,6 +408,8 @@ impl Launcher {
             Environment::Unknown | Environment::Failed(_) => None,
         };
         self.environment = Environment::Checking(earlier);
+        self.input_asked += 1;
+        let asked = self.input_asked;
         let id = target.server.id.clone();
         let request = self
             .backend
@@ -414,8 +421,8 @@ impl Launcher {
                     this.standings.insert(id, standing(&result));
                     this.environment = match result {
                         Ok(status) => {
-                            if this.input != status.input {
-                                this.input = status.input.clone();
+                            let same = this.input == status.input;
+                            if this.see_input(asked, status.input.clone()) && !same {
                                 this.input_check = InputCheck::Idle;
                             }
                             Environment::Known(Box::new(status))
@@ -433,6 +440,8 @@ impl Launcher {
     /// Looks at the permissions again without touching what is known about the server.
     pub fn check_input(&mut self, cx: &mut Context<Self>) {
         self.input_check = InputCheck::Checking;
+        self.input_asked += 1;
+        let asked = self.input_asked;
         cx.notify();
         let request = self.backend.check_input();
         cx.spawn(async move |this, cx| {
@@ -440,14 +449,17 @@ impl Launcher {
             this.update(cx, |this, cx| {
                 match result {
                     Ok(input) => {
-                        this.input_check = if input.step.is_none() {
+                        let same = input == this.input;
+                        let given = input.step.is_none();
+                        this.input_check = if !this.see_input(asked, input) {
+                            InputCheck::Idle
+                        } else if given {
                             InputCheck::Granted
-                        } else if input == this.input {
+                        } else if same {
                             InputCheck::Unchanged
                         } else {
                             InputCheck::Idle
                         };
-                        this.input = input;
                     }
                     Err(error) => {
                         this.input_check = InputCheck::Idle;
@@ -458,6 +470,16 @@ impl Launcher {
             })
         })
         .detach();
+    }
+
+    /// Keeps the permissions unless they were asked for before the ones already known.
+    fn see_input(&mut self, asked: u64, input: InputAccess) -> bool {
+        if asked < self.input_seen {
+            return false;
+        }
+        self.input_seen = asked;
+        self.input = input;
+        true
     }
 
     /// Checks the servers nobody asked about yet, one at a time, so the list can tell them apart.

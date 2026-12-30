@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::label::Label;
 use gpui_kit::component::{Disableable, StyledExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -16,7 +17,7 @@ use crate::ui::{action, caption, card, dot};
 const COPIED_FOR: Duration = Duration::from_secs(2);
 
 impl CombatView {
-    pub(super) fn render_permission(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn render_permission(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let launcher = self.launcher.read(cx);
         let check = launcher.input_check;
         let Some(step) = launcher.input.step.clone() else {
@@ -28,8 +29,11 @@ impl CombatView {
                     "Permiso listo. Las herramientas funcionarán al abrir el juego."
                 };
                 card()
+                    .id("permission-given")
+                    .test_support()
                     .py_3()
                     .child(h_flex().gap_3().child(dot(OK)).child(text))
+                    .into_any_element()
             });
         };
         let (title, text) = words(&launcher.input, &step);
@@ -86,7 +90,7 @@ impl CombatView {
             }
             InputStep::SignInAgain | InputStep::Restart => body,
         };
-        Some(card().gap_2().child(heading).child(body))
+        Some(card().gap_2().child(heading).child(body).into_any_element())
     }
 
     fn render_commands(&self, text: String, cx: &mut Context<Self>) -> Div {
