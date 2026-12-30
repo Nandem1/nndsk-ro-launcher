@@ -196,7 +196,10 @@ impl CombatView {
             .or_else(|| launcher.playing().and_then(|client| client.memory_access));
         let readable = access.is_some_and(|access| access.usable());
         let any_enabled = rules.iter().any(|rule| rule.enabled);
-        let state = match (self.unavailable(cx), &status.last_applied_rule) {
+        let state = match (
+            self.unavailable(CombatTool::Autobuff, cx),
+            &status.last_applied_rule,
+        ) {
             (Some(reason), _) => reason.to_string(),
             _ if !any_enabled => "Activa al menos un buff".into(),
             (None, Some(buff)) => {

@@ -34,9 +34,9 @@ impl CombatView {
             .or_else(|| launcher.playing().and_then(|client| client.memory_access));
         let readable = access.is_some_and(|access| access.usable());
         let named = playing && !status.character_name.is_empty();
-        let state =
-            self.unavailable(cx)
-                .unwrap_or(if status.active { "Activo" } else { "Inactivo" });
+        let state = self
+            .unavailable(CombatTool::Autopot, cx)
+            .unwrap_or(if status.active { "Activo" } else { "Inactivo" });
         let state = if named {
             format!("{state} · {}", status.character_name)
         } else {

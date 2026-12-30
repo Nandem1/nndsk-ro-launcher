@@ -193,6 +193,11 @@ impl Launcher {
         (&client.server_id == selected).then_some(client)
     }
 
+    /// Whether the system lets this tool work. All press keys; the Spammer also has to see them.
+    pub fn permitted(&self, tool: CombatTool) -> bool {
+        self.input.can_press && (tool != CombatTool::Spammer || self.input.can_see_keyboard)
+    }
+
     /// Changes a server's settings. It shows at once, and running tools get it after the disk does.
     pub fn edit_server(
         &mut self,

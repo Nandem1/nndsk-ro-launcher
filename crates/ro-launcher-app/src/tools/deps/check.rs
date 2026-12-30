@@ -29,7 +29,7 @@ use crate::tools::runtime::{
 };
 use crate::tools::runtime::{DxvkProvision, MANAGED_DXVK_COMPONENT};
 use crate::tools::server_tools;
-use ro_tools_linux::{detect_uinput_permissions, InputPermStatus};
+use ro_tools_linux::detect_input_access;
 
 pub async fn check_dependencies(
     app: &AppHost,
@@ -272,7 +272,6 @@ async fn check_runtime_dependencies(
 
     let (audio_ok, audio_driver, audio_warning, audio_stack) =
         audio::dependency_audio_fields(&ctx.prefix, prefix_configured);
-    let uinput_perms = detect_uinput_permissions();
 
     let mut checks = vec![RuntimeCheck {
         id: "runner".to_string(),
@@ -369,8 +368,7 @@ async fn check_runtime_dependencies(
         });
     }
 
-    checks.extend(optional_checks(
-        &uinput_perms,
+    checks.extend(sound_check(
         audio_ok || ctx.resolved.is_proton(),
         audio_warning.as_deref(),
     ));
@@ -385,8 +383,7 @@ async fn check_runtime_dependencies(
         audio_driver,
         audio_stack,
         audio_warning,
-        uinput_input_ok: uinput_perms.ok,
-        uinput_input_warning: uinput_perms.warning,
+        input: detect_input_access(),
         prefix_ok,
         prefix_warning,
         dxvk_ok: dxvk || !prefix_configured,
@@ -509,7 +506,6 @@ fn managed_runtime_pending(
     };
     let (audio_ok, audio_driver, audio_warning, audio_stack) =
         audio::dependency_audio_fields(&location.path, health.configured);
-    let uinput_perms = detect_uinput_permissions();
 
     let game_dir = server.and_then(|server| Path::new(&server.executable_path).parent());
     let compatibility_snapshot = assess_compatibility(&inspect_subject(game_dir), None);
@@ -537,8 +533,7 @@ fn managed_runtime_pending(
             remediation: None,
         },
     ];
-    checks.extend(optional_checks(
-        &uinput_perms,
+    checks.extend(sound_check(
         audio_ok || selected.uses_proton(),
         audio_warning.as_deref(),
     ));
@@ -552,8 +547,7 @@ fn managed_runtime_pending(
         audio_driver,
         audio_stack,
         audio_warning,
-        uinput_input_ok: uinput_perms.ok,
-        uinput_input_warning: uinput_perms.warning,
+        input: detect_input_access(),
         prefix_ok: false,
         prefix_warning,
         dxvk_ok: false,
@@ -578,34 +572,15 @@ fn managed_runtime_pending(
     })
 }
 
-/// What the game starts without. A warning, never an error: none of it may stop a launch. Proton
-/// brings its own sound libraries, so the host ones only matter to Wine.
-fn optional_checks(
-    input: &InputPermStatus,
-    audio_ok: bool,
-    audio_warning: Option<&str>,
-) -> Vec<RuntimeCheck> {
-    let missing = |id: &str, message: &str, remediation: Option<&str>| RuntimeCheck {
-        id: id.to_string(),
+/// A warning, never an error: the game starts without sound. Proton brings its own libraries, so the
+/// host ones only matter to Wine.
+fn sound_check(ok: bool, warning: Option<&str>) -> Option<RuntimeCheck> {
+    (!ok).then(|| RuntimeCheck {
+        id: "audio".to_string(),
         severity: RuntimeCheckSeverity::Warning,
-        message: message.to_string(),
-        remediation: remediation.map(str::to_string),
-    };
-    let input = (!input.ok).then(|| {
-        missing(
-            "uinput",
-            "Puedes jugar, pero AutoPot, AutoBuff y Spammer no funcionarán",
-            input.warning.as_deref(),
-        )
-    });
-    let audio = (!audio_ok).then(|| {
-        missing(
-            "audio",
-            "Puedes jugar, pero el juego podría no tener sonido",
-            audio_warning,
-        )
-    });
-    input.into_iter().chain(audio).collect()
+        message: "Puedes jugar, pero el juego podría no tener sonido".to_string(),
+        remediation: warning.map(str::to_string),
+    })
 }
 
 async fn resolve_context(
@@ -629,22 +604,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn missing_permissions_and_sound_are_told_without_stopping_the_game() {
-        let input = |ok: bool| InputPermStatus {
-            ok,
-            warning: (!ok).then(|| "Entra al grupo input".to_string()),
-        };
-        assert!(optional_checks(&input(true), true, None).is_empty());
-        let checks = optional_checks(&input(false), false, Some("Sin servidor de sonido"));
-        let ids: Vec<_> = checks.iter().map(|check| check.id.as_str()).collect();
-        assert_eq!(ids, ["uinput", "audio"]);
-        assert!(checks
-            .iter()
-            .all(|check| check.severity == RuntimeCheckSeverity::Warning));
-        assert_eq!(
-            checks[0].remediation.as_deref(),
-            Some("Entra al grupo input")
-        );
+    fn missing_sound_is_told_without_stopping_the_game() {
+        assert!(sound_check(true, None).is_none());
+        let check = sound_check(false, Some("Sin servidor de sonido")).unwrap();
+        assert_eq!(check.id, "audio");
+        assert_eq!(check.severity, RuntimeCheckSeverity::Warning);
+        assert_eq!(check.remediation.as_deref(), Some("Sin servidor de sonido"));
     }
 
     #[test]

@@ -44,6 +44,7 @@ impl Launcher {
             return;
         };
         self.activity = Activity::Preparing;
+        self.preparing = Some(target.server.id.clone());
         self.progress = None;
         self.error = None;
         self.operation = uuid::Uuid::new_v4().to_string();
@@ -149,6 +150,7 @@ impl Launcher {
             return;
         }
         self.activity = Activity::Preparing;
+        self.preparing = Some(plan.target.server.id.clone());
         self.progress = None;
         self.error = None;
         self.operation = uuid::Uuid::new_v4().to_string();

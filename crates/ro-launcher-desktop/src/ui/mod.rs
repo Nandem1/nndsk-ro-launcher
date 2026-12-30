@@ -37,6 +37,8 @@ pub struct Shell {
     fields: Vec<(String, Entity<InputState>)>,
     /// Server those values are for. They must never be sent to another one.
     fields_for: Option<String>,
+    /// The player tried to play without filling them all in.
+    fields_missing: bool,
     tools: Entity<ToolsView>,
     combat: Entity<CombatView>,
     /// The environment check, explained.
@@ -76,6 +78,7 @@ impl Shell {
             details: false,
             fields: Vec::new(),
             fields_for: None,
+            fields_missing: false,
             tools: cx.new(|cx| ToolsView::new(launcher.clone(), cx)),
             combat: cx.new(|cx| CombatView::new(launcher.clone(), window, cx)),
             logs: ScrollHandle::new(),

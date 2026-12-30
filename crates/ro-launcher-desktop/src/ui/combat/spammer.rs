@@ -34,7 +34,7 @@ impl CombatView {
         let busy = launcher.combat.switch(CombatTool::Spammer).busy;
         let playing = launcher.playing().is_some();
         let armed = playing && status.armed;
-        let state = if let Some(reason) = self.unavailable(cx) {
+        let state = if let Some(reason) = self.unavailable(CombatTool::Spammer, cx) {
             reason.into()
         } else if config.keys.is_empty() {
             "Elige al menos una tecla".into()

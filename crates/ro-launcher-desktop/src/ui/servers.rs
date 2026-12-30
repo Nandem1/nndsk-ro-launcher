@@ -25,7 +25,15 @@ impl Shell {
             .map(|server| {
                 let active = viewing && launcher.selected.as_ref() == Some(&server.id);
                 let standing = launcher.standing(&server.id);
-                (server.id.clone(), server.name.clone(), active, standing)
+                // Checking a ready one before playing is over at once; the rest takes a while.
+                let preparing = launcher.is_preparing(&server.id)
+                    && (launcher.progress.is_some() || standing != Standing::Ready);
+                let (color, state) = if preparing {
+                    (WARN, "Preparando...")
+                } else {
+                    describe(standing)
+                };
+                (server.id.clone(), server.name.clone(), active, color, state)
             })
             .collect();
         let installations = self.installations.read(cx);
@@ -34,8 +42,7 @@ impl Shell {
             .map(|draft| (draft.id.clone(), draft.name.clone(), draft.status))
             .collect();
         let failed = installations.error.clone();
-        let servers = servers.into_iter().map(|(id, name, active, standing)| {
-            let (color, state) = describe(standing);
+        let servers = servers.into_iter().map(|(id, name, active, color, state)| {
             row(format!("server-{id}"), name, color, state, active).on_click(cx.listener(
                 move |this, _, _, cx| {
                     this.show_main(cx);

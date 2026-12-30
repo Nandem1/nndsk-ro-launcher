@@ -94,9 +94,14 @@ impl Shell {
                 card.child(
                     v_flex()
                         .gap_2()
-                        .child(caption(
-                            "Este servidor pide estos datos cada vez que juegas. No se guardan.",
-                        ))
+                        .child(if self.fields_missing {
+                            caption("Completa todos los datos para jugar. No se guardan.")
+                                .text_color(rgb(WARN))
+                        } else {
+                            caption(
+                                "Este servidor pide estos datos cada vez que juegas. No se guardan.",
+                            )
+                        })
                         .child(h_flex().gap_2().children(
                             self.fields.iter().map(|(_, input)| {
                                 div().flex_1().min_w_0().child(Input::new(input))
@@ -220,13 +225,15 @@ impl Shell {
             _ => launcher.ready(),
         };
         let running = !clients.is_empty();
+        let server = launcher.selected.clone().unwrap_or_default();
         let label = match launcher.activity {
             Activity::Loading => "Cargando...",
             Activity::Saving => "Guardando...",
-            Activity::Preparing => "Preparando...",
+            Activity::Preparing if launcher.is_preparing(&server) => "Preparando...",
             Activity::Importing => "Importando...",
             Activity::Launching => "Iniciando...",
-            Activity::Idle => match &launcher.environment {
+            // Another server is being prepared: this one keeps its words and waits.
+            Activity::Idle | Activity::Preparing => match &launcher.environment {
                 _ if stuck(launcher) => "Volver a comprobar",
                 Environment::Checking if standing == Standing::Blocked => "Volver a comprobar",
                 _ if !ready && standing == Standing::Checking => "Comprobando...",
@@ -291,9 +298,11 @@ impl Shell {
             .justify_center()
             .border_t_1()
             .border_color(rgb(LINE_SOFT));
-        if launcher.activity == Activity::Preparing
-            && (launcher.progress.is_some() || !launcher.ready())
-        {
+        let preparing = launcher
+            .selected
+            .as_deref()
+            .is_some_and(|server| launcher.is_preparing(server));
+        if preparing && (launcher.progress.is_some() || !launcher.ready()) {
             let (step, percent) = match &launcher.progress {
                 Some(progress) => (progress.step.clone(), progress.percent),
                 None => ("Preparando...".into(), 0),
@@ -393,6 +402,7 @@ impl Shell {
         let asked = self.fields.iter().map(|(name, _)| name);
         if ready && !required.is_empty() && !asked.eq(required.iter()) {
             self.fields_for = selected;
+            self.fields_missing = false;
             self.fields = required
                 .into_iter()
                 .map(|name| {
@@ -404,6 +414,19 @@ impl Shell {
                     (name, input)
                 })
                 .collect();
+            cx.notify();
+            return;
+        }
+        let empty = |(_, input): &&(String, Entity<InputState>)| input.read(cx).value().is_empty();
+        let empty = self
+            .fields
+            .iter()
+            .find(empty)
+            .map(|(_, input)| input.clone());
+        self.fields_missing = empty.is_some();
+        if let Some(input) = empty {
+            // What was already typed stays.
+            input.update(cx, |input, cx| input.focus(window, cx));
             cx.notify();
             return;
         }

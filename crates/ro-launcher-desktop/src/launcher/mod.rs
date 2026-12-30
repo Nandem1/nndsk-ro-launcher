@@ -17,7 +17,7 @@ use futures::channel::oneshot;
 use gpui_kit::*;
 use ro_launcher_app::api::{self, CombatTool, PlayTarget};
 use ro_launcher_app::host::ExitEvent;
-use ro_launcher_app::models::dependency::DependencyStatus;
+use ro_launcher_app::models::dependency::{DependencyStatus, InputAccess};
 use ro_launcher_app::models::game_client::GameClientSnapshot;
 use ro_launcher_app::models::installation::InstallationDraft;
 use ro_launcher_app::models::progress::ProgressEvent;
@@ -58,6 +58,15 @@ pub enum Environment {
     Failed(String),
 }
 
+/// What came out of asking for the permissions again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputCheck {
+    Idle,
+    Checking,
+    Unchanged,
+    Granted,
+}
+
 /// What the list says about a server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Standing {
@@ -91,12 +100,15 @@ pub struct Launcher {
     pub runners: Vec<RunnerInfo>,
     pub clients: Vec<GameClientSnapshot>,
     pub environment: Environment,
-    /// What the combat tools lack to use the keyboard. It is the same for every server, so it stays
-    /// on screen while one is being checked.
-    pub missing_input: Option<String>,
+    /// The combat tools' permissions. They are the same for every server, so they stay on screen
+    /// while one is being checked.
+    pub input: InputAccess,
+    pub input_check: InputCheck,
     /// Last answer for each server since the settings changed.
     standings: HashMap<String, Standing>,
     pub activity: Activity,
+    /// The server being prepared. The player may be looking at another one.
+    preparing: Option<String>,
     pub progress: Option<ProgressEvent>,
     pub error: Option<String>,
     pub logs: VecDeque<String>,
@@ -137,9 +149,11 @@ impl Launcher {
             runners: Vec::new(),
             clients: Vec::new(),
             environment: Environment::Unknown,
-            missing_input: None,
+            input: InputAccess::GRANTED,
+            input_check: InputCheck::Idle,
             standings: HashMap::new(),
             activity: Activity::Loading,
+            preparing: None,
             progress: None,
             error: None,
             logs: VecDeque::new(),
@@ -310,6 +324,10 @@ impl Launcher {
         self.activity != Activity::Idle
     }
 
+    pub fn is_preparing(&self, server: &str) -> bool {
+        self.activity == Activity::Preparing && self.preparing.as_deref() == Some(server)
+    }
+
     pub fn selected_server(&self) -> Option<&ServerConfig> {
         let id = self.selected.as_ref()?;
         self.servers.iter().find(|server| &server.id == id)
@@ -353,8 +371,8 @@ impl Launcher {
                     this.standings.insert(id, standing(&result));
                     this.environment = match result {
                         Ok(status) => {
-                            this.missing_input = (!status.uinput_input_ok)
-                                .then(|| status.uinput_input_warning.clone().unwrap_or_default());
+                            this.input = status.input.clone();
+                            this.input_check = InputCheck::Idle;
                             Environment::Known(Box::new(status))
                         }
                         Err(error) => Environment::Failed(error),
@@ -362,6 +380,36 @@ impl Launcher {
                     this.survey(cx);
                     cx.notify();
                 }
+            })
+        })
+        .detach();
+    }
+
+    /// Looks at the permissions again without touching what is known about the server.
+    pub fn check_input(&mut self, cx: &mut Context<Self>) {
+        self.input_check = InputCheck::Checking;
+        cx.notify();
+        let request = self.backend.run_blocking(|_| Ok(api::check_input_access()));
+        cx.spawn(async move |this, cx| {
+            let result = request.await;
+            this.update(cx, |this, cx| {
+                match result {
+                    Ok(input) => {
+                        this.input_check = if input.step.is_none() {
+                            InputCheck::Granted
+                        } else if input == this.input {
+                            InputCheck::Unchanged
+                        } else {
+                            InputCheck::Idle
+                        };
+                        this.input = input;
+                    }
+                    Err(error) => {
+                        this.input_check = InputCheck::Idle;
+                        this.error = Some(error);
+                    }
+                }
+                cx.notify();
             })
         })
         .detach();

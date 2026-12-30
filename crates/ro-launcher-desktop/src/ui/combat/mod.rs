@@ -2,6 +2,7 @@
 
 mod autobuff;
 mod autopot;
+mod permission;
 mod scanner;
 mod spammer;
 
@@ -14,8 +15,8 @@ use ro_launcher_app::api::CombatTool;
 use ro_launcher_app::models::memory::MemoryAccess;
 use ro_launcher_app::models::server::ServerConfig;
 
+use super::caption;
 use super::controls::{Dial, Draft};
-use super::{caption, notice};
 use crate::launcher::{Activity, Launcher};
 use crate::theme::*;
 use autobuff::RuleDrafts;
@@ -32,6 +33,8 @@ pub struct CombatView {
     /// The parts that are set once and then left alone.
     autopot_open: bool,
     spammer_open: bool,
+    /// The commands for the permissions were just copied.
+    copied: bool,
 }
 
 struct Fields {
@@ -59,6 +62,7 @@ impl CombatView {
             presets_open: false,
             autopot_open: false,
             spammer_open: false,
+            copied: false,
         }
     }
 
@@ -175,13 +179,15 @@ impl CombatView {
         commit_to(&self.launcher, server)
     }
 
-    /// Why the tools cannot be used right now, or `None` if they can.
-    fn unavailable(&self, cx: &App) -> Option<&'static str> {
+    /// Why a tool cannot be used right now, or `None` if it can.
+    fn unavailable(&self, tool: CombatTool, cx: &App) -> Option<&'static str> {
         let launcher = self.launcher.read(cx);
         if launcher.selected.is_none() {
             Some("Selecciona un servidor")
         } else if launcher.playing().is_some() {
-            None
+            // One that is already on shows what it is doing.
+            let waits = !launcher.permitted(tool) && !launcher.combat.switch(tool).on;
+            waits.then_some("Falta un permiso")
         } else if launcher.clients.len() > 1 {
             Some("No disponible con varios clientes")
         } else if launcher.activity == Activity::Launching {
@@ -190,8 +196,8 @@ impl CombatView {
             && Some(&client.server_id) != launcher.selected.as_ref()
         {
             Some("Hay otro servidor en juego")
-        } else if launcher.missing_input.is_some() {
-            Some("Faltan permisos")
+        } else if !launcher.permitted(tool) {
+            Some("Falta un permiso")
         } else {
             Some("Se activa al abrir el juego")
         }
@@ -209,6 +215,7 @@ impl CombatView {
         let switch = self.launcher.read(cx).combat.switch(tool);
         let playing = self.launcher.read(cx).playing().is_some();
         let (on, busy) = (switch.on && playing, switch.busy);
+        let usable = usable && self.launcher.read(cx).permitted(tool);
         let launcher = self.launcher.clone();
         let name = match tool {
             CombatTool::Autopot => "AutoPot",
@@ -372,15 +379,11 @@ impl Render for CombatView {
                 .child(self.render_spammer(&server, cx).flex_1().min_w_0())
                 .into_any_element(),
         };
-        let missing = self.launcher.read(cx).missing_input.clone().map(|advice| {
-            notice(WARN).child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .child("Faltan permisos: AutoPot, AutoBuff y Spammer no funcionarán")
-                    .child(caption(advice)),
-            )
-        });
-        v_flex().gap_3().child(tabs).children(missing).child(body)
+        let permission = self.render_permission(cx);
+        v_flex()
+            .gap_3()
+            .child(tabs)
+            .children(permission)
+            .child(body)
     }
 }
