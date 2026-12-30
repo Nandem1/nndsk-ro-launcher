@@ -45,10 +45,6 @@ impl Launcher {
         };
         self.activity = Activity::Preparing;
         self.preparing = Some(target.server.id.clone());
-        // Said and done; from here on it would be about another game.
-        if self.input_check == InputCheck::Granted {
-            self.input_check = InputCheck::Idle;
-        }
         self.progress = None;
         self.error = None;
         self.operation = uuid::Uuid::new_v4().to_string();
@@ -93,23 +89,33 @@ impl Launcher {
         self.activity = Activity::Launching;
         self.log(format!("Lanzando {}...", target.server.name));
         let client_id = uuid::Uuid::new_v4().to_string();
-        let request = self.backend.run(|app, host| async move {
-            let result = api::launch_prepared(host, &app, &target, client_id, values).await;
-            Ok((result, api::playing_now(&app).await))
-        });
+        let request = self.backend.launch(target, client_id, values);
+        let asked = self.census;
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
                 this.activity = Activity::Idle;
                 let result = result.and_then(|(launched, census)| {
                     // Together with the launch: until then its server could be removed.
+                    let newer = this.census != asked;
                     this.census += 1;
                     this.take_census(census);
+                    if newer {
+                        // Something else changed meanwhile, and this may have been read before.
+                        this.refresh_clients(cx);
+                    }
                     launched
                 });
-                if let Err(error) = result {
-                    this.log(error.clone());
-                    this.error = Some(error);
+                match result {
+                    // Said and done: this game was opened with the permission.
+                    Ok(_) if matches!(this.input_check, InputCheck::Granted { .. }) => {
+                        this.input_check = InputCheck::Idle;
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        this.log(error.clone());
+                        this.error = Some(error);
+                    }
                 }
                 cx.notify();
             })

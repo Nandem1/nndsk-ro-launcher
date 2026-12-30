@@ -6,6 +6,7 @@ mod permission;
 mod scanner;
 mod spammer;
 
+use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, Sizable, StyledExt, h_flex, v_flex};
@@ -378,6 +379,8 @@ impl Render for CombatView {
                 }))
         };
         let tabs = h_flex()
+            .id("combat-tabs")
+            .test_support()
             .relative()
             .w(px(TAB * 2. + 6.))
             .p(px(3.))
@@ -405,8 +408,20 @@ impl Render for CombatView {
                 let panels = h_flex()
                     .gap_3()
                     .items_stretch()
-                    .child(self.render_autopot(&server, window, cx).flex_1().min_w_0())
-                    .child(self.render_spammer(&server, window, cx).flex_1().min_w_0());
+                    .child(
+                        self.render_autopot(&server, window, cx)
+                            .id("autopot")
+                            .test_support()
+                            .flex_1()
+                            .min_w_0(),
+                    )
+                    .child(
+                        self.render_spammer(&server, window, cx)
+                            .id("spammer")
+                            .test_support()
+                            .flex_1()
+                            .min_w_0(),
+                    );
                 appear("combat-body", panels).into_any_element()
             }
         };

@@ -10,9 +10,11 @@ use std::time::Duration;
 use futures::FutureExt;
 use futures::future::LocalBoxFuture;
 use ro_launcher_app::Application;
-use ro_launcher_app::api::{self, PlayTarget, Preparation};
+use ro_launcher_app::api::{self, CombatTool, PlayTarget, Preparation};
 use ro_launcher_app::host::{AppEvent, AppHost, HostAdapter};
 use ro_launcher_app::models::dependency::{DependencyStatus, InputAccess};
+use ro_launcher_app::models::game_client::GameClientSnapshot;
+use ro_launcher_app::models::launch::LaunchValues;
 use ro_launcher_app::models::server::ServerConfig;
 use ro_launcher_app::models::server_tools::ServerToolsStatus;
 use ro_launcher_app::models::update::UpdateUnavailableReason;
@@ -28,6 +30,11 @@ use crate::script::Script;
 
 /// What a request returns when a window test may have to answer it.
 pub type Answer<T> = LocalBoxFuture<'static, Result<T, String>>;
+
+/// Every open game and every combat tool that is on.
+pub type Census = (Vec<GameClientSnapshot>, Vec<CombatTool>);
+/// The game that was opened, and everything that is open and running right after.
+pub type Launched = (Result<GameClientSnapshot, String>, Result<Census, String>);
 
 #[derive(Clone)]
 pub struct Backend {
@@ -169,6 +176,35 @@ impl Backend {
         .boxed_local()
     }
 
+    pub fn census(&self) -> Answer<Census> {
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            return script.censuses.ask("clients");
+        }
+        self.run(|app, _| async move { api::playing_now(&app).await })
+            .boxed_local()
+    }
+
+    /// Starts the game of a server that is ready.
+    pub fn launch(
+        &self,
+        target: PlayTarget,
+        client: String,
+        values: LaunchValues,
+    ) -> Answer<Launched> {
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            let arguments = target.server.launch.render_args(&values).unwrap();
+            let asked = [vec![target.server.id], arguments].concat();
+            return script.launches.ask(&asked.join(" "));
+        }
+        self.run(|app, host| async move {
+            let result = api::launch_prepared(host, &app, &target, client, values).await;
+            Ok((result, api::playing_now(&app).await))
+        })
+        .boxed_local()
+    }
+
     fn assert_live(&self) {
         #[cfg(test)]
         assert!(
@@ -268,10 +304,13 @@ impl Backend {
 
     /// Writes the edits and then hands the changed settings to the tools that are running. A burst
     /// of edits collapses into the last one.
-    pub fn save(
-        &self,
-        unsaved: Unsaved,
-    ) -> impl Future<Output = Result<Option<Delivered>, String>> + use<> {
+    pub fn save(&self, unsaved: Unsaved) -> Answer<Option<Delivered>> {
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            let server = &unsaved.servers.put[0];
+            let asked = format!("{} HP {}", server.id, server.autopot.hp_percent);
+            return script.saves.ask(&asked);
+        }
         self.saves.post(unsaved);
         let saves = self.saves.clone();
         self.run(|app, host| async move {
@@ -282,6 +321,7 @@ impl Backend {
                 )
                 .await
         })
+        .boxed_local()
     }
 
     pub fn release_channel(&self) -> Result<Arc<ReleaseChannel>, String> {

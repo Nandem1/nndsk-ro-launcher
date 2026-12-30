@@ -6,17 +6,18 @@ use core::prelude::v1::test;
 use std::sync::Arc;
 
 use gpui_kit::base::test_support::{TextSnapshot, texts};
-use gpui_kit::test::TestWindowExt;
+use gpui_kit::test::{TestQueryExt, TestWindowExt};
 use gpui_kit::*;
 use ro_launcher_app::api::{CombatTool, Preparation};
 use ro_launcher_app::models::dependency::{
     DependencyStatus, InputAccess, InputStep, RuntimeCheckSeverity,
 };
 use ro_launcher_app::models::environment::{
-    EnvironmentAssessment, EnvironmentDomain, EnvironmentIntent, EnvironmentIssue, LaunchReadiness,
-    ToolProvider,
+    EnvironmentAction, EnvironmentAssessment, EnvironmentDomain, EnvironmentIntent,
+    EnvironmentIssue, HostFamily, LaunchReadiness, ToolProvider,
 };
 use ro_launcher_app::models::game_client::{GameClientSnapshot, GameClientStatus};
+use ro_launcher_app::models::memory::MemoryAccess;
 use ro_launcher_app::models::progress::ProgressEvent;
 use ro_launcher_app::models::runner::RunnerInfo;
 use ro_launcher_app::models::server::ServerConfig;
@@ -24,6 +25,7 @@ use ro_launcher_app::models::server_tools::{
     ClientDiagnostics, DgVoodooStatus, ServerToolsStatus, ToolInfo,
 };
 use ro_launcher_app::models::settings::AppSettings;
+use ro_tools_core::AutobuffRule;
 
 use super::Shell;
 use crate::backend::Backend;
@@ -69,8 +71,12 @@ impl<'a> Stage<'a> {
 
     /// The servers were read. The first one is on screen and being checked.
     fn load(&mut self, servers: &[&str], input: InputAccess) {
+        self.load_servers(servers.iter().map(|name| server(name)).collect(), input);
+    }
+
+    fn load_servers(&mut self, servers: Vec<ServerConfig>, input: InputAccess) {
         let loaded = Loaded {
-            servers: servers.iter().map(|name| server(name)).collect(),
+            servers,
             settings: AppSettings {
                 default_runner: "/runner".into(),
                 rich_presence_enabled: false,
@@ -85,8 +91,35 @@ impl<'a> Stage<'a> {
         self.launcher(|launcher, cx| launcher.finish_loading(Ok(loaded), Ok(input), cx));
     }
 
+    /// Two servers that can be played. The first one is on screen.
+    fn ready(cx: &'a mut TestAppContext) -> Self {
+        let mut stage = Self::open(cx, WIDE);
+        stage.load(&["a", "b"], InputAccess::GRANTED);
+        for name in ["a", "b"] {
+            stage.check(name, Ok(playable(InputAccess::GRANTED)));
+        }
+        stage.script.tools.take("a").send(Ok(tools()));
+        stage
+    }
+
+    /// Answers the oldest check of a server.
+    fn check(&mut self, name: &str, answer: Result<DependencyStatus, String>) {
+        self.cx.run_until_parked();
+        self.script.checks.take(name).send(answer);
+        self.cx.run_until_parked();
+    }
+
     fn launcher<R>(&mut self, act: impl FnOnce(&mut Launcher, &mut Context<Launcher>) -> R) -> R {
         self.launcher.update(self.cx, act)
+    }
+
+    /// The game that was asked for is open.
+    fn open_game(&mut self, asked: &str, client: GameClientSnapshot) {
+        self.cx.run_until_parked();
+        let census = (vec![client.clone()], Vec::new());
+        let answer = Ok((Ok(client), Ok(census)));
+        self.script.launches.take(asked).send(answer);
+        self.cx.run_until_parked();
     }
 
     /// What the backend says is open.
@@ -128,6 +161,26 @@ impl<'a> Stage<'a> {
         self.look(|window, _| window.find(id).label().unwrap_or_default().to_string())
     }
 
+    /// Types over what a field had.
+    fn fill(&mut self, label: &str, text: &str) {
+        self.look(|window, cx| {
+            let found = window.find_by_label(label);
+            let own = |id: &&ElementId| matches!(id, ElementId::NamedInteger(..));
+            let field = found.path().iter().rfind(own).unwrap().clone();
+            window.click(field, cx);
+            window.press("ctrl-a", cx);
+            window.input(text, cx);
+        });
+    }
+
+    fn asks(&mut self, label: &str) -> bool {
+        self.look(|window, _| window.try_find_by_label(label).is_some())
+    }
+
+    fn disabled(&mut self, id: impl Into<ElementId>) -> bool {
+        self.look(|window, _| window.find(id).disabled() == Some(true))
+    }
+
     fn places<const N: usize>(&mut self, ids: [&'static str; N]) -> [Bounds<Pixels>; N] {
         self.look(|window, _| ids.map(|id| window.find(id).bounds()))
     }
@@ -137,11 +190,16 @@ impl<'a> Stage<'a> {
 impl Drop for Stage<'_> {
     fn drop(&mut self) {
         if !std::thread::panicking() {
+            // The last answer may have led to another question.
+            self.cx.run_until_parked();
             let script = &self.script;
             assert_eq!(script.input.waiting(), [""; 0]);
             assert_eq!(script.checks.waiting(), [""; 0]);
             assert_eq!(script.tools.waiting(), [""; 0]);
             assert_eq!(script.preparations.waiting(), [""; 0]);
+            assert_eq!(script.launches.waiting(), [""; 0]);
+            assert_eq!(script.censuses.waiting(), [""; 0]);
+            assert_eq!(script.saves.waiting(), [""; 0]);
         }
     }
 }
@@ -160,7 +218,7 @@ fn client(id: &str, server: &str) -> GameClientSnapshot {
         server_name: server.into(),
         status: GameClientStatus::Running,
         pid: Some(1),
-        memory_access: None,
+        memory_access: Some(MemoryAccess::ProcessVmReadv),
         profile_memory: None,
     }
 }
@@ -223,7 +281,10 @@ fn blocked() -> DependencyStatus {
                 message: "No está donde estaba".into(),
                 remediation: None,
             }],
-            actions: Vec::new(),
+            actions: vec![EnvironmentAction::HostGuide {
+                family: HostFamily::Other,
+                packages: vec!["wine".into()],
+            }],
         }),
         ..unprepared()
     }
@@ -256,6 +317,14 @@ fn tools() -> ServerToolsStatus {
             issues: Vec::new(),
         },
         diagnostics: ClientDiagnostics::default(),
+    }
+}
+
+fn progress() -> ProgressEvent {
+    ProgressEvent {
+        step: "Descargando un componente con un nombre bastante largo".into(),
+        percent: 40,
+        operation_id: None,
     }
 }
 
@@ -340,11 +409,7 @@ fn play_stays_where_it_is(cx: &mut TestAppContext, size: Size<Pixels>) {
     assert_eq!(stage.places(page), start, "unprepared");
     stage.click("play");
     stage.launcher(|launcher, cx| {
-        launcher.progress = Some(ProgressEvent {
-            step: "Descargando un componente con un nombre bastante largo".into(),
-            percent: 40,
-            operation_id: None,
-        });
+        launcher.progress = Some(progress());
         cx.notify();
     });
     assert!(stage.shows("preparation"));
@@ -394,4 +459,370 @@ fn play_stays_where_it_is_in_a_wide_window(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn play_stays_where_it_is_in_a_small_window(cx: &mut TestAppContext) {
     play_stays_where_it_is(cx, SMALL);
+}
+
+#[gpui_kit::test]
+fn nothing_moves_when_the_servers_are_read(cx: &mut TestAppContext) {
+    let mut stage = Stage::open(cx, WIDE);
+    let shapes = stage.places([
+        "loading-row",
+        "loading-card",
+        "loading-play",
+        "loading-tabs",
+        "loading-autopot",
+        "loading-spammer",
+    ]);
+    stage.load(&["a"], InputAccess::GRANTED);
+    let real = stage.places([
+        "server-a",
+        "server-card",
+        "play",
+        "combat-tabs",
+        "autopot",
+        "spammer",
+    ]);
+    assert_eq!(real, shapes);
+    assert!(!stage.shows("loading-card"));
+    stage.check("a", Ok(playable(InputAccess::GRANTED)));
+    stage.script.tools.take("a").send(Ok(tools()));
+}
+
+#[gpui_kit::test]
+fn another_server_starts_without_what_was_open_or_typed(cx: &mut TestAppContext) {
+    let mut stage = Stage::open(cx, WIDE);
+    let servers = ["a", "b"].map(|name| {
+        let mut server = server(name);
+        server.launch.game_args = vec!["${clave}".into()];
+        server.autopot.hp_percent = 50;
+        server
+    });
+    stage.load_servers(servers.into(), InputAccess::GRANTED);
+    let warned = || DependencyStatus {
+        ready_to_launch: true,
+        ..blocked()
+    };
+    stage.check("a", Ok(warned()));
+    stage.check("b", Ok(warned()));
+
+    stage.click("environment-details");
+    assert!(stage.shows("copy-packages"));
+    stage.click("play");
+    stage.fill("clave", "secreto de a");
+
+    // Not only a click changes it: an installation that ends brings its server up.
+    stage.launcher(|launcher, cx| launcher.select("b".into(), cx));
+    stage.check("b", Ok(warned()));
+    assert!(!stage.shows("copy-packages"), "the details of the other");
+    assert!(!stage.asks("clave"), "typed for the other");
+    // The same name is asked here, and what was typed there does not answer it.
+    stage.click("play");
+    assert!(stage.asks("clave"));
+    stage.click("play");
+    assert!(stage.script.preparations.waiting().is_empty());
+
+    stage.fill("clave", "secreto de b");
+    stage.click("play");
+    stage
+        .script
+        .preparations
+        .take("b")
+        .send(Ok(Preparation::Ready));
+    stage.open_game("b secreto de b", client("1", "b"));
+    assert!(!stage.asks("clave"), "typed for one launch");
+    stage.script.tools.take("a").send(Ok(tools()));
+    stage.script.tools.take("b").send(Ok(tools()));
+}
+
+/// A half-typed value belongs to the server it was typed for, even if nobody clicked away.
+#[gpui_kit::test]
+fn a_value_still_being_typed_stays_with_its_server(cx: &mut TestAppContext) {
+    let mut stage = Stage::ready(cx);
+    let percents = |stage: &mut Stage| {
+        let percent = |server: &ServerConfig| server.autopot.hp_percent;
+        stage.launcher(|launcher, _| launcher.servers.iter().map(percent).collect::<Vec<_>>())
+    };
+    let before = percents(&mut stage)[1];
+    for (name, other, typed, expected) in
+        [("a", "b", "77", [77, before]), ("b", "a", "66", [77, 66])]
+    {
+        assert_ne!(expected[0], before);
+        stage.fill("% de HP", typed);
+        stage.launcher(|launcher, cx| launcher.select(other.into(), cx));
+        stage.check(other, Ok(playable(InputAccess::GRANTED)));
+        stage.script.tools.take(other).send(Ok(tools()));
+        assert_eq!(percents(&mut stage), expected, "typed for {name}");
+        let saved = format!("{name} HP {typed}");
+        stage.script.saves.take(&saved).send(Ok(None));
+    }
+}
+
+#[gpui_kit::test]
+fn leaving_a_server_that_is_being_prepared_cancels_its_launch(cx: &mut TestAppContext) {
+    let mut stage = Stage::ready(cx);
+    stage.click("play");
+    stage.launcher(|launcher, cx| {
+        launcher.progress = Some(progress());
+        cx.notify();
+    });
+    assert!(stage.shows("preparation"));
+
+    stage.click("server-b");
+    stage.check("b", Ok(playable(InputAccess::GRANTED)));
+    assert!(!stage.shows("preparation"), "it belongs to the other");
+    assert_eq!(stage.label("play"), "Jugar");
+    assert!(stage.disabled("play"), "one thing at a time");
+
+    // A launch would be a question nobody answers, and the test would end badly.
+    let answer = Ok(Preparation::Ready);
+    stage.script.preparations.take("a").send(answer);
+    stage.cx.run_until_parked();
+    stage.check("b", Ok(playable(InputAccess::GRANTED)));
+    assert_eq!(stage.label("play"), "Jugar");
+    assert!(!stage.disabled("play"));
+    stage.check("a", Ok(playable(InputAccess::GRANTED)));
+    stage.script.tools.take("b").send(Ok(tools()));
+}
+
+#[gpui_kit::test]
+fn coming_back_does_not_bring_a_cancelled_launch_back(cx: &mut TestAppContext) {
+    let mut stage = Stage::ready(cx);
+    stage.click("play");
+    stage.click("server-b");
+    stage.click("server-a");
+    let answer = Ok(Preparation::Ready);
+    stage.script.preparations.take("a").send(answer);
+    stage.cx.run_until_parked();
+    assert_eq!(stage.script.launches.waiting(), [""; 0]);
+
+    // One check for each time a server came up and one after preparing.
+    stage.check("b", Ok(playable(InputAccess::GRANTED)));
+    stage.check("a", Ok(playable(InputAccess::GRANTED)));
+    stage.check("a", Ok(playable(InputAccess::GRANTED)));
+    assert_eq!(stage.label("play"), "Jugar");
+    stage.script.tools.take("b").send(Ok(tools()));
+    stage.script.tools.take("a").send(Ok(tools()));
+}
+
+/// Only a game that was already open has to be opened again.
+#[gpui_kit::test]
+fn a_permission_given_before_playing_is_not_news_while_playing(cx: &mut TestAppContext) {
+    let mut stage = Stage::open(cx, WIDE);
+    stage.load(&["a"], no_permission());
+    stage.check("a", Ok(playable(no_permission())));
+    stage.script.tools.take("a").send(Ok(tools()));
+    // It is given while the game is on its way.
+    stage.click("play");
+    stage.click("check-input");
+    let granted = || Ok(InputAccess::GRANTED);
+    stage.script.input.take("input").send(granted());
+    assert!(stage.reads("funcionarán al abrir el juego"));
+
+    let answer = Ok(Preparation::Ready);
+    stage.script.preparations.take("a").send(answer);
+    stage.open_game("a", client("1", "a"));
+    assert!(!stage.reads("Permiso listo"));
+
+    stage.launcher(|launcher, cx| {
+        launcher.input = no_permission();
+        cx.notify();
+    });
+    stage.click("check-input");
+    stage.script.input.take("input").send(granted());
+    assert!(stage.reads("Cierra el juego y ábrelo otra vez"));
+}
+
+#[gpui_kit::test]
+fn a_late_answer_does_not_replace_a_newer_one(cx: &mut TestAppContext) {
+    let mut stage = Stage::ready(cx);
+    stage.click("server-b");
+    let b = stage.script.checks.take("b");
+    stage.click("server-a");
+    let first = stage.script.checks.take("a");
+    stage.launcher(|launcher, cx| launcher.check_environment(cx));
+    let tools_b = stage.script.tools.take("b");
+    let tools_a = stage.script.tools.take("a");
+
+    stage.check("a", Ok(playable(InputAccess::GRANTED)));
+    tools_a.send(Ok(tools()));
+    assert_eq!(stage.label("play"), "Jugar");
+    assert!(stage.shows("open-setup"));
+
+    first.send(Ok(blocked()));
+    b.send(Err("Tarde".into()));
+    let mut without = tools();
+    without.open_setup.found = false;
+    tools_b.send(Ok(without));
+    assert_eq!(stage.label("play"), "Jugar");
+    assert!(stage.shows("open-setup"));
+}
+
+#[gpui_kit::test]
+fn two_clients_leave_the_combat_tools_out(cx: &mut TestAppContext) {
+    let mut stage = Stage::open(cx, WIDE);
+    let mut server = server("a");
+    server.spammer.keys = vec!["F1".into()];
+    server.autobuff.rules = vec![AutobuffRule {
+        id: "rule".into(),
+        label: "Poción".into(),
+        status_id: 37,
+        key: "F2".into(),
+        cooldown_ms: 1000,
+        priority: 0,
+        enabled: true,
+    }];
+    stage.load_servers(vec![server], InputAccess::GRANTED);
+    stage.check("a", Ok(playable(InputAccess::GRANTED)));
+    stage.script.tools.take("a").send(Ok(tools()));
+    let usable = |stage: &mut Stage| {
+        [
+            ("combat", CombatTool::Autopot),
+            ("combat", CombatTool::Spammer),
+            ("buffs", CombatTool::Autobuff),
+        ]
+        .map(|(tab, tool)| {
+            stage.click(tab);
+            !stage.disabled(("tool", tool as usize))
+        })
+    };
+    stage.playing(&[client("1", "a")], &[]);
+    assert_eq!(usable(&mut stage), [true; 3]);
+
+    stage.playing(&[client("1", "a"), client("2", "a")], &[]);
+    assert_eq!(
+        usable(&mut stage),
+        [false; 3],
+        "which one would they act on?"
+    );
+    assert!(stage.shows("stop-1"));
+    assert!(stage.shows("stop-2"));
+
+    stage.playing(&[client("2", "a")], &[]);
+    assert_eq!(usable(&mut stage), [true; 3]);
+    assert!(!stage.shows("stop-1"));
+    assert!(stage.shows("stop-2"));
+}
+
+/// Pressing "Comprobar de nuevo" while the server was still being checked brought the notice back.
+#[gpui_kit::test]
+fn a_late_check_does_not_take_a_permission_back(cx: &mut TestAppContext) {
+    let mut stage = Stage::open(cx, WIDE);
+    stage.load(&["a"], no_permission());
+    stage.click("check-input");
+    let granted = Ok(InputAccess::GRANTED);
+    stage.script.input.take("input").send(granted);
+    assert!(stage.reads("Permiso listo"));
+
+    stage.check("a", Ok(playable(no_permission())));
+    assert!(stage.reads("Permiso listo"));
+    assert!(!stage.shows("check-input"));
+
+    // Asked for later, it does count.
+    stage.launcher(|launcher, cx| launcher.check_environment(cx));
+    stage.check("a", Ok(playable(no_permission())));
+    assert!(stage.shows("check-input"));
+    stage.script.tools.take("a").send(Ok(tools()));
+}
+
+#[gpui_kit::test]
+fn only_the_last_check_of_the_permissions_speaks(cx: &mut TestAppContext) {
+    for late in [Ok(no_permission()), Err("Tarde".to_string())] {
+        for late_first in [false, true] {
+            let mut stage = Stage::open(cx, WIDE);
+            stage.load(&["a", "b"], no_permission());
+            stage.check("a", Ok(playable(no_permission())));
+            stage.click("check-input");
+            let earlier = stage.script.input.take("input");
+            stage.click("server-b");
+            stage.check("b", Ok(playable(no_permission())));
+            stage.check("b", Ok(playable(no_permission())));
+            stage.click("check-input");
+            let last = stage.script.input.take("input");
+
+            let granted = Ok(InputAccess::GRANTED);
+            if late_first {
+                earlier.send(late.clone());
+                assert!(stage.disabled("check-input"), "the last one is on its way");
+                last.send(granted);
+            } else {
+                last.send(granted);
+                assert!(stage.reads("Permiso listo"));
+                earlier.send(late.clone());
+            }
+            assert!(stage.reads("Permiso listo"));
+            assert!(!stage.shows("dismiss-error"));
+            stage.script.tools.take("a").send(Ok(tools()));
+            stage.script.tools.take("b").send(Ok(tools()));
+        }
+    }
+}
+
+/// The player asked and has to be told, even if a check of the server found out first.
+#[gpui_kit::test]
+fn a_check_that_was_asked_for_always_answers(cx: &mut TestAppContext) {
+    for server_asked_later in [false, true] {
+        let mut stage = Stage::open(cx, WIDE);
+        stage.load(&["a"], no_permission());
+        if server_asked_later {
+            stage.check("a", Ok(playable(no_permission())));
+        }
+        stage.click("check-input");
+        if server_asked_later {
+            stage.launcher(|launcher, cx| launcher.check_environment(cx));
+        }
+        stage.check("a", Ok(playable(InputAccess::GRANTED)));
+        assert!(!stage.shows("check-input"));
+        let granted = Ok(InputAccess::GRANTED);
+        stage.script.input.take("input").send(granted);
+        assert!(stage.reads("Permiso listo"));
+        stage.script.tools.take("a").send(Ok(tools()));
+    }
+}
+
+#[gpui_kit::test]
+fn a_permission_asked_before_the_game_opened_does_not_close_it(cx: &mut TestAppContext) {
+    for answered_first in [true, false] {
+        let mut stage = Stage::open(cx, WIDE);
+        stage.load(&["a"], no_permission());
+        stage.check("a", Ok(playable(no_permission())));
+        stage.script.tools.take("a").send(Ok(tools()));
+        stage.click("play");
+        stage.click("check-input");
+        let answer = Ok(Preparation::Ready);
+        stage.script.preparations.take("a").send(answer);
+        stage.cx.run_until_parked();
+
+        let permission = stage.script.input.take("input");
+        let granted = Ok(InputAccess::GRANTED);
+        if answered_first {
+            permission.send(granted);
+            stage.open_game("a", client("1", "a"));
+        } else {
+            stage.open_game("a", client("1", "a"));
+            permission.send(granted);
+        }
+        assert!(!stage.reads("Permiso listo"));
+        assert!(!stage.shows("check-input"));
+    }
+}
+
+#[gpui_kit::test]
+fn a_game_that_closed_while_another_opened_does_not_stay(cx: &mut TestAppContext) {
+    let mut stage = Stage::ready(cx);
+    stage.playing(&[client("1", "a")], &[]);
+    stage.click("play");
+    let answer = Ok(Preparation::Ready);
+    stage.script.preparations.take("a").send(answer);
+    stage.cx.run_until_parked();
+
+    // The first one closes, and the launch had looked before that.
+    stage.launcher(|launcher, cx| launcher.refresh_clients(cx));
+    let after = || Ok((vec![client("2", "a")], Vec::new()));
+    stage.script.censuses.take("clients").send(after());
+    let before = Ok((vec![client("1", "a"), client("2", "a")], Vec::new()));
+    let answer = Ok((Ok(client("2", "a")), before));
+    stage.script.launches.take("a").send(answer);
+    stage.cx.run_until_parked();
+    stage.script.censuses.take("clients").send(after());
+    assert!(!stage.shows("stop-1"));
+    assert!(stage.shows("stop-2"));
 }

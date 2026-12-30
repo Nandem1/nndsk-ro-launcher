@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use futures::channel::oneshot;
 use gpui_kit::*;
-use ro_launcher_app::api::{self, CombatTool, PlayTarget};
+use ro_launcher_app::api::{self, PlayTarget};
 use ro_launcher_app::host::ExitEvent;
 use ro_launcher_app::models::dependency::{DependencyStatus, InputAccess};
 use ro_launcher_app::models::game_client::GameClientSnapshot;
@@ -28,7 +28,7 @@ use ro_launcher_app::models::storage::StorageNotice;
 use ro_launcher_app::models::update::UpdatePhase;
 use ro_launcher_app::updater::ReleaseChannel;
 
-use crate::backend::Backend;
+use crate::backend::{Backend, Census};
 use crate::inbox::{Inbox, MAX_LOG_LINES, Mail};
 use crate::saves::Unsaved;
 use combat::Combat;
@@ -36,7 +36,6 @@ pub use play::Rebuild;
 
 /// A tool says it is off slightly before the backend lets go of it.
 const TOOL_SETTLES: Duration = Duration::from_millis(200);
-pub(crate) type Census = (Vec<GameClientSnapshot>, Vec<CombatTool>);
 const BUSY: &str = "Espera a que termine la operación en curso";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,9 +63,13 @@ pub enum Environment {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InputCheck {
     Idle,
-    Checking,
+    /// With the question it waits for: an earlier one has nothing to say here any more.
+    Checking(u64),
     Unchanged,
-    Granted,
+    /// `reopen`: a game was already open, so it has to be opened again.
+    Granted {
+        reopen: bool,
+    },
 }
 
 /// What the list says about a server.
@@ -106,6 +109,9 @@ pub struct Launcher {
     /// while one is being checked.
     pub input: InputAccess,
     pub input_check: InputCheck,
+    /// The latest question that says something about them, and the one `input` comes from.
+    input_asked: u64,
+    input_seen: u64,
     /// Last answer for each server since the settings changed.
     standings: HashMap<String, Standing>,
     pub activity: Activity,
@@ -161,6 +167,8 @@ impl Launcher {
             environment: Environment::Unknown,
             input: InputAccess::GRANTED,
             input_check: InputCheck::Idle,
+            input_asked: 0,
+            input_seen: 0,
             standings: HashMap::new(),
             activity: Activity::Loading,
             preparing: None,
@@ -261,12 +269,10 @@ impl Launcher {
     }
 
     /// The backend list is the truth; events only say when to ask again.
-    fn refresh_clients(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_clients(&mut self, cx: &mut Context<Self>) {
         self.census += 1;
         let census = self.census;
-        let request = self
-            .backend
-            .run(|app, _| async move { api::playing_now(&app).await });
+        let request = self.backend.census();
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
@@ -403,6 +409,8 @@ impl Launcher {
             Environment::Unknown | Environment::Failed(_) => None,
         };
         self.environment = Environment::Checking(earlier);
+        self.input_asked += 1;
+        let asked = self.input_asked;
         let id = target.server.id.clone();
         let request = self
             .backend
@@ -414,8 +422,9 @@ impl Launcher {
                     this.standings.insert(id, standing(&result));
                     this.environment = match result {
                         Ok(status) => {
-                            if this.input != status.input {
-                                this.input = status.input.clone();
+                            let same = this.input == status.input;
+                            let waiting = matches!(this.input_check, InputCheck::Checking(_));
+                            if this.see_input(asked, status.input.clone()) && !same && !waiting {
                                 this.input_check = InputCheck::Idle;
                             }
                             Environment::Known(Box::new(status))
@@ -432,32 +441,59 @@ impl Launcher {
 
     /// Looks at the permissions again without touching what is known about the server.
     pub fn check_input(&mut self, cx: &mut Context<Self>) {
-        self.input_check = InputCheck::Checking;
+        self.input_asked += 1;
+        let asked = self.input_asked;
+        self.input_check = InputCheck::Checking(asked);
+        let reopen = self.playing().is_some();
         cx.notify();
         let request = self.backend.check_input();
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
+                let waited = this.input_check == InputCheck::Checking(asked);
                 match result {
                     Ok(input) => {
-                        this.input_check = if input.step.is_none() {
-                            InputCheck::Granted
-                        } else if input == this.input {
+                        let same = input == this.input;
+                        let given = input.step.is_none();
+                        // What a later question already found out may say the same.
+                        let seen = this.see_input(asked, input) || same;
+                        if !waited {
+                            cx.notify();
+                            return;
+                        }
+                        this.input_check = if !seen {
+                            InputCheck::Idle
+                        } else if given && !reopen && this.playing().is_some() {
+                            // The game opened meanwhile, so there is nothing to do about it.
+                            InputCheck::Idle
+                        } else if given {
+                            InputCheck::Granted { reopen }
+                        } else if same {
                             InputCheck::Unchanged
                         } else {
                             InputCheck::Idle
                         };
-                        this.input = input;
                     }
-                    Err(error) => {
+                    Err(error) if waited => {
                         this.input_check = InputCheck::Idle;
                         this.error = Some(error);
                     }
+                    Err(error) => this.log(error),
                 }
                 cx.notify();
             })
         })
         .detach();
+    }
+
+    /// Keeps the permissions unless they were asked for before the ones already known.
+    fn see_input(&mut self, asked: u64, input: InputAccess) -> bool {
+        if asked < self.input_seen {
+            return false;
+        }
+        self.input_seen = asked;
+        self.input = input;
+        true
     }
 
     /// Checks the servers nobody asked about yet, one at a time, so the list can tell them apart.

@@ -9,7 +9,8 @@ use ro_launcher_app::api::Preparation;
 use ro_launcher_app::models::dependency::{DependencyStatus, InputAccess};
 use ro_launcher_app::models::server_tools::ServerToolsStatus;
 
-use crate::backend::Answer;
+use crate::backend::{Answer, Census, Launched};
+use crate::saves::Delivered;
 
 #[derive(Default)]
 pub struct Script {
@@ -17,6 +18,11 @@ pub struct Script {
     pub checks: Requests<DependencyStatus>,
     pub tools: Requests<ServerToolsStatus>,
     pub preparations: Requests<Preparation>,
+    /// About a server and the arguments its game gets.
+    pub launches: Requests<Launched>,
+    pub censuses: Requests<Census>,
+    /// About a server and the percentage it uses a potion at.
+    pub saves: Requests<Option<Delivered>>,
 }
 
 /// The unanswered requests of one kind, oldest first, each with what it is about.

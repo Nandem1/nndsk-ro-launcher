@@ -1,5 +1,6 @@
 //! The left side: the servers, each with what can be done about it, and the way to the settings.
 
+use gpui_kit::base::TestSupportExt;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{Disableable, Icon, IconName, Sizable, StyledExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -52,14 +53,14 @@ impl Shell {
             let key = format!("server-{id}");
             let lit = toward(format!("{key}-lit"), active, window, cx);
             rows.push(
-                row(key, name, color, state, active, lit).on_click(cx.listener(
-                    move |this, _, _, cx| {
+                row(key, name, color, state, active, lit)
+                    .on_click(cx.listener(move |this, _, _, cx| {
                         this.show_main(cx);
                         let id = id.clone();
                         this.launcher
                             .update(cx, |launcher, cx| launcher.select(id, cx));
-                    },
-                )),
+                    }))
+                    .test_support(),
             );
         }
         let settings = self.render_settings_link(window, cx);
