@@ -24,6 +24,7 @@ use ro_launcher_app::models::progress::ProgressEvent;
 use ro_launcher_app::models::runner::RunnerInfo;
 use ro_launcher_app::models::server::ServerConfig;
 use ro_launcher_app::models::settings::AppSettings;
+use ro_launcher_app::models::storage::StorageNotice;
 use ro_launcher_app::models::update::UpdatePhase;
 use ro_launcher_app::updater::ReleaseChannel;
 
@@ -35,7 +36,7 @@ pub use play::Rebuild;
 
 /// A tool says it is off slightly before the backend lets go of it.
 const TOOL_SETTLES: Duration = Duration::from_millis(200);
-type Census = (Vec<GameClientSnapshot>, Vec<CombatTool>);
+pub(crate) type Census = (Vec<GameClientSnapshot>, Vec<CombatTool>);
 const BUSY: &str = "Espera a que termine la operación en curso";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,6 +133,14 @@ pub struct Launcher {
     rechecking: bool,
 }
 
+/// What was read from the disk when the window opened.
+pub(crate) struct Loaded {
+    pub servers: Vec<ServerConfig>,
+    pub settings: AppSettings,
+    pub runners: Vec<RunnerInfo>,
+    pub notices: Vec<StorageNotice>,
+}
+
 /// Closing the window gives up on whatever was still being prepared.
 impl Drop for Launcher {
     fn drop(&mut self) {
@@ -140,9 +149,9 @@ impl Drop for Launcher {
 }
 
 impl Launcher {
-    pub fn new(backend: Backend, inbox: Inbox, cx: &mut Context<Self>) -> Self {
-        let channel = backend.release_channel();
-        let mut launcher = Self {
+    /// Knows nothing and asks for nothing until `start`.
+    pub fn new(backend: Backend) -> Self {
+        Self {
             backend,
             servers: Vec::new(),
             selected: None,
@@ -162,18 +171,21 @@ impl Launcher {
             observations: 0,
             combat: Combat::new(),
             update: None,
-            channel,
+            channel: Err("El actualizador todavía no está listo".into()),
             operation: String::new(),
             wanted: Arc::new(AtomicBool::new(true)),
             check: 0,
             survey: 0,
             census: 0,
             rechecking: false,
-        };
-        launcher.listen(inbox, cx);
-        launcher.load(cx);
-        launcher.check_update(cx);
-        launcher
+        }
+    }
+
+    pub fn start(&mut self, inbox: Inbox, cx: &mut Context<Self>) {
+        self.channel = self.backend.release_channel();
+        self.listen(inbox, cx);
+        self.load(cx);
+        self.check_update(cx);
     }
 
     fn listen(&self, mut inbox: Inbox, cx: &mut Context<Self>) {
@@ -267,7 +279,7 @@ impl Launcher {
         .detach();
     }
 
-    fn take_census(&mut self, result: Result<Census, String>) {
+    pub(crate) fn take_census(&mut self, result: Result<Census, String>) {
         match result {
             Ok((clients, running)) => {
                 self.combat.follow(&clients, &running);
@@ -281,41 +293,58 @@ impl Launcher {
         self.activity = Activity::Loading;
         self.error = None;
         // Known before the first server is shown, so that asking for them later moves nothing.
-        let input = self.backend.run_blocking(|_| Ok(api::check_input_access()));
+        let input = self.backend.check_input();
         let request = self.backend.run(|app, _| async move {
             let settings = api::load_settings(&app).await?;
             let runners = api::list_runners().await?;
             let servers = api::list_servers(&app)?;
-            Ok((servers, settings, runners, api::take_storage_notices(&app)?))
+            Ok(Loaded {
+                servers,
+                settings,
+                runners,
+                notices: api::take_storage_notices(&app)?,
+            })
         });
         cx.spawn(async move |this, cx| {
             let (result, input) = futures::join!(request, input);
             this.update(cx, |this, cx| {
-                this.activity = Activity::Idle;
-                match input {
-                    Ok(input) => this.input = input,
-                    Err(error) => this.log(error),
+                let read = result.is_ok();
+                this.finish_loading(result, input, cx);
+                if read {
+                    this.count_observations(cx);
                 }
-                match result {
-                    Ok((servers, settings, runners, notices)) => {
-                        for notice in notices {
-                            this.log(notice.message);
-                        }
-                        this.selected = servers.first().map(|server| server.id.clone());
-                        this.servers = servers;
-                        this.settings = Some(settings);
-                        this.runners = runners;
-                        this.check_environment(cx);
-                        this.count_observations(cx);
-                    }
-                    Err(error) => {
-                        this.error = Some(format!("No se pudieron cargar tus datos: {error}"));
-                    }
-                }
-                cx.notify();
             })
         })
         .detach();
+    }
+
+    pub(crate) fn finish_loading(
+        &mut self,
+        result: Result<Loaded, String>,
+        input: Result<InputAccess, String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.activity = Activity::Idle;
+        match input {
+            Ok(input) => self.input = input,
+            Err(error) => self.log(error),
+        }
+        match result {
+            Ok(loaded) => {
+                for notice in loaded.notices {
+                    self.log(notice.message);
+                }
+                self.selected = loaded.servers.first().map(|server| server.id.clone());
+                self.servers = loaded.servers;
+                self.settings = Some(loaded.settings);
+                self.runners = loaded.runners;
+                self.check_environment(cx);
+            }
+            Err(error) => {
+                self.error = Some(format!("No se pudieron cargar tus datos: {error}"));
+            }
+        }
+        cx.notify();
     }
 
     /// Until the list was read, the empty one shown here must never be written over it.
@@ -375,9 +404,9 @@ impl Launcher {
         };
         self.environment = Environment::Checking(earlier);
         let id = target.server.id.clone();
-        let request = self.backend.run(|_, host| async move {
-            api::check_dependencies(host, Some(target.server), Some(target.default_runner)).await
-        });
+        let request = self
+            .backend
+            .check_server(target.server, target.default_runner);
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
@@ -405,7 +434,7 @@ impl Launcher {
     pub fn check_input(&mut self, cx: &mut Context<Self>) {
         self.input_check = InputCheck::Checking;
         cx.notify();
-        let request = self.backend.run_blocking(|_| Ok(api::check_input_access()));
+        let request = self.backend.check_input();
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
@@ -444,9 +473,7 @@ impl Launcher {
             return;
         };
         let id = server.id.clone();
-        let request = self.backend.run(|_, host| async move {
-            api::check_dependencies(host, Some(server), Some(runner)).await
-        });
+        let request = self.backend.check_server(server, runner);
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {

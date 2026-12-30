@@ -7,9 +7,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use futures::FutureExt;
+use futures::future::LocalBoxFuture;
 use ro_launcher_app::Application;
-use ro_launcher_app::api;
+use ro_launcher_app::api::{self, PlayTarget, Preparation};
 use ro_launcher_app::host::{AppEvent, AppHost, HostAdapter};
+use ro_launcher_app::models::dependency::{DependencyStatus, InputAccess};
+use ro_launcher_app::models::server::ServerConfig;
+use ro_launcher_app::models::server_tools::ServerToolsStatus;
 use ro_launcher_app::models::update::UpdateUnavailableReason;
 use ro_launcher_app::updater::{RelaunchAdmission, ReleaseChannel};
 use tokio::runtime::Runtime;
@@ -18,6 +23,11 @@ use tokio_util::task::TaskTracker;
 use crate::inbox::{Inbox, Outbox, pair};
 use crate::package::Package;
 use crate::saves::{Delivered, Saves, Unsaved};
+#[cfg(test)]
+use crate::script::Script;
+
+/// What a request returns when a window test may have to answer it.
+pub type Answer<T> = LocalBoxFuture<'static, Result<T, String>>;
 
 #[derive(Clone)]
 pub struct Backend {
@@ -32,6 +42,9 @@ pub struct Backend {
     package: Option<Arc<Package>>,
     relaunch: Arc<OnceLock<(PathBuf, RelaunchAdmission)>>,
     runtime: Arc<Runtime>,
+    /// Set in window tests: nothing runs, the test answers.
+    #[cfg(test)]
+    script: Option<Arc<Script>>,
 }
 
 /// How long closing waits for an operation to finish or undo itself. Whatever is left after that is
@@ -89,8 +102,79 @@ impl Backend {
             package,
             relaunch: Arc::default(),
             runtime: Arc::new(runtime),
+            #[cfg(test)]
+            script: None,
         };
         (backend, inbox)
+    }
+
+    /// Its operations never run. What the script does not know how to answer makes the test fail.
+    #[cfg(test)]
+    pub fn scripted() -> (Self, Arc<Script>) {
+        let script = Arc::new(Script::default());
+        let backend = Self {
+            script: Some(script.clone()),
+            ..Self::start().0
+        };
+        (backend, script)
+    }
+
+    /// Looks at what the system lets the combat tools do.
+    pub fn check_input(&self) -> Answer<InputAccess> {
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            return script.input.ask("input");
+        }
+        self.run_blocking(|_| Ok(api::check_input_access()))
+            .boxed_local()
+    }
+
+    /// Looks at everything a server needs to run.
+    pub fn check_server(&self, server: ServerConfig, runner: String) -> Answer<DependencyStatus> {
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            return script.checks.ask(&server.id);
+        }
+        self.run(|_, host| async move {
+            api::check_dependencies(host, Some(server), Some(runner)).await
+        })
+        .boxed_local()
+    }
+
+    /// Looks for what came with a client: its setup program, its patcher and dgVoodoo.
+    pub fn find_tools(&self, server: ServerConfig) -> Answer<ServerToolsStatus> {
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            return script.tools.ask(&server.id);
+        }
+        self.run(|_, host| async move { api::scan_server_tools(host, server).await })
+            .boxed_local()
+    }
+
+    /// Leaves a server ready to play. It does not start building once `wanted` is cleared.
+    pub fn prepare(
+        &self,
+        target: PlayTarget,
+        operation: String,
+        wanted: Arc<AtomicBool>,
+    ) -> Answer<Preparation> {
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            return script.preparations.ask(&target.server.id);
+        }
+        self.build(|app, host| async move {
+            let wanted = || wanted.load(Ordering::Acquire);
+            api::prepare_play(host, &app, &target, operation, wanted).await
+        })
+        .boxed_local()
+    }
+
+    fn assert_live(&self) {
+        #[cfg(test)]
+        assert!(
+            self.script.is_none(),
+            "the window asked for something this test does not answer"
+        );
     }
 
     /// Runs an operation to the end, even if the window stops waiting for it.
@@ -103,6 +187,7 @@ impl Backend {
         T: Send + 'static,
         F: Future<Output = Result<T, String>> + Send + 'static,
     {
+        self.assert_live();
         let work = operation(self.app.clone(), self.host.clone());
         let task = self.runtime.spawn(self.operations.track_future(work));
         async move {
@@ -120,6 +205,7 @@ impl Backend {
         T: Send + 'static,
         O: FnOnce(&Application) -> Result<T, String> + Send + 'static,
     {
+        self.assert_live();
         let app = self.app.clone();
         let running = self.operations.token();
         let task = self.runtime.spawn_blocking(move || {

@@ -23,16 +23,14 @@ pub struct Installations {
 }
 
 impl Installations {
-    pub fn new(backend: Backend, cx: &mut Context<Self>) -> Self {
-        let mut this = Self {
+    pub fn new(backend: Backend) -> Self {
+        Self {
             backend,
             drafts: Vec::new(),
             error: None,
             request: 0,
             watching: false,
-        };
-        this.refresh(cx);
-        this
+        }
     }
 
     pub fn unfinished(&self) -> impl Iterator<Item = &InstallationDraft> {

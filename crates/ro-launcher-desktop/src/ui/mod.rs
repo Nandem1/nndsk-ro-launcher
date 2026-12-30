@@ -8,6 +8,8 @@ mod question;
 mod server_form;
 mod servers;
 mod settings;
+#[cfg(test)]
+mod tests;
 mod tools;
 mod updates;
 
@@ -63,7 +65,12 @@ enum Page {
 }
 
 impl Shell {
-    pub fn new(launcher: Entity<Launcher>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        launcher: Entity<Launcher>,
+        installations: Entity<Installations>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         cx.observe(&launcher, |this, launcher, cx| {
             // Follow new lines, unless the player went back to read earlier ones.
             let lines = launcher.read(cx).logged;
@@ -84,8 +91,6 @@ impl Shell {
             cx.notify();
         })
         .detach();
-        let backend = launcher.read(cx).backend.clone();
-        let installations = cx.new(|cx| Installations::new(backend, cx));
         cx.observe(&installations, |_, _, cx| cx.notify()).detach();
         Self {
             page: Page::Main,

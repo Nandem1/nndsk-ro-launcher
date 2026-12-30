@@ -82,9 +82,7 @@ impl ToolsView {
             return;
         };
         let backend = self.launcher.read(cx).backend.clone();
-        let answer =
-            backend.run(|_, host| async move { api::scan_server_tools(host, server).await });
-        self.wait(answer, cx);
+        self.wait(backend.find_tools(server), cx);
     }
 
     fn change(&mut self, change: Change, cx: &mut Context<Self>) {
