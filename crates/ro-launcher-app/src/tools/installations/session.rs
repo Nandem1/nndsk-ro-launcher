@@ -113,15 +113,18 @@ async fn run(
     if !Path::new(&draft.installer_path).is_file() {
         return Err("El instalador ya no existe".into());
     }
+    let installer = Path::new(&draft.installer_path);
+    let webview2 = draft.require_webview2
+        || crate::tools::server_tools::executable_requires_webview2(installer);
     let requirements = RuntimeRequirements {
-        webview2: draft.require_webview2,
+        webview2,
         dxvk: DxvkProvision::for_runner(&ctx.resolved, &ctx.probe.capabilities),
     };
     if validate_runtime_prefix(&ctx).is_err()
         || !crate::tools::server_tools::missing_runtime_components_for_executable(
-            Path::new(&draft.installer_path),
+            installer,
             Path::new(&ctx.prefix),
-            draft.require_webview2,
+            webview2,
         )
         .is_empty()
     {
@@ -137,7 +140,7 @@ async fn run(
         default_runner: None,
         context: &ctx,
         dgvoodoo: DgVoodooState::verified(false),
-        webview2_required: draft.require_webview2,
+        webview2_required: webview2,
     })
     .map_err(|error| error.code().to_string())?;
     let anchor = operational_session_anchor(&ctx, Some(&plan));
@@ -150,9 +153,9 @@ async fn run(
         .transpose()?;
     validate_runtime_prefix(&ctx)?;
     let missing = crate::tools::server_tools::missing_runtime_components_for_executable(
-        Path::new(&draft.installer_path),
+        installer,
         Path::new(&ctx.prefix),
-        draft.require_webview2,
+        webview2,
     );
     if !missing.is_empty() {
         return Err(missing.join(" · "));

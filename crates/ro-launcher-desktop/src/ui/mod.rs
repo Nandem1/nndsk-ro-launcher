@@ -4,6 +4,7 @@ mod install;
 mod loading;
 mod motion;
 mod play;
+mod privacy;
 mod question;
 mod server_form;
 mod servers;
@@ -15,14 +16,16 @@ mod updates;
 
 use std::path::Path;
 
+use futures::future::OptionFuture;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::InputState;
+use gpui_kit::component::label::Label;
 use gpui_kit::component::{IconName, Sizable, StyledExt, TitleBar, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::installations::Installations;
-use crate::launcher::Launcher;
+use crate::launcher::{Activity, Launcher};
 use crate::theme::*;
 use combat::CombatView;
 use install::InstallView;
@@ -55,6 +58,8 @@ pub struct Shell {
     logs: ScrollHandle,
     log_lines: usize,
     logs_open: bool,
+    /// Already asking whether to close.
+    closing: bool,
 }
 
 enum Page {
@@ -92,6 +97,12 @@ impl Shell {
         })
         .detach();
         cx.observe(&installations, |_, _, cx| cx.notify()).detach();
+        let shell = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            shell
+                .update(cx, |shell, cx| shell.may_close(window, cx))
+                .unwrap_or(true)
+        });
         Self {
             page: Page::Main,
             details: false,
@@ -105,8 +116,79 @@ impl Shell {
             logs: ScrollHandle::new(),
             log_lines: 0,
             logs_open: false,
+            closing: false,
             installations,
             launcher,
+        }
+    }
+
+    /// Whether the window can go right now. If something would be lost, it asks first and closes on
+    /// its own once the player agrees.
+    fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.closing {
+            return false;
+        }
+        let saved = self.launcher.read(cx).saved();
+        if saved && self.goodbye(cx).is_none() {
+            return true;
+        }
+        self.closing = true;
+        let last_try = (!saved).then(|| self.launcher.read(cx).backend.save_again());
+        cx.spawn_in(window, async move |this, cx| {
+            let mut agreed = true;
+            match OptionFuture::from(last_try).await {
+                Some(Err(error)) => {
+                    let title = "¿Cerrar sin guardar tus últimos cambios?";
+                    agreed = ask(&this, title, &error, "Cerrar sin guardar", cx).await;
+                }
+                Some(Ok(_)) => {
+                    let written = |launcher: &mut Launcher, cx: &mut Context<Launcher>| {
+                        launcher.unsaved = None;
+                        cx.notify();
+                    };
+                    this.update(cx, |this, cx| this.launcher.update(cx, written))
+                        .ok();
+                }
+                None => {}
+            }
+            // Looked at now: a game may have closed, or opened, while saving.
+            let goodbye = this
+                .read_with(cx, |this, cx| this.goodbye(cx))
+                .ok()
+                .flatten();
+            if let Some((title, detail)) = goodbye.filter(|_| agreed) {
+                agreed = ask(&this, &title, detail, "Cerrar todo", cx).await;
+            }
+            this.update_in(cx, |this, window, _| {
+                this.closing = false;
+                if agreed {
+                    window.remove_window();
+                }
+            })
+        })
+        .detach();
+        false
+    }
+
+    /// What closing the launcher would take with it.
+    fn goodbye(&self, cx: &App) -> Option<(String, &'static str)> {
+        let launcher = self.launcher.read(cx);
+        let starting = usize::from(launcher.activity == Activity::Launching);
+        match launcher.clients.len().max(starting) {
+            0 => self.installations.read(cx).running().then(|| {
+                (
+                    "¿Detener la instalación en curso?".into(),
+                    "Sus archivos se conservan y podrás volver a ejecutarla.",
+                )
+            }),
+            1 => Some((
+                "¿Cerrar también el juego?".into(),
+                "El juego se cierra junto con el launcher.",
+            )),
+            games => Some((
+                format!("¿Cerrar también los {games} juegos abiertos?"),
+                "Los juegos se cierran junto con el launcher.",
+            )),
         }
     }
 
@@ -162,6 +244,26 @@ impl Shell {
             ),
         };
         motion::appear(id, page)
+    }
+
+    /// Changes that are on screen and not on disk. It stays until they are written.
+    fn render_unsaved(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let why = self.launcher.read(cx).unsaved.clone()?;
+        let text = notice(WARN)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(Label::new("Cambios sin guardar").font_semibold())
+                    .child(caption(why)),
+            )
+            .child(
+                action("save-again", "Reintentar").on_click(cx.listener(|this, _, _, cx| {
+                    this.launcher
+                        .update(cx, |launcher, cx| launcher.save_again(cx));
+                })),
+            );
+        Some(motion::appear("unsaved", text))
     }
 
     /// The last thing that went wrong, over whatever page is open so that nothing moves.
@@ -234,6 +336,7 @@ impl Shell {
                         .on_click(cx.listener(|this, _, _, cx| {
                             let logs = &this.launcher.read(cx).logs;
                             let text = logs.iter().cloned().collect::<Vec<_>>().join("\n");
+                            let text = privacy::without_owner(&text);
                             cx.write_to_clipboard(ClipboardItem::new_string(text));
                         })),
                 )
@@ -306,13 +409,19 @@ impl Render for Shell {
             .font_family(SANS)
             .text_size(px(13.))
             .child(
-                TitleBar::new().child(
-                    h_flex()
-                        .text_size(px(15.))
-                        .font_semibold()
-                        .child(div().text_color(rgb(ACCENT)).child("RO"))
-                        .child("-Launcher"),
-                ),
+                TitleBar::new()
+                    .on_close_window(cx.listener(|this, _, window, cx| {
+                        if this.may_close(window, cx) {
+                            window.remove_window();
+                        }
+                    }))
+                    .child(
+                        h_flex()
+                            .text_size(px(15.))
+                            .font_semibold()
+                            .child(div().text_color(rgb(ACCENT)).child("RO"))
+                            .child("-Launcher"),
+                    ),
             )
             .child(
                 h_flex()
@@ -337,10 +446,34 @@ impl Render for Shell {
                                     .overflow_y_scroll()
                                     .child(self.render_page(window, cx)),
                             )
+                            .children(self.render_unsaved(cx))
                             .child(self.render_logs(window, cx))
                             .children(self.render_error(cx)),
                     ),
             )
+    }
+}
+
+/// Asks before closing. The answer is no if the window goes away meanwhile.
+async fn ask(
+    shell: &WeakEntity<Shell>,
+    title: &str,
+    detail: &str,
+    action: &'static str,
+    cx: &mut AsyncWindowContext,
+) -> bool {
+    let answer = shell.update_in(cx, |_, window, cx| {
+        window.prompt(
+            PromptLevel::Warning,
+            title,
+            Some(detail),
+            &[PromptButton::ok(action), PromptButton::cancel("Cancelar")],
+            cx,
+        )
+    });
+    match answer {
+        Ok(answer) => answer.await == Ok(0),
+        Err(_) => false,
     }
 }
 

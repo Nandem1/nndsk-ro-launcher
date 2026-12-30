@@ -38,7 +38,7 @@ impl Launcher {
         let request = self
             .backend
             .run(|app, _| async move { api::save_settings(&app, saved).await });
-        self.finish_save(request, move |this| this.settings = Some(settings), cx);
+        self.finish_save(request, move |this, ()| this.settings = Some(settings), cx);
     }
 
     /// Installs a runner from a package on this computer and makes it the default.

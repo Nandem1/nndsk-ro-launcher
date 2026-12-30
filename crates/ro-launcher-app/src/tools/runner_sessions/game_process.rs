@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -39,6 +40,8 @@ struct ClientMetadata {
     client_id: String,
     server_id: String,
     server_name: String,
+    /// Known before anything of this client is started.
+    prefix: Option<PathBuf>,
 }
 
 #[derive(Debug)]
@@ -119,6 +122,32 @@ struct RegistryState {
     relaunch_admission_closed: bool,
 }
 
+impl RegistryState {
+    /// A new process in an environment where another client is still starting could be that
+    /// client's game. A launch that uses another environment, or that did not reach the point of
+    /// choosing one, cannot have started it.
+    fn may_belong_to_another(
+        &self,
+        reservation: LaunchReservation,
+        candidate: ProcessIdentity,
+    ) -> bool {
+        let own = self
+            .clients
+            .get(&reservation.generation)
+            .and_then(|client| client.metadata().prefix.as_ref());
+        self.clients.iter().any(|(generation, client)| {
+            *generation != reservation.generation
+                && match client {
+                    ProcessState::Launching { metadata, .. } => metadata
+                        .prefix
+                        .as_ref()
+                        .is_some_and(|theirs| own.is_none_or(|own| own == theirs)),
+                    ProcessState::Running { identity, .. } => *identity == candidate,
+                }
+        })
+    }
+}
+
 /// Sole owner of a reversible relaunch closure. Held until process exit by restart().
 pub(crate) struct GameLaunchAdmission {
     game: GameProcessHandle,
@@ -194,12 +223,26 @@ impl GameProcessHandle {
                     client_id,
                     server_id,
                     server_name,
+                    prefix: None,
                 },
                 controller: None,
                 stop_requested: false,
             },
         );
         Ok(LaunchReservation { generation })
+    }
+
+    /// Says where this launch will run, before it starts anything there.
+    pub fn use_prefix(&self, reservation: LaunchReservation, prefix: &Path) -> Result<(), String> {
+        let prefix = super::protocol::canonicalize_prefix_path(prefix)
+            .unwrap_or_else(|| prefix.to_path_buf());
+        match self.lock()?.clients.get_mut(&reservation.generation) {
+            Some(ProcessState::Launching { metadata, .. }) => {
+                metadata.prefix = Some(prefix);
+                Ok(())
+            }
+            _ => Err("La reserva de lanzamiento ya no es válida".to_string()),
+        }
     }
 
     pub fn mark_running(
@@ -507,23 +550,13 @@ impl GameProcessHandle {
         let Ok(state) = self.state.lock() else {
             return false;
         };
-        if !matches!(
+        matches!(
             state.clients.get(&reservation.generation),
             Some(ProcessState::Running {
                 stop_requested: false,
                 ..
             })
-        ) {
-            return false;
-        }
-        if state.clients.iter().any(|(generation, client)| {
-            *generation != reservation.generation
-                && (matches!(client, ProcessState::Launching { .. })
-                    || client.identity() == Some(candidate))
-        }) {
-            return false;
-        }
-        true
+        ) && !state.may_belong_to_another(reservation, candidate)
     }
 
     pub fn snapshot_for(&self, reservation: LaunchReservation) -> Option<GameClientSnapshot> {
@@ -546,11 +579,7 @@ impl GameProcessHandle {
         let Ok(mut state) = self.state.lock() else {
             return false;
         };
-        if state.clients.iter().any(|(generation, client)| {
-            *generation != reservation.generation
-                && (matches!(client, ProcessState::Launching { .. })
-                    || client.identity() == Some(replacement))
-        }) {
+        if state.may_belong_to_another(reservation, replacement) {
             return false;
         }
         let Some(client) = state.clients.get_mut(&reservation.generation) else {
@@ -839,6 +868,7 @@ mod tests {
     fn handoff_never_claims_another_client_or_races_a_launch() {
         let process = GameProcessHandle::new();
         let first = launch(&process, "first");
+        process.use_prefix(first, Path::new("/ro/a")).unwrap();
         process
             .mark_running(
                 first,
@@ -850,6 +880,11 @@ mod tests {
             .unwrap();
 
         let second = launch(&process, "second");
+        // Nothing of the second client runs yet, so the new process can only be the first one's.
+        assert!(process.candidate_available_for_handoff(first, identity(84)));
+        process.use_prefix(second, Path::new("/ro/b")).unwrap();
+        assert!(process.candidate_available_for_handoff(first, identity(84)));
+        process.use_prefix(second, Path::new("/ro/a")).unwrap();
         assert!(!process.candidate_available_for_handoff(first, identity(84)));
         process
             .mark_running(

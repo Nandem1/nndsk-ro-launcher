@@ -17,6 +17,8 @@ pub const INSTALLATION_MARKER: &str = ".ro-launcher-installation.json";
 /// a committed root. The manifest (`PREFIX_MARKER`) remains the only commit record; see
 /// `tools::prefix::recovery`.
 pub const PROVISIONING_MARKER: &str = ".ro-launcher-provisioning";
+/// Setup left Windows 7 selected for one component and has not confirmed the way back yet.
+pub const WINDOWS_PENDING_MARKER: &str = ".ro-launcher-windows-pending";
 /// Fixed temporary name used while `PROVISIONING_MARKER` is written durably.
 pub const PROVISIONING_MARKER_TMP: &str = ".ro-launcher-provisioning.tmp";
 /// The provisioning record after destructive authority was revoked: the commit may have happened.
@@ -706,21 +708,77 @@ pub fn ensure_rebuild_keeps_game(
 }
 
 fn ensure_game_outside(prefix: &Path, server: &ServerConfig) -> Result<(), String> {
+    let files = [Some(&server.executable_path), server.patcher_path.as_ref()];
+    for file in files.into_iter().flatten().map(Path::new) {
+        if is_inside(prefix, file)? {
+            return Err("El juego está dentro de este entorno y se borraría al rearmarlo. Muévelo a otra carpeta y actualiza su ruta en el servidor".into());
+        }
+    }
+    Ok(())
+}
+
+fn is_inside(prefix: &Path, file: &Path) -> Result<bool, String> {
     let root = match std::fs::canonicalize(prefix) {
         Ok(root) => root,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(error) => {
             return Err(format!(
                 "No se pudo verificar dónde está el juego; no se reconstruirá el entorno: {error}"
             ))
         }
     };
-    let files = [Some(&server.executable_path), server.patcher_path.as_ref()];
-    for file in files.into_iter().flatten().map(Path::new) {
-        // A file that is gone still counts by where it says it is.
-        let real = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
-        if real.starts_with(&root) || file.starts_with(prefix) {
-            return Err("El juego está dentro de este entorno y se borraría al rearmarlo. Muévelo a otra carpeta y actualiza su ruta en el servidor".into());
+    // A file that is gone still counts by where it says it is.
+    Ok(real_path(file).starts_with(root) || file.starts_with(prefix))
+}
+
+/// Where a path really is, even if its last parts do not exist.
+fn real_path(path: &Path) -> PathBuf {
+    let mut known = path;
+    let mut missing = Vec::new();
+    loop {
+        if let Ok(real) = std::fs::canonicalize(known) {
+            return missing
+                .iter()
+                .rev()
+                .fold(real, |path, name| path.join(name));
+        }
+        let (Some(parent), Some(name)) = (known.parent(), known.file_name()) else {
+            return path.to_path_buf();
+        };
+        missing.push(name);
+        known = parent;
+    }
+}
+
+/// Files of a game that some server or installation still needs, and whose they are.
+pub struct KeptGame {
+    pub name: String,
+    pub path: PathBuf,
+}
+
+/// Rebuilding an environment deletes everything in it, including what another server left there.
+pub fn ensure_rebuild_keeps_others(
+    location: &PrefixLocation,
+    games: &[KeptGame],
+) -> Result<(), String> {
+    for game in games {
+        if is_inside(Path::new(&location.path), &game.path)? {
+            return Err(format!(
+                "El juego de {} está dentro de este entorno y se borraría al rearmarlo. Muévelo a otra carpeta antes de continuar: {}",
+                game.name,
+                game.path.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The launcher rebuilds its environments, so nobody else's game can live inside one.
+pub fn ensure_outside_environments(destination: &Path) -> Result<(), String> {
+    let destination = real_path(destination);
+    for root in [isolated_prefix_root(), PathBuf::from(prefix_path())] {
+        if destination.starts_with(real_path(&root)) {
+            return Err("Esa carpeta pertenece a los entornos del launcher y podría borrarse al rearmarlos. Elige otra para el juego".into());
         }
     }
     Ok(())
@@ -889,7 +947,34 @@ mod tests {
         let patcher = prefix.join("drive_c/RO/Ragexe.exe");
         patched.patcher_path = Some(patcher.to_str().unwrap().into());
         assert!(ensure_game_outside(&prefix, &patched).is_err());
+
+        let location = PrefixLocation {
+            path: prefix.to_str().unwrap().into(),
+            scope: PrefixScope::Isolated,
+            managed: true,
+            server_id: Some("a".into()),
+        };
+        let others = |path: PathBuf| {
+            let name = "Otro RO".into();
+            ensure_rebuild_keeps_others(&location, &[KeptGame { name, path }])
+        };
+        assert!(others(games.join("Ragexe.exe")).is_ok());
+        for inside in [
+            prefix.join("drive_c/RO"),
+            base.join("link"),
+            base.join("link/not/yet/there"),
+        ] {
+            assert!(others(inside).unwrap_err().contains("Otro RO"));
+        }
         std::fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn a_game_cannot_be_installed_inside_an_environment() {
+        let environment = isolated_prefix_root().join("some-server/drive_c/Games");
+        assert!(ensure_outside_environments(&environment).is_err());
+        assert!(ensure_outside_environments(&Path::new(&prefix_path()).join("RO")).is_err());
+        assert!(ensure_outside_environments(Path::new("/games/RO")).is_ok());
     }
 
     #[test]

@@ -1,5 +1,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
 
 use tokio::process::Command;
 
@@ -13,6 +15,51 @@ use crate::tools::runners::{effective_runner, managed_proton_path, managed_umu_p
 
 const DEFAULT_GAME_ID: &str = "0";
 const PROTON_CA_BUNDLE: &str = "/etc/ssl/certs/ca-certificates.crt";
+
+/// Answering its version takes a runner an instant. One that hangs must not hang the launcher.
+const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// What a short command printed, if it ended well and on time. Past the limit it is killed.
+fn output_within(command: &mut std::process::Command, limit: Duration) -> Option<String> {
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
+
+    let deadline = Instant::now() + limit;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (send, received) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut output = Vec::new();
+        let _ = stdout.read_to_end(&mut output);
+        let _ = send.send(output);
+    });
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            _ => break None,
+        }
+    };
+    if status.is_none() {
+        // SAFETY: the child was not reaped yet, so its group is still the one created above.
+        unsafe { libc::killpg(child.id() as i32, libc::SIGKILL) };
+        let _ = child.wait();
+    }
+    if !status?.success() {
+        return None;
+    }
+    let left = deadline.saturating_duration_since(Instant::now());
+    let output = received.recv_timeout(left).ok()?;
+    Some(String::from_utf8_lossy(&output).into_owned())
+}
 
 #[derive(Debug, Clone)]
 pub struct RunnerInvocation {
@@ -354,12 +401,8 @@ impl ResolvedRunner {
                 let mut command = Command::new(wine_bin);
                 sanitize_appimage_env(&mut command);
                 command.arg("--version");
-                command
-                    .as_std_mut()
-                    .output()
-                    .ok()
-                    .filter(|output| output.status.success())
-                    .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_string())
+                output_within(command.as_std_mut(), VERSION_TIMEOUT)
+                    .map(|output| output.trim().to_string())
                     .filter(|version| !version.is_empty())
             }
             RunnerStrategy::Proton { proton_dir, .. } => {
@@ -958,6 +1001,22 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static TEST_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn a_runner_that_never_answers_its_version_is_given_up_on() {
+        let run = |script: &str| {
+            let mut command = std::process::Command::new("/bin/sh");
+            command.args(["-c", script]);
+            output_within(&mut command, Duration::from_millis(300))
+        };
+        assert_eq!(run("echo wine-7.16").as_deref(), Some("wine-7.16\n"));
+        assert_eq!(run("echo wine-7.16; exit 1"), None);
+        let asked = Instant::now();
+        assert_eq!(run("echo wine-7.16; sleep 20"), None);
+        // Something it left behind keeps its output open.
+        assert_eq!(run("sleep 20 & echo wine-7.16"), None);
+        assert!(asked.elapsed() < Duration::from_secs(5));
+    }
 
     #[test]
     fn invocation_env_replaces_duplicate_keys() {

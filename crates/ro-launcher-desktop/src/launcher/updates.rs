@@ -52,6 +52,11 @@ impl Launcher {
 
     /// Closes the window and opens the version that was installed.
     pub fn relaunch(&mut self, cx: &mut Context<Self>) {
+        if self.unsaved.is_some() {
+            self.error = Some("Hay cambios sin guardar. Guárdalos antes de reiniciar".into());
+            cx.notify();
+            return;
+        }
         let backend = self.backend.clone();
         let request = self.backend.run(|app, _| async move {
             let admission = api::reserve_relaunch(&app).await?;

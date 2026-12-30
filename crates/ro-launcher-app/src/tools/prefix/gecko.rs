@@ -109,6 +109,11 @@ async fn ensure_cached_gecko_msis(app: &AppHost) -> Result<Vec<PathBuf>, String>
     let cache_dir = gecko_cache_dir();
     std::fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
 
+    // Every environment shares this cache. Two that are prepared at once take turns, so neither
+    // deletes what the other is still downloading.
+    static DOWNLOADS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _turn = DOWNLOADS.lock().await;
+
     let mut msis = Vec::new();
     for spec in GECKO_MSIS {
         let file_name = gecko_file_name(spec);

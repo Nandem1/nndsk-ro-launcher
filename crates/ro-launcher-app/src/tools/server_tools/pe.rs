@@ -168,7 +168,7 @@ pub fn missing_runtime_components_for_executable(
     }
 }
 
-fn executable_requires_webview2(executable: &Path) -> bool {
+pub fn executable_requires_webview2(executable: &Path) -> bool {
     let Some(game_dir) = executable.parent() else {
         return false;
     };

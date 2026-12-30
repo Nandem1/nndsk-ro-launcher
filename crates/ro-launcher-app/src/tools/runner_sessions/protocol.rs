@@ -128,6 +128,7 @@ pub struct SessionProtocol {
     completed_exits: Arc<StdMutex<HashMap<String, ControllerExit>>>,
     on_controller_exited: Arc<StdMutex<Option<Arc<dyn Fn(&str) + Send + Sync>>>>,
     on_launch_accepted: Arc<StdMutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
+    on_lost: Arc<StdMutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
     shutdown_waiters: Arc<StdMutex<HashMap<String, oneshot::Sender<Result<(), SessionError>>>>>,
     ready_waiter: Arc<StdMutex<Option<oneshot::Sender<Result<ReadyInfo, SessionError>>>>>,
     stopped_flag: Arc<AtomicBool>,
@@ -219,6 +220,10 @@ impl SessionProtocol {
         }
         self.fail_pending_waiters(err);
         self.mark_stopped();
+        let lost = self.on_lost.lock().ok().and_then(|slot| slot.clone());
+        if let Some(lost) = lost {
+            lost();
+        }
     }
 
     #[cfg(test)]
@@ -369,6 +374,7 @@ impl SessionProtocol {
             completed_exits: Arc::new(StdMutex::new(HashMap::new())),
             on_controller_exited: Arc::new(StdMutex::new(None)),
             on_launch_accepted: Arc::new(StdMutex::new(None)),
+            on_lost: Arc::new(StdMutex::new(None)),
             stopped_flag: Arc::new(AtomicBool::new(false)),
             stopped_notify: Arc::new(Notify::new()),
             fatal: Arc::new(StdMutex::new(None)),
@@ -384,6 +390,16 @@ impl SessionProtocol {
     pub fn set_launch_accepted_hook(self: &Arc<Self>, hook: Arc<dyn Fn() + Send + Sync>) {
         if let Ok(mut slot) = self.on_launch_accepted.lock() {
             *slot = Some(hook);
+        }
+    }
+
+    /// Runs once nothing more will be heard from the supervisor, now if that already happened.
+    pub fn set_lost_hook(self: &Arc<Self>, hook: Arc<dyn Fn() + Send + Sync>) {
+        if let Ok(mut slot) = self.on_lost.lock() {
+            *slot = Some(hook.clone());
+        }
+        if self.try_fatal().is_some() {
+            hook();
         }
     }
 

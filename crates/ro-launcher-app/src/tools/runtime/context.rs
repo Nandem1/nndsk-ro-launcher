@@ -6,7 +6,7 @@ use crate::models::server::ServerConfig;
 use crate::tools::prefix_store::{
     ensure_custom_setup_allowed, ensure_managed_path_safe, inspect_prefix, manifest_matches_runner,
     manifest_matches_stored_location, proton_vkd3d_companions_available, PrefixHealth,
-    PrefixLocation, PrefixScope, PREFIX_SCHEMA_V3, PREFIX_SCHEMA_VERSION,
+    PrefixLocation, PrefixScope, PREFIX_SCHEMA_V3, PREFIX_SCHEMA_VERSION, WINDOWS_PENDING_MARKER,
 };
 use crate::tools::runners::{resolve_effective_runner, select_effective_runner, ResolvedRunner};
 
@@ -45,6 +45,15 @@ pub fn runtime_prefix_blockers(ctx: &WineContext, health: &PrefixHealth) -> Vec<
     };
     if !structurally_ready {
         blockers.extend(health.issues.clone());
+    }
+    if std::path::Path::new(&ctx.prefix)
+        .join(WINDOWS_PENDING_MARKER)
+        .exists()
+    {
+        blockers.push(
+            "La última preparación quedó a medias; vuelve a preparar el entorno para terminarla"
+                .to_string(),
+        );
     }
     if health.legacy_marker {
         blockers.push(

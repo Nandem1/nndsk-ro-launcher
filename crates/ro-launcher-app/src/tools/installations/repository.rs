@@ -102,6 +102,11 @@ impl InstallationManager {
         if !runners.iter().any(|runner| runner.path == input.runner) {
             return Err("Selecciona nndsk-ro-proton o Wine 7.16 del catálogo administrado".into());
         }
+        if let Some(destination) = &input.destination_path {
+            crate::tools::prefix_store::ensure_outside_environments(std::path::Path::new(
+                destination,
+            ))?;
+        }
         let id = uuid::Uuid::new_v4().to_string();
         let draft = InstallationDraft {
             server_id: format!("installed-{id}"),
@@ -200,6 +205,10 @@ impl InstallationManager {
             send.send_replace(true);
             let mut next = state.drafts.as_ref().unwrap().clone();
             let draft = next.iter_mut().find(|draft| draft.id == id).ok_or("La instalación no existe")?;
+            if !draft.status.is_active() {
+                // It ended on its own just now, and nobody is left to change its state again.
+                return Ok(draft.clone());
+            }
             draft.status = InstallationStatus::Stopping;
             draft.message = Some("Deteniendo la instalación. Si el entorno se está preparando, se cerrará al finalizar ese paso".into());
             let result = draft.clone();

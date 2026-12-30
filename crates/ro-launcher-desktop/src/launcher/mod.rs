@@ -28,9 +28,9 @@ use ro_launcher_app::models::storage::StorageNotice;
 use ro_launcher_app::models::update::UpdatePhase;
 use ro_launcher_app::updater::ReleaseChannel;
 
-use crate::backend::{Backend, Census};
+use crate::backend::{Answer, Backend, Census};
 use crate::inbox::{Inbox, MAX_LOG_LINES, Mail};
-use crate::saves::Unsaved;
+use crate::saves::{Delivered, Unsaved};
 use combat::Combat;
 pub use play::Rebuild;
 
@@ -118,7 +118,15 @@ pub struct Launcher {
     /// The server being prepared. The player may be looking at another one.
     preparing: Option<String>,
     pub progress: Option<ProgressEvent>,
+    /// How the latest installation of a game is going; its operation is the installation.
+    installing: Option<ProgressEvent>,
     pub error: Option<String>,
+    /// Why the latest changes are only on screen. They wait to be written again.
+    pub unsaved: Option<String>,
+    /// The latest save, the latest that ended, and the latest that reached the disk.
+    save_asked: u64,
+    save_ended: u64,
+    save_written: u64,
     pub logs: VecDeque<String>,
     /// How many lines were ever logged, so the window can tell when there are new ones.
     pub logged: usize,
@@ -173,7 +181,12 @@ impl Launcher {
             activity: Activity::Loading,
             preparing: None,
             progress: None,
+            installing: None,
             error: None,
+            unsaved: None,
+            save_asked: 0,
+            save_ended: 0,
+            save_written: 0,
             logs: VecDeque::new(),
             logged: 0,
             observations: 0,
@@ -213,7 +226,9 @@ impl Launcher {
         }
         if let Some(progress) = mail.progress {
             let ours = progress.operation_id.as_deref() == Some(self.operation.as_str());
-            if ours && self.activity == Activity::Preparing {
+            if !ours {
+                self.installing = Some(progress);
+            } else if self.activity == Activity::Preparing {
                 self.progress = Some(progress);
             }
         }
@@ -233,6 +248,11 @@ impl Launcher {
             self.refresh_clients(cx);
         }
         cx.notify();
+    }
+
+    pub fn installation_progress(&self, id: &str) -> Option<&ProgressEvent> {
+        let theirs = |progress: &&ProgressEvent| progress.operation_id.as_deref() == Some(id);
+        self.installing.as_ref().filter(theirs)
     }
 
     fn recheck_tools(&mut self, cx: &mut Context<Self>) {
@@ -637,14 +657,27 @@ impl Launcher {
     fn write(&mut self, unsaved: Unsaved, cx: &mut Context<Self>) {
         let reaches_tools = unsaved.tools.is_some();
         let request = self.backend.save(unsaved);
+        self.follow_save(request, reaches_tools, cx);
+    }
+
+    /// Tries to write again what is only on screen.
+    pub fn save_again(&mut self, cx: &mut Context<Self>) {
+        let request = self.backend.save_again();
+        self.follow_save(request, true, cx);
+    }
+
+    fn follow_save(
+        &mut self,
+        request: Answer<Option<Delivered>>,
+        reaches_tools: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.save_asked += 1;
+        let save = self.save_asked;
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
-                match result {
-                    Ok(Some(delivered)) => this.combat.keep_failures(delivered),
-                    Ok(None) => {}
-                    Err(error) => this.error = Some(format!("No se pudo guardar: {error}")),
-                }
+                this.take_save(save, result);
                 if reaches_tools {
                     this.refresh_clients(cx);
                 }
@@ -652,6 +685,27 @@ impl Launcher {
             })
         })
         .detach();
+    }
+
+    /// Each save writes everything that was waiting, so one that worked settles the earlier ones.
+    fn take_save(&mut self, save: u64, result: Result<Option<Delivered>, String>) {
+        self.save_ended = self.save_ended.max(save);
+        match result {
+            Ok(delivered) => {
+                self.save_written = self.save_written.max(save);
+                self.unsaved = None;
+                if let Some(delivered) = delivered {
+                    self.combat.keep_failures(delivered);
+                }
+            }
+            Err(error) if self.save_written < save => self.unsaved = Some(error),
+            Err(_) => {}
+        }
+    }
+
+    /// Whether everything the player changed is on disk, as far as the window knows.
+    pub fn saved(&self) -> bool {
+        self.unsaved.is_none() && self.save_asked == self.save_ended
     }
 
     /// Only forgets the entry. The game and its environment stay on disk. A server being played
@@ -689,13 +743,19 @@ impl Launcher {
             self.environment = Environment::Unknown;
         }
         let request = self.backend.save(unsaved);
-        self.finish_save(async { request.await.map(|_| ()) }, |_| {}, cx);
+        self.save_asked += 1;
+        let save = self.save_asked;
+        self.finish_save(
+            async { Ok(request.await) },
+            move |this, result| this.take_save(save, result),
+            cx,
+        );
     }
 
-    fn finish_save(
+    fn finish_save<T: 'static>(
         &mut self,
-        request: impl Future<Output = Result<(), String>> + 'static,
-        apply: impl FnOnce(&mut Self) + 'static,
+        request: impl Future<Output = Result<T, String>> + 'static,
+        apply: impl FnOnce(&mut Self, T) + 'static,
         cx: &mut Context<Self>,
     ) {
         cx.notify();
@@ -704,7 +764,7 @@ impl Launcher {
             this.update(cx, |this, cx| {
                 this.activity = Activity::Idle;
                 match result {
-                    Ok(()) => apply(this),
+                    Ok(answer) => apply(this, answer),
                     Err(error) => this.error = Some(error),
                 }
                 // Also after a failure: what was known belongs to the previous settings.

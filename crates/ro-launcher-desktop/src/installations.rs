@@ -39,6 +39,11 @@ impl Installations {
             .filter(|draft| draft.status != InstallationStatus::Completed)
     }
 
+    /// An installer is open, or its environment is being prepared.
+    pub fn running(&self) -> bool {
+        self.drafts.iter().any(|draft| draft.status.is_active())
+    }
+
     pub fn get(&self, id: &str) -> Option<&InstallationDraft> {
         self.drafts.iter().find(|draft| draft.id == id)
     }
@@ -85,8 +90,7 @@ impl Installations {
     }
 
     fn watch(&mut self, cx: &mut Context<Self>) {
-        let active = self.drafts.iter().any(|draft| draft.status.is_active());
-        if self.watching || !active {
+        if self.watching || !self.running() {
             return;
         }
         self.watching = true;

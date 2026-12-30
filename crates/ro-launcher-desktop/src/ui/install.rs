@@ -47,7 +47,18 @@ enum Pick {
     Patcher,
 }
 
-pub(super) fn status_text(status: InstallationStatus) -> &'static str {
+/// How an installation is going, in a few words.
+pub(super) fn describe(draft: &InstallationDraft, launcher: &Launcher) -> String {
+    let text = status_text(draft.status);
+    match launcher.installation_progress(&draft.id) {
+        Some(progress) if draft.status == InstallationStatus::Preparing => {
+            format!("{text} · {}%", progress.percent)
+        }
+        _ => text.into(),
+    }
+}
+
+fn status_text(status: InstallationStatus) -> &'static str {
     match status {
         InstallationStatus::Pending => "Lista para instalar",
         InstallationStatus::Preparing => "Preparando el entorno",
@@ -362,7 +373,7 @@ impl InstallView {
             .child(
                 div()
                     .font_semibold()
-                    .child(format!("{} · {}", draft.name, status_text(draft.status))),
+                    .child(format!("{} · {}", draft.name, describe(&draft, self.launcher.read(cx)))),
             )
             .child(caption(format!("Runner: {runner}")))
             .when_some(draft.message.clone(), |page, message| {

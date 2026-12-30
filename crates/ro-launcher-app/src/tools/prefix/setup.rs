@@ -17,7 +17,7 @@ use crate::tools::prefix_store::{
     ensure_custom_setup_allowed, ensure_managed_reset_allowed, inspect_prefix,
     is_v3_managed_prefix_path, write_prefix_manifest, write_prefix_manifest_v3,
     ManifestCommitError, PrefixFingerprintEnvelope, PrefixManifest, PrefixManifestV3, PrefixScope,
-    PREFIX_SCHEMA_V3, PREFIX_SCHEMA_VERSION,
+    PREFIX_SCHEMA_V3, PREFIX_SCHEMA_VERSION, WINDOWS_PENDING_MARKER,
 };
 use crate::tools::prefix_store::{
     run_managed_transaction, CommittedTransaction, ManagedPrefix, ProvisioningWork, TransactionKind,
@@ -106,6 +106,8 @@ pub async fn setup_runtime_prefix(
     let result = async {
         preparation?;
         op.quiesce().await?;
+        clear_windows_pending(&ctx.prefix)
+            .map_err(|error| format!("No se pudo cerrar la preparación del entorno: {error}"))?;
         // In-place repair never rolls back, so the commit stage carries no authority here.
         write_runtime_manifest(ctx, requirements).map_err(String::from)
     }
@@ -239,6 +241,10 @@ impl ProvisioningWork for RunnerWork<'_> {
     }
 
     fn commit(&mut self) -> Result<(), ManifestCommitError> {
+        // Left behind, it only asks for another repair before playing.
+        if let Err(error) = clear_windows_pending(&self.ctx.prefix) {
+            crate::utils::report("prefix/windows-version", error);
+        }
         write_runtime_manifest(self.ctx, self.requirements)
     }
 
@@ -270,6 +276,14 @@ async fn setup_resolved_prefix(
 
     emit_progress(app, "Inicializando entorno...", 45);
     initialize_prefix(op).await?;
+
+    if Path::new(prefix).join(WINDOWS_PENDING_MARKER).exists() {
+        emit_log(
+            app,
+            "Una preparación anterior quedó a medias: se restaura Windows 10.",
+        );
+        set_windows_version(app, op, "win10").await?;
+    }
 
     emit_progress(app, "Preparando Wine Gecko...", 50);
     install_gecko_for_runner(app, op).await?;
@@ -590,6 +604,20 @@ async fn set_windows_version(
     .await
 }
 
+/// On disk before Windows 7 is selected, so that nothing that cuts the setup short can hide it.
+fn mark_windows_pending(marker: &Path) -> std::io::Result<()> {
+    std::fs::File::create(marker)?.sync_all()?;
+    crate::utils::sync_dir(marker.parent().unwrap_or(marker))
+}
+
+/// The environment is closed and its Windows version is the right one again.
+fn clear_windows_pending(prefix: &str) -> std::io::Result<()> {
+    match std::fs::remove_file(Path::new(prefix).join(WINDOWS_PENDING_MARKER)) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
 async fn install_webview2(app: &AppHost, op: &RunnerOperation) -> Result<(), String> {
     let resolved = &op.ctx().resolved;
     if !needs_legacy_webview2_install_mode(resolved.is_wine_7_16(), resolved.wine_sync_mode()) {
@@ -600,6 +628,9 @@ async fn install_webview2(app: &AppHost, op: &RunnerOperation) -> Result<(), Str
         app,
         "WebView2: usando Windows 7 temporal para instalar la rama 109 compatible con Wine 7.16.",
     );
+    let pending = Path::new(&op.ctx().prefix).join(WINDOWS_PENDING_MARKER);
+    mark_windows_pending(&pending)
+        .map_err(|error| format!("No se pudo preparar la instalación de WebView2: {error}"))?;
     set_windows_version(app, op, "win7").await?;
 
     let install_result = run_winetricks(app, op, &["webview2"]).await;
