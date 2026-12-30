@@ -31,11 +31,10 @@ use crate::script::Script;
 /// What a request returns when a window test may have to answer it.
 pub type Answer<T> = LocalBoxFuture<'static, Result<T, String>>;
 
+/// Every open game and every combat tool that is on.
+pub type Census = (Vec<GameClientSnapshot>, Vec<CombatTool>);
 /// The game that was opened, and everything that is open and running right after.
-pub type Launched = (
-    Result<GameClientSnapshot, String>,
-    Result<(Vec<GameClientSnapshot>, Vec<CombatTool>), String>,
-);
+pub type Launched = (Result<GameClientSnapshot, String>, Result<Census, String>);
 
 #[derive(Clone)]
 pub struct Backend {
@@ -175,6 +174,15 @@ impl Backend {
             api::prepare_play(host, &app, &target, operation, wanted).await
         })
         .boxed_local()
+    }
+
+    pub fn census(&self) -> Answer<Census> {
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            return script.censuses.ask("clients");
+        }
+        self.run(|app, _| async move { api::playing_now(&app).await })
+            .boxed_local()
     }
 
     /// Starts the game of a server that is ready.

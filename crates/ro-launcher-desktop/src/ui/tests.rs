@@ -202,6 +202,7 @@ impl Drop for Stage<'_> {
             assert_eq!(script.tools.waiting(), [""; 0]);
             assert_eq!(script.preparations.waiting(), [""; 0]);
             assert_eq!(script.launches.waiting(), [""; 0]);
+            assert_eq!(script.censuses.waiting(), [""; 0]);
             assert_eq!(script.saves.waiting(), [""; 0]);
         }
     }
@@ -759,18 +760,75 @@ fn only_the_last_check_of_the_permissions_speaks(cx: &mut TestAppContext) {
     }
 }
 
-/// The player asked and has to be told, even if the check of the server found out first.
+/// The player asked and has to be told, even if a check of the server found out first.
 #[gpui_kit::test]
 fn a_check_that_was_asked_for_always_answers(cx: &mut TestAppContext) {
-    let mut stage = Stage::open(cx, WIDE);
-    stage.load(&["a"], no_permission());
-    stage.click("check-input");
-    stage.check("a", Ok(playable(InputAccess::GRANTED)));
-    assert!(!stage.shows("check-input"));
-    let granted = Ok(InputAccess::GRANTED);
-    stage.script.input.take("input").send(granted);
-    assert!(stage.reads("Permiso listo"));
-    stage.script.tools.take("a").send(Ok(tools()));
+    for server_asked_later in [false, true] {
+        let mut stage = Stage::open(cx, WIDE);
+        stage.load(&["a"], no_permission());
+        if server_asked_later {
+            stage.check("a", Ok(playable(no_permission())));
+        }
+        stage.click("check-input");
+        if server_asked_later {
+            stage.launcher(|launcher, cx| launcher.check_environment(cx));
+        }
+        stage.check("a", Ok(playable(InputAccess::GRANTED)));
+        assert!(!stage.shows("check-input"));
+        let granted = Ok(InputAccess::GRANTED);
+        stage.script.input.take("input").send(granted);
+        assert!(stage.reads("Permiso listo"));
+        stage.script.tools.take("a").send(Ok(tools()));
+    }
+}
+
+#[gpui_kit::test]
+fn a_permission_asked_before_the_game_opened_does_not_close_it(cx: &mut TestAppContext) {
+    for answered_first in [true, false] {
+        let mut stage = Stage::open(cx, WIDE);
+        stage.load(&["a"], no_permission());
+        stage.check("a", Ok(playable(no_permission())));
+        stage.script.tools.take("a").send(Ok(tools()));
+        stage.click("play");
+        stage.click("check-input");
+        let answer = Ok(Preparation::Ready);
+        stage.script.preparations.take("a").send(answer);
+        stage.cx.run_until_parked();
+
+        let permission = stage.script.input.take("input");
+        let granted = Ok(InputAccess::GRANTED);
+        if answered_first {
+            permission.send(granted);
+            stage.open_game("a", client("1", "a"));
+        } else {
+            stage.open_game("a", client("1", "a"));
+            permission.send(granted);
+        }
+        assert!(!stage.reads("Permiso listo"));
+        assert!(!stage.shows("check-input"));
+    }
+}
+
+#[gpui_kit::test]
+fn a_game_that_closed_while_another_opened_does_not_stay(cx: &mut TestAppContext) {
+    let mut stage = Stage::ready(cx);
+    stage.playing(&[client("1", "a")], &[]);
+    stage.click("play");
+    let answer = Ok(Preparation::Ready);
+    stage.script.preparations.take("a").send(answer);
+    stage.cx.run_until_parked();
+
+    // The first one closes, and the launch had looked before that.
+    stage.launcher(|launcher, cx| launcher.refresh_clients(cx));
+    let after = || Ok((vec![client("2", "a")], Vec::new()));
+    stage.script.censuses.take("clients").send(after());
+    let before = Ok((vec![client("1", "a"), client("2", "a")], Vec::new()));
+    let answer = Ok((Ok(client("2", "a")), before));
+    stage.script.launches.take("a").send(answer);
+    stage.cx.run_until_parked();
+    stage.script.censuses.take("clients").send(after());
+    assert!(!stage.shows("stop-1"));
+    assert!(stage.shows("stop-2"));
 }
 
 /// The window is drawn next to a game: once for each piece of news, once for many that come

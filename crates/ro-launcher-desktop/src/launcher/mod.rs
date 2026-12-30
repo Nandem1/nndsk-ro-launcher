@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use futures::channel::oneshot;
 use gpui_kit::*;
-use ro_launcher_app::api::{self, CombatTool, PlayTarget};
+use ro_launcher_app::api::{self, PlayTarget};
 use ro_launcher_app::host::ExitEvent;
 use ro_launcher_app::models::dependency::{DependencyStatus, InputAccess};
 use ro_launcher_app::models::game_client::GameClientSnapshot;
@@ -28,7 +28,7 @@ use ro_launcher_app::models::storage::StorageNotice;
 use ro_launcher_app::models::update::UpdatePhase;
 use ro_launcher_app::updater::ReleaseChannel;
 
-use crate::backend::Backend;
+use crate::backend::{Backend, Census};
 use crate::inbox::{Inbox, MAX_LOG_LINES, Mail};
 use crate::saves::Unsaved;
 use combat::Combat;
@@ -36,7 +36,6 @@ pub use play::Rebuild;
 
 /// A tool says it is off slightly before the backend lets go of it.
 const TOOL_SETTLES: Duration = Duration::from_millis(200);
-pub(crate) type Census = (Vec<GameClientSnapshot>, Vec<CombatTool>);
 const BUSY: &str = "Espera a que termine la operación en curso";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,7 +66,10 @@ pub enum InputCheck {
     /// With the question it waits for: an earlier one has nothing to say here any more.
     Checking(u64),
     Unchanged,
-    Granted,
+    /// `reopen`: a game was already open, so it has to be opened again.
+    Granted {
+        reopen: bool,
+    },
 }
 
 /// What the list says about a server.
@@ -267,12 +269,10 @@ impl Launcher {
     }
 
     /// The backend list is the truth; events only say when to ask again.
-    fn refresh_clients(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn refresh_clients(&mut self, cx: &mut Context<Self>) {
         self.census += 1;
         let census = self.census;
-        let request = self
-            .backend
-            .run(|app, _| async move { api::playing_now(&app).await });
+        let request = self.backend.census();
         cx.spawn(async move |this, cx| {
             let result = request.await;
             this.update(cx, |this, cx| {
@@ -444,6 +444,7 @@ impl Launcher {
         self.input_asked += 1;
         let asked = self.input_asked;
         self.input_check = InputCheck::Checking(asked);
+        let reopen = self.playing().is_some();
         cx.notify();
         let request = self.backend.check_input();
         cx.spawn(async move |this, cx| {
@@ -454,15 +455,19 @@ impl Launcher {
                     Ok(input) => {
                         let same = input == this.input;
                         let given = input.step.is_none();
-                        let seen = this.see_input(asked, input);
+                        // What a later question already found out may say the same.
+                        let seen = this.see_input(asked, input) || same;
                         if !waited {
                             cx.notify();
                             return;
                         }
                         this.input_check = if !seen {
                             InputCheck::Idle
+                        } else if given && !reopen && this.playing().is_some() {
+                            // The game opened meanwhile, so there is nothing to do about it.
+                            InputCheck::Idle
                         } else if given {
-                            InputCheck::Granted
+                            InputCheck::Granted { reopen }
                         } else if same {
                             InputCheck::Unchanged
                         } else {

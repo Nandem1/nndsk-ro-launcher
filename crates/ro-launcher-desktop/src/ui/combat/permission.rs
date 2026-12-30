@@ -20,17 +20,19 @@ impl CombatView {
         let launcher = self.launcher.read(cx);
         let check = launcher.input_check;
         let Some(step) = launcher.input.step.clone() else {
-            let playing = launcher.playing().is_some();
-            return (check == InputCheck::Granted).then(|| {
-                let text = if playing {
-                    "Permiso listo. Cierra el juego y ábrelo otra vez para usar las herramientas."
-                } else {
-                    "Permiso listo. Las herramientas funcionarán al abrir el juego."
-                };
+            let InputCheck::Granted { reopen } = check else {
+                return None;
+            };
+            let text = if reopen && launcher.playing().is_some() {
+                "Permiso listo. Cierra el juego y ábrelo otra vez para usar las herramientas."
+            } else {
+                "Permiso listo. Las herramientas funcionarán al abrir el juego."
+            };
+            return Some(
                 card()
                     .py_3()
-                    .child(h_flex().gap_3().child(dot(OK)).child(told(text)))
-            });
+                    .child(h_flex().gap_3().child(dot(OK)).child(told(text))),
+            );
         };
         let (title, text) = words(&launcher.input, &step);
         let recheck = action("check-input", "Comprobar de nuevo")
