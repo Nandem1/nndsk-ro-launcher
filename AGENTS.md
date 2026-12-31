@@ -81,6 +81,8 @@ Rich Presence. A fix is acceptable only if it keeps these contracts:
 - `scripts/install-nndsk.mjs`: local AppImage installation workflow.
 - `target/release/bundle/`: generated production artifacts; never commit them.
 - `.cursor/skills/release-ro-launcher/SKILL.md`: how to bump, tag, and inspect a draft GitHub Release.
+- `.cursor/skills/diagnose-ro-client/SKILL.md`: read-only live forensics, post-mortem crash
+  analysis, static PE inspection, and binary diffing for Windows RO clients.
 
 ## Release and updater
 
@@ -203,6 +205,18 @@ Evidence priority:
 Wine emits many harmless `err:` lines. Do not call them the cause unless they correlate with the
 exit. Conversely, never hide a non-zero installer status because the desired files happened to
 appear. Check coredumps and OOM evidence before describing a normal error exit as a crash.
+
+Before changing launcher code for a game hang or crash, separate launcher/Wine defects from
+client-binary or graphics-configuration defects: cross-check `/proc/<pid>/maps`, DXVK logs,
+client settings (`savedata/OptionInfo.lua`, prefix registry), and client crash logs (such as
+`game_crash_log.txt`). Passive, read-only static PE analysis (section headers and `R/W/X`
+permissions, IAT imports, RTTI/vtables, targeted disassembly around the crash call stack, and
+binary diffing) is sanctioned for compatibility diagnosis, while preserving the hard boundary
+against modifying, hooking, or bypassing any game binary or anti-cheat. When a field observation
+contradicts a hypothesis (for example, "it works on Windows"), reconcile both facts from evidence
+(default render path, saved config, exact binary hash) rather than dismissing either side. Follow
+[`.cursor/skills/diagnose-ro-client/SKILL.md`](.cursor/skills/diagnose-ro-client/SKILL.md) for the
+full playbook.
 
 Useful read-only diagnostics:
 
