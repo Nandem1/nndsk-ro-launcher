@@ -15,6 +15,7 @@ use ro_launcher_app::models::autopot::AutopotStatusEvent;
 use ro_launcher_app::models::dependency::{
     DependencyStatus, InputAccess, InputStep, RuntimeCheckSeverity,
 };
+use ro_launcher_app::models::disk::{DiskSize, EnvironmentUse, StoredEnvironment};
 use ro_launcher_app::models::environment::{
     EnvironmentAction, EnvironmentAssessment, EnvironmentDomain, EnvironmentIntent,
     EnvironmentIssue, HostFamily, LaunchReadiness,
@@ -204,6 +205,8 @@ impl Drop for Stage<'_> {
             assert_eq!(script.launches.waiting(), [""; 0]);
             assert_eq!(script.censuses.waiting(), [""; 0]);
             assert_eq!(script.saves.waiting(), [""; 0]);
+            assert_eq!(script.environments.waiting(), [""; 0]);
+            assert_eq!(script.sizes.waiting(), [""; 0]);
         }
     }
 }
@@ -971,4 +974,180 @@ fn an_installation_reports_beside_a_preparation(cx: &mut TestAppContext) {
     });
     assert_eq!(installing, (Some(40), None));
     assert!(!preparing);
+}
+
+fn stored(path: &str, owner: Option<&str>, usage: EnvironmentUse) -> StoredEnvironment {
+    StoredEnvironment {
+        path: path.into(),
+        owner: owner.map(Into::into),
+        runner: Some("Wine 7.16".into()),
+        usage,
+        holds_game: false,
+        modified: None,
+    }
+}
+
+fn takes(bytes: u64) -> Result<Option<DiskSize>, String> {
+    Ok(Some(DiskSize {
+        bytes,
+        added: bytes,
+        complete: true,
+    }))
+}
+
+/// Sizes arrive one by one, long after the list. None of them moves what is already there.
+#[gpui_kit::test]
+fn storage_fills_in_without_moving(cx: &mut TestAppContext) {
+    let mut stage = Stage::ready(cx);
+    stage.click("settings");
+    assert!(stage.reads("Buscando entornos"));
+    let list = vec![
+        stored("/one", Some("Honey"), EnvironmentUse::Previous),
+        stored("/two", None, EnvironmentUse::Orphan),
+    ];
+    stage.script.environments.take("/runner").send(Ok(list));
+    assert!(stage.reads("Honey") && stage.reads("Anterior"));
+    assert!(stage.reads("Servidor quitado") && stage.reads("Sin servidor"));
+    assert!(stage.reads("Midiendo...") && stage.disabled("refresh-storage"));
+    let places = |stage: &mut Stage| {
+        stage
+            .look(|window, _| [0, 1usize].map(|index| window.find(("environment", index)).bounds()))
+    };
+    let before = places(&mut stage);
+
+    stage.script.sizes.take("/one").send(takes(1_400_000_000));
+    assert!(stage.reads("1,4 GB") && !stage.reads("en 2 entornos"));
+    // Only one is measured at a time.
+    assert_eq!(stage.script.sizes.waiting(), ["/two"]);
+    let partial = DiskSize {
+        bytes: 600_000_000,
+        added: 600_000_000,
+        complete: false,
+    };
+    stage.script.sizes.take("/two").send(Ok(Some(partial)));
+    assert!(stage.reads("Al menos 600 MB") && stage.reads("Al menos 2,0 GB en 2 entornos"));
+    assert_eq!(places(&mut stage), before);
+
+    // Looking again keeps the list where it is while there is no other.
+    stage.click("refresh-storage");
+    assert!(stage.reads("Midiendo...") && !stage.reads("1,4 GB"));
+    assert_eq!(places(&mut stage), before);
+    stage
+        .script
+        .environments
+        .take("/runner")
+        .send(Ok(Vec::new()));
+    assert!(stage.reads("Todavía no hay entornos") && !stage.reads("Honey"));
+}
+
+/// What tells one environment from another is read without the mouse, and the rest opens with the
+/// keyboard. It fits in the smallest window.
+#[gpui_kit::test]
+fn storage_explains_each_environment(cx: &mut TestAppContext) {
+    let mut stage = Stage::open(cx, SMALL);
+    stage.load(&["a"], InputAccess::GRANTED);
+    stage.check("a", Ok(playable(InputAccess::GRANTED)));
+    stage.script.tools.take("a").send(Ok(tools()));
+    stage.click("settings");
+    let reason = "no tiene manifiesto del launcher";
+    let list = vec![
+        StoredEnvironment {
+            holds_game: true,
+            ..stored("/data/one", Some("Honey"), EnvironmentUse::Previous)
+        },
+        stored("/data/aaaa-v3-0123456789", None, EnvironmentUse::Orphan),
+        stored("/data/bbbb-v3-0123456789", None, EnvironmentUse::Orphan),
+        stored(
+            "/data/four",
+            None,
+            EnvironmentUse::Unverified(reason.into()),
+        ),
+    ];
+    let folders: Vec<_> = list.iter().map(|one| one.path.clone()).collect();
+    stage.script.environments.take("/runner").send(Ok(list));
+    for folder in &folders {
+        stage.cx.run_until_parked();
+        stage.script.sizes.take(folder).send(takes(500_000));
+    }
+    stage.look(|window, _| {
+        let row = window.find(("environment", 3usize)).bounds();
+        assert!(row.right() <= window.viewport_size().width);
+        let more = window.find(("environment-more", 0usize));
+        assert_eq!(more.label(), Some("Detalles de Honey · Wine 7.16"));
+    });
+    let said: Vec<String> = stage.look(|window, _| {
+        let all = texts(window);
+        all.iter().map(|one| one.text().to_string()).collect()
+    });
+    for words in [
+        "Honey",
+        " · Wine 7.16",
+        "Anterior · Ahora usas otro entorno para este servidor.",
+        "Protegido para conservar datos del juego.",
+        " · Wine 7.16 (aaaa…6789)",
+        " · Wine 7.16 (bbbb…6789)",
+    ] {
+        assert!(said.iter().any(|one| one == words), "{words}: {said:?}");
+    }
+    assert!(!said.iter().any(|one| one.contains(reason)));
+
+    // After the refresh button come the details of each row, in order.
+    stage.click("refresh-storage");
+    let again = stored(
+        "/data/four",
+        None,
+        EnvironmentUse::Unverified(reason.into()),
+    );
+    stage
+        .script
+        .environments
+        .take("/runner")
+        .send(Ok(vec![again]));
+    stage.cx.run_until_parked();
+    stage.script.sizes.take("/data/four").send(takes(500_000));
+    let has = |stage: &mut Stage, words: &str| {
+        stage.look(|window, _| texts(window).iter().any(|one| one.text().contains(words)))
+    };
+    let mut opened = false;
+    for _ in 0..30 {
+        stage.look(|window, cx| window.press("tab", cx));
+        let here = stage
+            .look(|window, _| window.find(("environment-more", 0usize)).focused() == Some(true));
+        if here {
+            stage.look(|window, cx| window.press("enter", cx));
+            opened = true;
+            break;
+        }
+    }
+    assert!(opened, "the keyboard never reaches the details");
+    assert!(has(&mut stage, reason) && has(&mut stage, "Carpeta: /data/four"));
+    stage.look(|window, cx| window.press("enter", cx));
+    assert!(!has(&mut stage, reason));
+}
+
+/// Leaving stops the measuring, and what was already on its way does not reach the next visit.
+#[gpui_kit::test]
+fn storage_forgets_an_answer_nobody_waits_for(cx: &mut TestAppContext) {
+    let mut stage = Stage::ready(cx);
+    stage.click("settings");
+    let old = stage.script.environments.take("/runner");
+    // Asked for again before the first answer.
+    stage.click("settings");
+    let new = stage.script.environments.take("/runner");
+    let one = |owner| vec![stored("/one", Some(owner), EnvironmentUse::Current)];
+    new.send(Ok(one("Nuevo")));
+    old.send(Ok(one("Viejo")));
+    assert!(stage.reads("Nuevo") && !stage.reads("Viejo"));
+    assert_eq!(stage.script.sizes.waiting(), ["/one"]);
+
+    stage.launcher(|launcher, _| launcher.storage = None);
+    stage.script.sizes.take("/one").send(Ok(None));
+    stage.cx.run_until_parked();
+    assert!(stage.launcher(|launcher, _| launcher.storage.is_none()));
+
+    stage.click("settings");
+    let failed = Err("No se pudieron leer los entornos".to_string());
+    stage.script.environments.take("/runner").send(failed);
+    assert!(stage.reads("No se pudieron leer los entornos"));
+    assert!(!stage.disabled("refresh-storage"));
 }

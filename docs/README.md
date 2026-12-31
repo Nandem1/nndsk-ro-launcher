@@ -14,6 +14,8 @@ La documentación se divide por autoridad, no por la fase en que se implementó:
 - [`HOW_TO_ADD.md`](HOW_TO_ADD.md): agregar un runner, una versión de nndsk-ro-proton o una herramienta de
   combate; sólo los pasos que nadie avisa.
 - [`features/GAME_INSTALLERS.md`](features/GAME_INSTALLERS.md): instalar un juego desde su `.exe`.
+- [`features/STORAGE.md`](features/STORAGE.md): qué entornos hay en disco, cuánto ocupan y cuáles
+  siguen en uso.
 - [`features/DISCORD_RICH_PRESENCE_PLAN.md`](features/DISCORD_RICH_PRESENCE_PLAN.md): diseño de la
   integración Discord Rich Presence.
 - [`features/UPDATER.md`](features/UPDATER.md): firma, custodia de la clave y calificación del updater.

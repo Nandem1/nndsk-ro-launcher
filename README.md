@@ -36,6 +36,7 @@ from clients started by the launcher with `ptrace_scope=1`, without changing hos
 
 Settings and environments live in `~/.local/share/ro-launcher/`. **Rearmar entorno**, in the server's **…** menu, rebuilds an
 environment while keeping the previous one until completion. The launcher does not adopt directories containing unknown data.
+**Ajustes → Almacenamiento** lists every environment, the server and runner it belongs to, and how much disk it takes.
 
 ## Development
 

@@ -2,6 +2,7 @@ pub mod autobuff;
 pub mod autopot;
 pub mod combat;
 pub mod dependency;
+pub mod disk;
 pub mod environment;
 pub mod game_client;
 pub mod installation;

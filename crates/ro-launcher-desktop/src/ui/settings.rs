@@ -1,4 +1,5 @@
-//! Settings shared by every server: default runner, Discord and the record of past runs.
+//! Settings shared by every server: default runner, Discord, the record of past runs and
+//! what the environments take on disk.
 
 use std::path::Path;
 
@@ -102,6 +103,8 @@ impl Shell {
             ))
             .child(item("Registro de partidas", caption(recorded), history))
             .child(self.render_updates(cx))
+            // Last, so that nothing moves when its list arrives.
+            .child(self.render_storage(cx))
     }
 
     fn import_runner(&mut self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>) {

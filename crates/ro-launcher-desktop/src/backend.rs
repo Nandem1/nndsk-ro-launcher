@@ -4,15 +4,16 @@
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use futures::FutureExt;
 use futures::future::LocalBoxFuture;
 use ro_launcher_app::Application;
-use ro_launcher_app::api::{self, CombatTool, PlayTarget, Preparation};
+use ro_launcher_app::api::{self, CombatTool, DiskMeter, PlayTarget, Preparation};
 use ro_launcher_app::host::{AppEvent, AppHost, HostAdapter};
 use ro_launcher_app::models::dependency::{DependencyStatus, InputAccess};
+use ro_launcher_app::models::disk::{DiskSize, StoredEnvironment};
 use ro_launcher_app::models::game_client::GameClientSnapshot;
 use ro_launcher_app::models::launch::LaunchValues;
 use ro_launcher_app::models::server::ServerConfig;
@@ -156,6 +157,34 @@ impl Backend {
         }
         self.run(|_, host| async move { api::scan_server_tools(host, server).await })
             .boxed_local()
+    }
+
+    /// Every environment on this disk, before knowing how much each one takes.
+    pub fn environments(&self, default_runner: String) -> Answer<Vec<StoredEnvironment>> {
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            return script.environments.ask(&default_runner);
+        }
+        self.run_blocking(move |app| api::list_environments(app, &default_runner))
+            .boxed_local()
+    }
+
+    /// Adds up what an environment takes. `None` once `cancelled` is set.
+    pub fn measure(
+        &self,
+        path: String,
+        meter: Arc<Mutex<DiskMeter>>,
+        cancelled: Arc<AtomicBool>,
+    ) -> Answer<Option<DiskSize>> {
+        #[cfg(test)]
+        if let Some(script) = &self.script {
+            return script.sizes.ask(&path);
+        }
+        self.run_blocking(move |_| {
+            let mut meter = meter.lock().map_err(|_| "La medición se interrumpió")?;
+            Ok(meter.measure(Path::new(&path), || cancelled.load(Ordering::Acquire)))
+        })
+        .boxed_local()
     }
 
     /// Leaves a server ready to play. It does not start building once `wanted` is cleared.

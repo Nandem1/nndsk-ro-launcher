@@ -9,11 +9,13 @@ mod question;
 mod server_form;
 mod servers;
 mod settings;
+mod storage;
 #[cfg(test)]
 mod tests;
 mod tools;
 mod updates;
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use futures::future::OptionFuture;
@@ -52,6 +54,8 @@ pub struct Shell {
     combat: Entity<CombatView>,
     /// The environment check, explained.
     details: bool,
+    /// Folders of the stored environments the player opened to read more.
+    unfolded: HashSet<String>,
     /// Server on screen the last time something changed.
     viewed: Option<String>,
     scroll: ScrollHandle,
@@ -106,6 +110,7 @@ impl Shell {
         Self {
             page: Page::Main,
             details: false,
+            unfolded: HashSet::new(),
             fields: Vec::new(),
             fields_for: None,
             fields_missing: false,
@@ -194,6 +199,9 @@ impl Shell {
 
     fn show_main(&mut self, cx: &mut Context<Self>) {
         self.page = Page::Main;
+        self.launcher
+            .update(cx, |launcher, _| launcher.storage = None);
+        self.unfolded.clear();
         self.fields.clear();
         self.back_to_top();
         cx.notify();

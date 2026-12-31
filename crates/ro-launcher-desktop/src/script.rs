@@ -8,6 +8,7 @@ use futures::FutureExt;
 use futures::channel::oneshot;
 use ro_launcher_app::api::Preparation;
 use ro_launcher_app::models::dependency::{DependencyStatus, InputAccess};
+use ro_launcher_app::models::disk::{DiskSize, StoredEnvironment};
 use ro_launcher_app::models::server_tools::ServerToolsStatus;
 
 use crate::backend::{Answer, Census, Launched};
@@ -24,6 +25,10 @@ pub struct Script {
     pub censuses: Requests<Census>,
     /// About a server and the percentage it uses a potion at.
     pub saves: Requests<Option<Delivered>>,
+    /// About the default runner.
+    pub environments: Requests<Vec<StoredEnvironment>>,
+    /// About the folder of an environment.
+    pub sizes: Requests<Option<DiskSize>>,
 }
 
 /// The unanswered requests of one kind, oldest first, each with what it is about.
