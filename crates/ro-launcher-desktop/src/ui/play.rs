@@ -392,9 +392,15 @@ impl Shell {
             return;
         };
         let id = server.id.clone();
+        // The storage only lists what the launcher made, not a folder the player chose.
+        let custom = server.wine_prefix.is_some();
         confirm(
             &format!("¿Quitar {} de la lista?", server.name),
-            "El juego y su entorno siguen en tu disco. Se pierden sus ajustes de combate.",
+            if custom {
+                "El juego y su entorno siguen en tu disco. Se pierden sus ajustes de combate."
+            } else {
+                "El juego y sus entornos siguen en tu disco: puedes ver cuánto ocupan en Ajustes → Almacenamiento. Se pierden sus ajustes de combate."
+            },
             "Quitar",
             window,
             cx,

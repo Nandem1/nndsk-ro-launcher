@@ -72,6 +72,7 @@ impl Launcher {
                         this.log("Runner importado".into());
                         this.forget_standings();
                         this.check_environment(cx);
+                        this.refresh_storage(cx);
                     }
                     Err(error) => this.error = Some(error),
                 }

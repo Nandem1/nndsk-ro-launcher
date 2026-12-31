@@ -147,7 +147,10 @@ impl Shell {
             .on_click(cx.listener(|this, _, _, cx| {
                 this.show_main(cx);
                 this.page = Page::Settings;
+                this.launcher
+                    .update(cx, |launcher, cx| launcher.look_at_storage(cx));
             }))
+            .test_support()
     }
 }
 

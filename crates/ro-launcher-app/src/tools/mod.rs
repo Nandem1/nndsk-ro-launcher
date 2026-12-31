@@ -28,6 +28,7 @@ pub mod launcher;
 pub mod memory_sessions;
 pub mod prefix;
 pub(crate) mod prefix_store;
+pub(crate) mod prefix_usage;
 pub mod presence;
 pub mod runner_sessions;
 pub mod runners;

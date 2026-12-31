@@ -134,10 +134,10 @@ macro_rules! checkpoint {
 /// Contents of `P` and, after revocation, of `C`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct ProvisioningMarker {
+pub(super) struct ProvisioningMarker {
     schema_version: u32,
     scope: PrefixScope,
-    server_id: Option<String>,
+    pub(super) server_id: Option<String>,
     prefix_path: String,
     /// The transaction's full 64-hex v3 fingerprint. Present exactly when the location is a
     /// fingerprint-addressed v3 path; `None` for shared, legacy isolated and v2 paths, whose
@@ -773,6 +773,27 @@ pub(crate) fn reset_backup_path(root: &Path) -> Result<PathBuf, String> {
     Ok(parent.join(format!(".{name}.{RESET_BACKUP_SUFFIX}")))
 }
 
+/// The root a backup was taken from, by its name: the fixed one or one from before F-05.
+pub(super) fn backed_up_root_name(name: &str) -> Option<&str> {
+    let (root, rest) = name
+        .strip_prefix('.')?
+        .rsplit_once(&format!(".{RESET_BACKUP_SUFFIX}"))?;
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    let known = rest.is_empty()
+        || rest
+            .strip_prefix('-')
+            .and_then(|rest| rest.split_once('-'))
+            .is_some_and(|(pid, millis)| digits(pid) && digits(millis));
+    (known && !root.is_empty()).then_some(root)
+}
+
+/// What a backup says it is, also while it is being removed. It proves nothing on its own.
+pub(super) fn read_backup_manifest(backup: &Path) -> Option<StoredPrefixManifest> {
+    [PREFIX_MARKER, BACKUP_REMOVING_MANIFEST]
+        .iter()
+        .find_map(|name| read_manifest(&backup.join(name)).ok())
+}
+
 /// `.<name>.reset-backup-<pid>-<millis>` written by builds before F-05. Never deleted.
 fn legacy_reset_backups(root: &Path) -> Vec<PathBuf> {
     let (Some(parent), Some(name)) = (root.parent(), root.file_name().and_then(|n| n.to_str()))
@@ -1037,7 +1058,7 @@ fn entry_names(dir: &Path) -> std::io::Result<Vec<OsString>> {
     Ok(names)
 }
 
-fn is_protected(dir: &Path) -> std::io::Result<bool> {
+pub(super) fn is_protected(dir: &Path) -> std::io::Result<bool> {
     let marker = dir.join(INSTALLATION_MARKER);
     for candidate in [marker.clone(), backup_path(&marker)] {
         if entry_kind(&candidate)? != EntryKind::Missing {
@@ -1378,12 +1399,12 @@ fn read_bounded(path: &Path, limit: u64, label: &str) -> Result<String, String> 
     Ok(text)
 }
 
-fn read_marker(path: &Path) -> Result<ProvisioningMarker, String> {
+pub(super) fn read_marker(path: &Path) -> Result<ProvisioningMarker, String> {
     let json = read_bounded(path, MAX_MARKER_BYTES, "el marcador de preparación")?;
     serde_json::from_str(&json).map_err(|_| "el marcador de preparación está dañado".to_string())
 }
 
-fn read_manifest(path: &Path) -> Result<StoredPrefixManifest, String> {
+pub(super) fn read_manifest(path: &Path) -> Result<StoredPrefixManifest, String> {
     let json = read_bounded(path, MAX_MANIFEST_BYTES, "el manifiesto")?;
     parse_stored_prefix_manifest(&json)
         .map_err(|_| "el manifiesto está dañado o usa un schema incompatible".to_string())

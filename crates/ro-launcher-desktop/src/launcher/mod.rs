@@ -1,11 +1,12 @@
 //! What the window shows and the actions behind its buttons. No drawing here.
 //!
 //! This file holds the state, the server list and the environment check. The rest of the actions
-//! are in `play`, `settings`, `combat` and `updates`.
+//! are in `play`, `settings`, `storage`, `combat` and `updates`.
 
 mod combat;
 mod play;
 mod settings;
+mod storage;
 mod updates;
 
 use std::collections::{HashMap, VecDeque};
@@ -33,6 +34,7 @@ use crate::inbox::{Inbox, MAX_LOG_LINES, Mail};
 use crate::saves::{Delivered, Unsaved};
 use combat::Combat;
 pub use play::Rebuild;
+pub use storage::Storage;
 
 /// A tool says it is off slightly before the backend lets go of it.
 const TOOL_SETTLES: Duration = Duration::from_millis(200);
@@ -132,6 +134,8 @@ pub struct Launcher {
     pub logged: usize,
     /// Runs of the game recorded on this computer.
     pub observations: usize,
+    /// What the environments take on disk, while the player is looking at it.
+    pub storage: Option<Storage>,
     pub combat: Combat,
     /// Where a new version of the launcher stands. `None` until the first answer.
     pub update: Option<UpdatePhase>,
@@ -190,6 +194,7 @@ impl Launcher {
             logs: VecDeque::new(),
             logged: 0,
             observations: 0,
+            storage: None,
             combat: Combat::new(),
             update: None,
             channel: Err("El actualizador todavía no está listo".into()),
@@ -788,6 +793,7 @@ impl Launcher {
                 // Also after a failure: what was known belongs to the previous settings.
                 this.forget_standings();
                 this.check_environment(cx);
+                this.refresh_storage(cx);
                 cx.notify();
             })
         })

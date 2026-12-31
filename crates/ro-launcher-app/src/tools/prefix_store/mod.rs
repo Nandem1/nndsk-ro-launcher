@@ -1,6 +1,7 @@
 //! Prefix storage: locations, manifests, ownership and crash recovery. It starts no process and
 //! knows nothing about sessions or components; `tools::prefix` provisions through it.
 
+mod inventory;
 mod location;
 mod recovery;
 
@@ -8,6 +9,8 @@ use std::path::Path;
 
 use crate::utils::OperationGuard;
 
+pub use inventory::DiskMeter;
+pub(crate) use inventory::{stored_prefixes, StoredContent, StoredPrefix};
 pub use location::*;
 #[cfg(test)]
 pub(crate) use recovery::fault;
