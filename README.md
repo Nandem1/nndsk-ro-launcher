@@ -3,6 +3,8 @@
 Ragnarok Online launcher for Linux x86_64, built with Rust and GPUI. It downloads the runtime,
 prepares dependencies and keeps a separate Wine environment for each server and runner.
 
+Guía en español: [Cómo jugar Ragnarok Online en Linux](https://nndsk.dev/projects/nndsk-ro-launcher/).
+
 ## Install and play
 
 1. Download the [AppImage](https://github.com/Nandem1/nndsk-ro-launcher/releases/latest), make it executable and open it.
