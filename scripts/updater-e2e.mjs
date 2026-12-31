@@ -133,7 +133,7 @@ function fixture() {
       `self.update = mail.update;
             use ro_launcher_app::models::update::UpdatePhase::*;
             let phase = self.update.clone().unwrap();
-            eprintln!("[fixture] {} {}", env!("CARGO_PKG_VERSION"), serde_json::to_string(&phase).unwrap());
+            eprintln!("[fixture] {} {phase:?}", env!("CARGO_PKG_VERSION"));
             match phase {
                 Available { .. } => self.install_update(cx),
                 ReadyToRestart { .. } => self.relaunch(cx),
@@ -141,9 +141,6 @@ function fixture() {
                 _ => {}
             }`,
     ],
-  ])
-  change('crates/ro-launcher-desktop/Cargo.toml', [
-    ['[dependencies]\n', '[dependencies]\nserde_json = "1"\n'],
   ])
   return tree
 }
@@ -155,13 +152,6 @@ function build(tree, version) {
     next.manifest,
   )
   writeFileSync(path.join(tree, 'Cargo.lock'), next.lock)
-  // Only records serde_json, already locked for the other crates.
-  execFileSync('cargo', ['update', '--workspace', '--quiet'], {
-    cwd: tree,
-    env: buildEnv,
-    stdio: ['ignore', 'ignore', 'inherit'],
-    maxBuffer: Infinity,
-  })
   const bundles = path.join(target, 'release/bundle/appimage')
   rmSync(bundles, { recursive: true, force: true })
   execFileSync('scripts/build-appimage.sh', {
@@ -245,19 +235,19 @@ try {
   console.log(output)
   check(code === 0, `the launcher ended with ${code}`)
 
-  const seen = [...output.matchAll(/^\[fixture\] (\S+) (.+)$/gm)].map(
-    (match) => [match[1], JSON.parse(match[2]).kind],
+  const seen = [...output.matchAll(/^\[fixture\] (\S+) (\w+)/gm)].map(
+    (match) => [match[1], match[2]],
   )
   // The window only keeps the latest phase, so the passing ones may be missing.
   const lasting = seen.filter(
-    ([, kind]) => !['checking', 'downloading'].includes(kind),
+    ([, kind]) => !['Checking', 'Downloading'].includes(kind),
   )
   check(
     JSON.stringify(lasting) ===
       JSON.stringify([
-        [versions[0], 'available'],
-        [versions[0], 'readyToRestart'],
-        [versions[1], 'current'],
+        [versions[0], 'Available'],
+        [versions[0], 'ReadyToRestart'],
+        [versions[1], 'Current'],
       ]),
     `unexpected sequence ${JSON.stringify(seen)}`,
   )
